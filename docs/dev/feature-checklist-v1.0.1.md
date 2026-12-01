@@ -4,7 +4,8 @@ Built 2026-12-01 from `blacklist_detect/` (v1.0.1) and `rust/` at `claude/duet-b
 read along the code path: Slint callback -> `Bus` (`ui_events.rs`) -> `MainUi::pump/apply/answer` (`ui_app.rs`) ->
 `ui_wiring::handle` (runner). An event no step handles is only logged (`main.rs:265`), so its button counts as missing.
 Paths: Python under `blacklist_detect/`, Rust under `rust/app/` unless named (`win/`, `overlay/`). Status: done, missing,
-differs (how). d98e45b ("not yet built or tested") added 嘉宾's 撤销; it is counted as done but unproven.
+differs (how). d98e45b added 嘉宾's 撤销; it was built and tested on Linux afterwards (guests::tests::undo_puts_a_deleted_guest_or_combo_back,
+ui_app::tests::guest_delete_and_add_can_be_undone_from_the_toast).
 
 ## Header and 检查 panel
 
