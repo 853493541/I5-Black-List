@@ -243,20 +243,59 @@ fn guest_actions_change_the_store_as_v1_does() {
     .unwrap();
     let mut store = data::store::Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
     let names = |store: &data::store::Store| store.likes.iter().map(|l| l.name.clone()).collect::<Vec<_>>();
-    let copied = effect(&mut store, &GuestAction::CopyName(0)).unwrap().unwrap();
+    let copied = effect(&mut store, &mut Undo::default(), &GuestAction::CopyName(0)).unwrap().unwrap();
     assert_eq!((copied.copy.as_deref(), copied.say.as_str(), copied.changed), (Some("甲"), "已复制「甲」", false));
-    assert!(effect(&mut store, &GuestAction::CopyList).unwrap().unwrap().copy.unwrap().contains("乙"));
-    assert!(effect(&mut store, &GuestAction::ToTop(0)).unwrap().unwrap().changed);
+    assert!(effect(&mut store, &mut Undo::default(), &GuestAction::CopyList).unwrap().unwrap().copy.unwrap().contains("乙"));
+    assert!(effect(&mut store, &mut Undo::default(), &GuestAction::ToTop(0)).unwrap().unwrap().changed);
     assert_eq!(names(&store), ["乙", "丙", "甲"]);
-    assert!(effect(&mut store, &GuestAction::Move { index: 2, to: 0 }).unwrap().unwrap().changed);
+    assert!(effect(&mut store, &mut Undo::default(), &GuestAction::Move { index: 2, to: 0 }).unwrap().unwrap().changed);
     assert_eq!(names(&store), ["甲", "乙", "丙"]);
-    assert_eq!(effect(&mut store, &GuestAction::DeleteCombo(0)).unwrap().unwrap().say, "已删除组合「甲 + 乙」");
+    assert_eq!(effect(&mut store, &mut Undo::default(), &GuestAction::DeleteCombo(0)).unwrap().unwrap().say, "已删除组合「甲 + 乙」");
     assert!(store.combos.is_empty());
-    let deleted = effect(&mut store, &GuestAction::DeleteGuest(1)).unwrap().unwrap();
+    let deleted = effect(&mut store, &mut Undo::default(), &GuestAction::DeleteGuest(1)).unwrap().unwrap();
     assert_eq!(deleted.say, "已删除「小乙」");
     assert_eq!(names(&store), ["甲", "丙"]);
     let reopened = data::store::Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
     assert_eq!(names(&reopened), ["甲", "丙"], "saved to likes.json");
-    assert!(effect(&mut store, &GuestAction::DeleteGuest(9)).is_none());
-    assert!(effect(&mut store, &GuestAction::AddGuest).is_none());
+    assert!(effect(&mut store, &mut Undo::default(), &GuestAction::DeleteGuest(9)).is_none());
+    assert!(effect(&mut store, &mut Undo::default(), &GuestAction::AddGuest).is_none());
+}
+
+/// 撤销 (ui_likes._put_back, _combos_back): a 删除 or 删除组合 comes back as it was, once; a later move takes it away.
+#[test]
+fn undo_puts_a_deleted_guest_or_combo_back() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("likes.json"),
+        r#"{"likes": [{"name": "甲", "nickname": "", "reason": "常来"}, {"name": "乙", "nickname": "小乙", "reason": ""},
+            {"name": "丙", "nickname": "", "reason": ""}], "combos": [{"names": ["甲", "乙"]}]}"#,
+    )
+    .unwrap();
+    let mut store = data::store::Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
+    let before = store.likes.clone();
+    let mut undo = Undo::default();
+    assert!(effect(&mut store, &mut undo, &GuestAction::Undo).is_none(), "nothing to take back yet");
+    let deleted = effect(&mut store, &mut undo, &GuestAction::DeleteGuest(0)).unwrap().unwrap();
+    assert_eq!((deleted.say.as_str(), deleted.undo, deleted.changed), ("已删除「甲」", true, true));
+    assert!(undo.armed());
+    let back = effect(&mut store, &mut undo, &GuestAction::Undo).unwrap().unwrap();
+    assert_eq!((back.say.as_str(), back.undo, back.changed), ("已撤销", false, true));
+    assert_eq!(store.likes, before, "the same place, 原因 and all");
+    let reopened = data::store::Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
+    assert_eq!(reopened.likes, before, "saved to likes.json");
+    assert!(effect(&mut store, &mut undo, &GuestAction::Undo).is_none(), "撤销 works once");
+
+    let combos = store.combos.clone();
+    let gone = effect(&mut store, &mut undo, &GuestAction::DeleteCombo(0)).unwrap().unwrap();
+    assert!(gone.undo && store.combos.is_empty());
+    effect(&mut store, &mut undo, &GuestAction::Undo).unwrap().unwrap();
+    assert_eq!(store.combos, combos);
+
+    effect(&mut store, &mut undo, &GuestAction::DeleteGuest(1)).unwrap().unwrap();
+    effect(&mut store, &mut undo, &GuestAction::ToTop(0)).unwrap().unwrap();
+    assert!(!undo.armed(), "a later move would be put back too, so 撤销 goes");
+    assert!(effect(&mut store, &mut undo, &GuestAction::Undo).is_none());
+    assert_eq!(store.likes.len(), 2);
+    let copied = effect(&mut store, &mut undo, &GuestAction::CopyName(0)).unwrap().unwrap();
+    assert!(!copied.undo);
 }

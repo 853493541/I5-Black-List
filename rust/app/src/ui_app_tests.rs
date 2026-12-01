@@ -150,3 +150,61 @@ fn every_preview_click_plays_the_scene_in_the_dialog() {
     step(&ui, UiEvent::GuestEdit(G::Play("no-such-scene".into())));
     assert!(ui.notes()[0].contains("not played"));
 }
+
+/// 撤销 on 嘉宾's toast (ui_likes._done, _put_back): 添加嘉宾, 编辑嘉宾's 删除, a row's 删除 and 编辑组合's 删除 each offer
+/// it for eight seconds; it puts the page back as it was, says 已撤销 and is gone; a toast without it takes it away.
+#[test]
+fn guest_delete_and_add_can_be_undone_from_the_toast() {
+    use crate::guestedit::{ComboAction as C, GuestAction as G, Scenes};
+    use crate::guests::GuestAction;
+    let (ui, store) = ui_with_store();
+    let bridge = || ui.window.global::<crate::GuestsBridge>();
+    let toast = || (bridge().get_notice().to_string(), bridge().get_notice_undo());
+    assert_eq!((guest_toast_ms(true), guest_toast_ms(false)), (8_000, 4_000));
+
+    step(&ui, UiEvent::Guests(GuestAction::AddGuest));
+    let save = G::Save { name: "心动小鹿".into(), nickname: "小鹿".into(), reason: "常来".into(), scenes: Scenes::of(&["lace"]) };
+    step(&ui, UiEvent::GuestEdit(save));
+    assert_eq!(toast(), ("「小鹿」加进嘉宾了".to_string(), true));
+    bridge().invoke_undo();
+    assert!(ui.pump().is_empty());
+    assert!(store.borrow().likes.is_empty(), "撤销 takes the add back");
+    assert_eq!(toast(), ("已撤销".to_string(), false));
+
+    for name in ["心动小鹿", "心动星星"] {
+        store.borrow_mut().add_like(name, "", "常来", &Default::default()).unwrap();
+    }
+    let before = store.borrow().likes.clone();
+    // 编辑嘉宾 › 删除.
+    step(&ui, UiEvent::Guests(GuestAction::EditGuest(0)));
+    step(&ui, UiEvent::GuestEdit(G::Delete));
+    assert_eq!(ui.about(), None, "删除 closes the dialog");
+    assert_eq!(toast(), ("已删除「心动小鹿」".to_string(), true));
+    assert_eq!(store.borrow().likes.len(), 1);
+    bridge().invoke_undo();
+    ui.pump();
+    assert_eq!(store.borrow().likes, before, "back in its place, 原因 and all");
+    assert_eq!(toast(), ("已撤销".to_string(), false));
+
+    // A row's 删除, then a toast without 撤销 (复制名字): the older 撤销 is gone.
+    step(&ui, UiEvent::Guests(GuestAction::DeleteGuest(1)));
+    assert_eq!(toast(), ("已删除「心动星星」".to_string(), true));
+    step(&ui, UiEvent::Guests(GuestAction::CopyName(0)));
+    assert!(!toast().1);
+    step(&ui, UiEvent::Guests(GuestAction::Undo));
+    assert_eq!(store.borrow().likes.len(), 1, "nothing put back");
+
+    // 编辑组合 › 删除.
+    store.borrow_mut().restore_likes(before.clone()).unwrap();
+    let pair = data::store::Combo { names: vec!["心动小鹿".into(), "心动星星".into()], scenes: Default::default() };
+    store.borrow_mut().set_combos(vec![pair]).unwrap();
+    let combos = store.borrow().combos.clone();
+    step(&ui, UiEvent::Guests(GuestAction::EditCombo(0)));
+    step(&ui, UiEvent::Combo(C::Delete));
+    assert_eq!(toast(), ("已删除组合「心动小鹿 + 心动星星」".to_string(), true));
+    assert!(store.borrow().combos.is_empty());
+    step(&ui, UiEvent::Guests(GuestAction::Undo));
+    assert_eq!(store.borrow().combos, combos);
+    let root = store.borrow().root.clone();
+    let _ = std::fs::remove_dir_all(root);
+}

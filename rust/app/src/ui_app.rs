@@ -46,6 +46,10 @@ pub struct MainUi {
     list: bind::Page,
     undo: RefCell<ops::Undo>,
     guests: GuestsView,
+    /// What 撤销 on 嘉宾's toast puts back, dropped when the toast goes (ui_likes._done, delete_combo).
+    guest_undo: Rc<RefCell<crate::guests::Undo>>,
+    /// Which toast 嘉宾 shows now, so an older toast's timer does not take a newer one down.
+    guest_toast: Rc<std::cell::Cell<u64>>,
     history: RefCell<history::View>,
     /// The dialogs open now, kept alive while they show.
     dialogs: RefCell<Vec<Box<dyn std::any::Any>>>,
@@ -99,6 +103,8 @@ impl MainUi {
             list,
             undo: RefCell::default(),
             guests,
+            guest_undo: Rc::default(),
+            guest_toast: Rc::default(),
             history: RefCell::default(),
             dialogs: RefCell::default(),
             current: RefCell::default(),
@@ -212,15 +218,35 @@ impl MainUi {
         true
     }
 
-    /// A toast at the foot of 嘉宾 (ui._say) that goes after a few seconds.
-    fn say_guests(&self, text: &str) {
-        self.window.global::<crate::GuestsBridge>().set_notice(text.into());
-        let window = self.window.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(2500), move || {
+    /// A toast at the foot of 嘉宾 (ui._say): four seconds, or eight with 撤销, which works until the toast is gone.
+    /// A toast without 撤销 takes the older one's 撤销 away, as v1.0.1's single toast does.
+    fn say_guests(&self, text: &str, undo: bool) {
+        if !undo {
+            self.guest_undo.borrow_mut().drop_it();
+        }
+        let bridge = self.window.global::<crate::GuestsBridge>();
+        bridge.set_notice(text.into());
+        bridge.set_notice_undo(undo);
+        let shown = self.guest_toast.get() + 1;
+        self.guest_toast.set(shown);
+        let (window, serial, kept) = (self.window.as_weak(), self.guest_toast.clone(), self.guest_undo.clone());
+        slint::Timer::single_shot(std::time::Duration::from_millis(guest_toast_ms(undo)), move || {
+            if serial.get() != shown {
+                return;
+            }
+            kept.borrow_mut().drop_it();
             if let Some(window) = window.upgrade() {
-                window.global::<crate::GuestsBridge>().set_notice("".into());
+                let bridge = window.global::<crate::GuestsBridge>();
+                bridge.set_notice("".into());
+                bridge.set_notice_undo(false);
             }
         });
+    }
+
+    /// Another change to 嘉宾 (编辑, 置顶, a 组合 saved): an older 撤销 would put it back too, so 撤销 goes.
+    fn forget_guest_undo(&self) {
+        self.guest_undo.borrow_mut().drop_it();
+        self.window.global::<crate::GuestsBridge>().set_notice_undo(false);
     }
 
     /// 导出's note, shown at once when it changed.
@@ -325,13 +351,16 @@ impl MainUi {
             }
             UiEvent::Guests(crate::guests::GuestAction::Say(text)) => {
                 // ui._say on 嘉宾 (添加组合 with fewer than two 嘉宾).
-                self.say_guests(text);
+                self.say_guests(text, false);
                 return Some(false);
             }
             UiEvent::Guests(action) => {
                 // 删除, 删除组合, 复制名字, 置顶, a dragged row, 复制名单 (ui_likes.py): the store, then the toast.
-                let done = crate::guests::effect(&mut store, action)?.ok()?;
+                let done = crate::guests::effect(&mut store, &mut self.guest_undo.borrow_mut(), action)?.ok()?;
                 drop(store);
+                if !done.undo && done.changed && done.say.is_empty() {
+                    self.forget_guest_undo();
+                }
                 if let Some(text) = &done.copy {
                     #[cfg(windows)]
                     let _ = win::clipboard::set_text(text);
@@ -339,7 +368,7 @@ impl MainUi {
                     let _ = text;
                 }
                 if !done.say.is_empty() {
-                    self.say_guests(&done.say);
+                    self.say_guests(&done.say, done.undo);
                 }
                 return Some(done.changed);
             }
@@ -549,13 +578,39 @@ impl MainUi {
             (UiEvent::GuestEdit(G::Save { name, nickname, reason, scenes }), about) => {
                 let mut store = self.store.borrow_mut();
                 let scenes = &ui_dialogs::to_store(scenes);
+                let mut added = None;
                 saved(match about {
                     About::Me => store.set_me(scenes),
                     About::Guest(Some(index)) => store.update_like(index, name, nickname, reason, scenes).map(drop),
-                    _ => store.add_like(name, nickname, reason, scenes).map(drop),
+                    _ => {
+                        // 添加嘉宾 (ui_likes.add_one): 「名字」加进嘉宾了, with 撤销.
+                        let mut before = crate::guests::Undo::default();
+                        before.keep_likes(&store);
+                        store.add_like(name, nickname, reason, scenes).map(|like| {
+                            added = like.map(|like| (like, before));
+                        })
+                    }
                 });
+                drop(store);
+                match added {
+                    Some((like, before)) => {
+                        *self.guest_undo.borrow_mut() = before;
+                        let shown = if like.nickname.is_empty() { like.name } else { like.nickname };
+                        self.say_guests(&format!("「{shown}」加进嘉宾了"), true);
+                    }
+                    None => self.forget_guest_undo(),
+                }
             }
-            (UiEvent::GuestEdit(G::Delete), About::Guest(Some(index))) => saved(self.store.borrow_mut().remove_like(index)),
+            (UiEvent::GuestEdit(G::Delete), About::Guest(Some(index))) => {
+                // 编辑嘉宾's 删除 is the row's 删除 (ui_likes.edit -> delete): 已删除「名字」 with 撤销.
+                self.close_current();
+                return self.apply(&UiEvent::Guests(crate::guests::GuestAction::DeleteGuest(index)));
+            }
+            (UiEvent::Combo(C::Delete), About::Combo(Some(index))) => {
+                // 编辑组合's 删除 is the row's 删除 (ui_likes.edit_combo -> delete_combo), with 撤销.
+                self.close_current();
+                return self.apply(&UiEvent::Guests(crate::guests::GuestAction::DeleteCombo(index)));
+            }
             (UiEvent::Combo(action @ (C::Save { .. } | C::Delete)), About::Combo(index)) => {
                 let mut store = self.store.borrow_mut();
                 let mut combos = store.combos.clone();
@@ -568,6 +623,8 @@ impl MainUi {
                     _ => {}
                 }
                 saved(store.set_combos(combos));
+                drop(store);
+                self.forget_guest_undo();
             }
             _ => return None,
         }
@@ -586,6 +643,11 @@ impl MainUi {
             Err(error) => eprintln!("import: {error}"),
         }
     }
+}
+
+/// How long 嘉宾's toast stays (ui._say): eight seconds while it offers 撤销, four without.
+pub fn guest_toast_ms(undo: bool) -> u64 {
+    if undo { 8_000 } else { 4_000 }
 }
 
 /// The words of a question that depend on the store.
