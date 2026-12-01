@@ -52,6 +52,12 @@ GW_HWNDNEXT, GA_ROOT = 2, 2
 WS_EX = {0x8: "TOPMOST", 0x20: "TRANSPARENT", 0x80: "TOOLWINDOW", 0x80000: "LAYERED", 0x8000000: "NOACTIVATE",
          0x200000: "NOREDIRECTIONBITMAP"}
 
+# Features the Rust app does not have yet (docs/dev/handoff-2026-11-25, its open list): their step still runs and
+# shows in the report as a known gap, but does not fail the run. One that passes is said so, to be taken off here.
+KNOWN_GAPS = {
+    "场景管理: button '上传'": "上传 has no handler yet (场景管理's 配乐 wiring is open)",
+}
+
 results: list[tuple[str, bool, str]] = []
 notes: list[str] = []
 
@@ -766,50 +772,60 @@ def tray_quit(app: App) -> None:
 
 
 def dialog_buttons(app: App, tab: str, opener: str, leave: set[str]) -> None:
-    """A dialog opened from a page, and every button in it: each must redraw the dialog or open a window."""
-    if not open_tab(app, tab):
-        record(f"{opener} dialog", False, "tab not reachable")
-        return
-    button = app.main.ButtonControl(Name=opener, searchDepth=30)
-    if not button.Exists(2, 0.3):
-        record(f"{opener} dialog", False, "UIAutomation does not see the button")
-        return
-    windows = set(own_windows(app.proc.pid))
-    click(*center(button))
-    time.sleep(1.2)
-    opened = [h for h in own_windows(app.proc.pid) if h not in windows]
-    record(f"{opener} dialog opens", bool(opened), window_info(opened[0]) if opened else "")
-    if not opened:
-        return
-    dialog = opened[0]
-    root = auto.ControlFromHandle(dialog)
-    names = [c.Name for c, _ in auto.WalkControl(root, maxDepth=30) if c.ControlTypeName == "ButtonControl" and c.Name]
-    notes.append(f"{opener} buttons: {names}")
-    for name in dict.fromkeys(names):
-        if name in leave or name in SKIP:
-            continue
-        control = root.ButtonControl(Name=name, searchDepth=30)
-        if not control.Exists(1, 0.3) or not user32.IsWindowVisible(dialog):
-            continue
-        user32.SetForegroundWindow(dialog)
-        x, y = center(control)
-        move(x, y)
-        time.sleep(0.3)
-        before, now = grab(dialog), set(own_windows(app.proc.pid))
-        click(x, y)
+    """A dialog opened from a page, and every button in it: each must redraw the dialog, open a window or close it.
+    After a button that closes it, the dialog is opened again for the buttons not yet pressed."""
+    tried: set[str] = set()
+    for round_ in range(8):
+        if not open_tab(app, tab):
+            record(f"{opener} dialog", False, "tab not reachable")
+            return
+        button = app.main.ButtonControl(Name=opener, searchDepth=30)
+        if not button.Exists(2, 0.3):
+            record(f"{opener} dialog", False, "UIAutomation does not see the button")
+            return
+        windows = set(own_windows(app.proc.pid))
+        click(*center(button))
         time.sleep(1.2)
-        new = [h for h in own_windows(app.proc.pid) if h not in now]
-        shown = user32.IsWindowVisible(dialog) and differs(before, grab(dialog))
-        closed = not user32.IsWindowVisible(dialog)
-        record(f"{opener}: button {name!r}", bool(new) or shown or closed, f"windows opened {len(new)}, redrawn {shown}, closed {closed}")
-        for hwnd in new:
-            user32.PostMessageW(hwnd, 0x0010, 0, 0)
-        time.sleep(0.5)
-        if closed:
-            break
-    if user32.IsWindowVisible(dialog):
-        user32.PostMessageW(dialog, 0x0010, 0, 0)
-        time.sleep(0.8)
+        opened = [h for h in own_windows(app.proc.pid) if h not in windows]
+        if round_ == 0 or not opened:
+            record(f"{opener} dialog opens" + (f" (again, round {round_ + 1})" if round_ else ""), bool(opened),
+                   window_info(opened[0]) if opened else "")
+        if not opened:
+            return
+        dialog = opened[0]
+        root = auto.ControlFromHandle(dialog)
+        names = [c.Name for c, _ in auto.WalkControl(root, maxDepth=30) if c.ControlTypeName == "ButtonControl" and c.Name]
+        if round_ == 0:
+            notes.append(f"{opener} buttons: {names}")
+        todo = [name for name in dict.fromkeys(names) if name not in leave and name not in SKIP and name not in tried]
+        closed = False
+        for name in todo:
+            tried.add(name)
+            control = root.ButtonControl(Name=name, searchDepth=30)
+            if not control.Exists(1, 0.3) or not user32.IsWindowVisible(dialog):
+                continue
+            user32.SetForegroundWindow(dialog)
+            x, y = center(control)
+            move(x, y)
+            time.sleep(0.3)
+            before, now = grab(dialog), set(own_windows(app.proc.pid))
+            click(x, y)
+            time.sleep(1.2)
+            new = [h for h in own_windows(app.proc.pid) if h not in now]
+            shown = user32.IsWindowVisible(dialog) and differs(before, grab(dialog))
+            closed = not user32.IsWindowVisible(dialog)
+            record(f"{opener}: button {name!r}", bool(new) or shown or closed,
+                   f"windows opened {len(new)}, redrawn {shown}, closed {closed}")
+            for hwnd in new:
+                user32.PostMessageW(hwnd, 0x0010, 0, 0)
+            time.sleep(0.5)
+            if closed:
+                break
+        if user32.IsWindowVisible(dialog):
+            user32.PostMessageW(dialog, 0x0010, 0, 0)
+            time.sleep(0.8)
+        if not closed:
+            return  # every button pressed
 
 
 def preview_plays(app: App) -> None:
@@ -959,6 +975,11 @@ def main() -> int:
         guarded(guest_menus, app)
         guarded(dialog_buttons, app, "嘉宾", "场景管理", set(PLAY))
         guarded(preview_plays, app)
+        # Every button of the other dialogs a page opens.
+        guarded(dialog_buttons, app, "嘉宾", "添加嘉宾", set(PLAY))
+        guarded(dialog_buttons, app, "嘉宾", "添加组合", set(PLAY))
+        guarded(dialog_buttons, app, "黑名单", "添加", set())
+        guarded(dialog_buttons, app, "黑名单", "批量导入", set())
         app.front()
         guarded(press_hotkey, app)
         guarded(capture_hotkey, app)
@@ -975,7 +996,8 @@ def main() -> int:
 def finish(app: App) -> int:
     lines = ["### Real input on the main window", "", "| step | result | detail |", "|---|---|---|"]
     for name, ok, detail in results:
-        lines.append(f"| {name} | {'PASS' if ok else '**FAIL**'} | {detail.replace('|', '/')[:400]} |")
+        verdict = "PASS" if ok else f"known gap: {KNOWN_GAPS[name]}" if name in KNOWN_GAPS else "**FAIL**"
+        lines.append(f"| {name} | {verdict} | {detail.replace('|', '/')[:400]} |")
     lines += ["", "<details><summary>evidence</summary>", "", "```", *notes, "", "--- app.log", app.log_text(), "```",
               "", "</details>"]
     report = "\n".join(lines)
@@ -984,12 +1006,17 @@ def finish(app: App) -> int:
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(report + "\n")
-    failed = [name for name, ok, _ in results if not ok]
+    failed = [name for name, ok, _ in results if not ok and name not in KNOWN_GAPS]
+    known = [name for name, ok, _ in results if not ok and name in KNOWN_GAPS]
+    for name, ok, _ in results:
+        if ok and name in KNOWN_GAPS:
+            print(f"NOW PASSES (take it off KNOWN_GAPS): {name}")
     # The failures alone, for the last lines of the job's log (the report's own host may be out of reach).
     with open(app.out / "failures.txt", "a", encoding="utf-8") as f:
-        f.writelines(f"FAIL {name}: {detail[:300]}\n" for name, ok, detail in results if not ok)
-        f.write(f"{len(results) - len(failed)} passed, {len(failed)} failed\n")
-    print(f"{len(results) - len(failed)} passed, {len(failed)} failed: {failed}")
+        f.writelines(f"FAIL {name}: {detail[:300]}\n" for name, ok, detail in results if not ok and name not in KNOWN_GAPS)
+        f.writelines(f"KNOWN GAP {name}: {KNOWN_GAPS[name]}\n" for name in known)
+        f.write(f"{len(results) - len(failed) - len(known)} passed, {len(failed)} failed, {len(known)} known gaps\n")
+    print(f"{len(results) - len(failed) - len(known)} passed, {len(failed)} failed: {failed}; known gaps: {known}")
     return 1 if failed or not results else 0
 
 

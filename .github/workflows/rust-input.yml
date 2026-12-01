@@ -6,7 +6,7 @@ name: rust-input
 # only drives pages from Rust never sees a click that does not arrive. Silent (BLACKLIST_DETECT_SILENT=1); no release.
 on:
   push:
-    branches: ["feature/rust", "fix/rust-input-dead"]
+    branches: ["feature/rust", "fix/rust-input-dead", "claude/project-thread-693ovr"]
   workflow_dispatch:
     inputs:
       app_ref:
@@ -61,8 +61,58 @@ jobs:
           path: ${{ runner.temp }}/models
           retention-days: 1
 
+  # v1.0.1's own pictures of every page and dialog (tools/ui_shots.py at the v1.0.1 commit, 150 %, light, its made-up
+  # data), and that made-up data folder for the Rust screens to start from. Handed to the input job (screens.py and
+  # compare.py) as a one-day artifact. Made-up names only.
+  v1-shots:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: v1
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 3c8d990616c95cc60662871c64f594fc031def13
+          path: v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Screen 1920x1080
+        shell: pwsh
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Install (v1.0.1's CI packages)
+        run: python -m pip install -q -r requirements-ci.txt
+      - name: Pictures
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tools/ui_shots.py "$RUNNER_TEMP/v1-shots" --scale 150 && ls "$RUNNER_TEMP/v1-shots/150-normal"
+      - name: Its data folder
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python - <<'EOF'
+          import argparse, os, sys
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "v1-shots" / "data" / "BlackListDetect"
+          root.mkdir(parents=True, exist_ok=True)
+          os.environ["APPDATA"] = str(root.parent)
+          sys.path[:0] = [".", "tools"]
+          import ui_shots
+          from blacklist_detect import __version__
+          ui_shots._seed(root, argparse.Namespace(data="normal", stream=False, dark=False, size=[900, 560], one=150), __version__)
+          print(sorted(p.name for p in root.iterdir()))
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v1-shots
+          path: ${{ runner.temp }}/v1-shots
+          retention-days: 1
+
   input:
-    needs: models
+    needs: [models, v1-shots]
     # The clicks run even when the models could not be fetched; only the marks step needs them.
     if: ${{ !cancelled() }}
     runs-on: windows-2022
@@ -222,6 +272,24 @@ jobs:
         run: |
           python -I rust/app/input_test/marks.py "$RUNNER_TEMP/marks-app" blacklist-detect \
             "$RUNNER_TEMP/marks-work" "$RUNNER_TEMP/input-report/marks"
+      # Rust's pages and dialogs beside v1.0.1's (rust/app/input_test/screens.py, compare.py): a table of how much
+      # each differs in the summary and the log, the side-by-side pictures in input-report/screens/pairs. Differences
+      # are reported, not failed: the job fails only when no screen could be compared.
+      - name: v1.0.1's pictures (from the v1-shots job)
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: v1-shots
+          path: ${{ runner.temp }}/v1-shots
+      - name: Screens, Rust beside v1.0.1
+        if: always()
+        working-directory: .
+        run: |
+          python -I rust/app/input_test/screens.py "$GITHUB_WORKSPACE/rust/target/release/blacklist-detect.exe" \
+            "$RUNNER_TEMP/v1-shots/data" "$RUNNER_TEMP/screens-home" "$RUNNER_TEMP/input-report/screens/rust"
+          python -I rust/app/input_test/compare.py "$RUNNER_TEMP/v1-shots/150-normal" \
+            "$RUNNER_TEMP/input-report/screens/rust" "$RUNNER_TEMP/input-report/screens/pairs"
       - name: Failures (the last lines of the log)
         if: always()
         working-directory: .

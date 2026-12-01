@@ -259,8 +259,15 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
             root.pump(1.0)
             redrawn = ImageChops.difference(before, ImageGrab.grab(bbox=page, all_screens=True)).getbbox() is not None
             seen = [sign for sign in signs if window.Control(searchDepth=30, Name=sign).Exists(2, 0.3)]
+            how = ""
+            if not seen:
+                # The tree read before the click may be stale: read it again from the window, and say what it holds.
+                fresh = auto.ControlFromHandle(main_hwnd)
+                seen = [sign for sign in signs if fresh.Control(searchDepth=30, Name=sign).Exists(3, 0.3)]
+                held = [f"{c.ControlTypeName[:-7]}:{c.Name}" for c, _ in auto.WalkControl(fresh, maxDepth=30) if c.Name][:60]
+                how = f"; seen only in a fresh read of the tree: {bool(seen)}; the tree holds {held}"
             record(f"{case}: click after marks: {tab} shows its page", bool(seen) and redrawn,
-                   f"under the click {point_under:#x} {class_of(point_under)!r}; redrawn {redrawn}; seen {seen} of {signs}")
+                   f"under the click {point_under:#x} {class_of(point_under)!r}; redrawn {redrawn}; seen {seen} of {signs}{how}")
         ImageGrab.grab(all_screens=True).save(report / f"{case}-after-clicks.png")
         print(f"  {case} log tail: {tail(app)[-1200:]}")
     finally:
