@@ -266,6 +266,15 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
                 seen = [sign for sign in signs if fresh.Control(searchDepth=30, Name=sign).Exists(3, 0.3)]
                 held = [f"{c.ControlTypeName[:-7]}:{c.Name}" for c, _ in auto.WalkControl(fresh, maxDepth=30) if c.Name][:60]
                 how = f"; seen only in a fresh read of the tree: {bool(seen)}; the tree holds {held}"
+                if not seen:  # one more click on the tab: does a second one switch the page?
+                    again = fresh.TabItemControl(searchDepth=30, Name=tab)
+                    if again.Exists(2, 0.3):
+                        auto.Click(*((again.BoundingRectangle.left + again.BoundingRectangle.right) // 2,
+                                     (again.BoundingRectangle.top + again.BoundingRectangle.bottom) // 2))
+                        root.pump(1.5)
+                        second = [sign for sign in signs if auto.ControlFromHandle(main_hwnd).Control(
+                            searchDepth=30, Name=sign).Exists(3, 0.3)]
+                        how += f"; after a second click on the tab: seen {second}"
             record(f"{case}: click after marks: {tab} shows its page", bool(seen) and redrawn,
                    f"under the click {point_under:#x} {class_of(point_under)!r}; redrawn {redrawn}; seen {seen} of {signs}{how}")
         ImageGrab.grab(all_screens=True).save(report / f"{case}-after-clicks.png")

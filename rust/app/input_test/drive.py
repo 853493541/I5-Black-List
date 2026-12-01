@@ -804,6 +804,9 @@ def dialog_buttons(app: App, tab: str, opener: str, leave: set[str]) -> None:
             control = root.ButtonControl(Name=name, searchDepth=30)
             if not control.Exists(1, 0.3) or not user32.IsWindowVisible(dialog):
                 continue
+            if not control.IsEnabled:
+                notes.append(f"{opener}: {name} is disabled, not pressed")
+                continue
             user32.SetForegroundWindow(dialog)
             x, y = center(control)
             move(x, y)
@@ -854,7 +857,10 @@ def preview_plays(app: App) -> None:
         start, before = len(app.log_text()), grab(dialog)
         click(*center(play))
         playing = app.wait_log(": playing", start, 8)
-        moved = differs(before, grab(dialog))
+        moved, end = False, time.time() + 4  # a scene may hold still a moment: watch it for a few seconds
+        while not moved and time.time() < end:
+            moved = differs(before, grab(dialog))
+            time.sleep(0.3)
         line = next((ln for ln in app.log_text()[start:].splitlines() if "Preview" in ln), "")
         record(f"场景管理 › {play.Name} plays", playing and moved, f"log {line[-120:]!r}; dialog redrawn {moved}")
     user32.PostMessageW(dialog, 0x0010, 0, 0)
@@ -971,15 +977,15 @@ def main() -> int:
         guarded(sort_names, app)
         guarded(sort_names, app, "最近遇到")
         guarded(eye, app)
-        guarded(row_menus, app)
-        guarded(guest_menus, app)
-        guarded(dialog_buttons, app, "嘉宾", "场景管理", set(PLAY))
-        guarded(preview_plays, app)
-        # Every button of the other dialogs a page opens.
+        # Every button of the other dialogs a page opens, while 嘉宾 has two guests (添加组合 needs two).
         guarded(dialog_buttons, app, "嘉宾", "添加嘉宾", set(PLAY))
         guarded(dialog_buttons, app, "嘉宾", "添加组合", set(PLAY))
         guarded(dialog_buttons, app, "黑名单", "添加", set())
         guarded(dialog_buttons, app, "黑名单", "批量导入", set())
+        guarded(row_menus, app)
+        guarded(guest_menus, app)
+        guarded(dialog_buttons, app, "嘉宾", "场景管理", set(PLAY))
+        guarded(preview_plays, app)
         app.front()
         guarded(press_hotkey, app)
         guarded(capture_hotkey, app)

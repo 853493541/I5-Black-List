@@ -114,7 +114,10 @@ def page_dialogs(app: App, out: Path) -> None:
         if not drive.open_tab(app, tab):
             missed.append(f"{name}: tab {tab} not reachable")
             continue
-        dialog(app, app.main.ButtonControl(Name=button, searchDepth=30), name, out)
+        control = app.main.ButtonControl(Name=button, searchDepth=30)
+        if button == "添加" and not control.Exists(2, 0.3):
+            control = app.main.ButtonControl(Name="add", searchDepth=30)  # the list's + when it has rows
+        dialog(app, control, name, out)
     if drive.open_settings(app, "关于"):
         dialog(app, app.main.ButtonControl(Name="查看", searchDepth=30), "dlg_使用声明", out)
 
@@ -139,7 +142,8 @@ def main() -> int:
     exe, v1_data, home, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
     out.mkdir(parents=True, exist_ok=True)
     home.mkdir(parents=True, exist_ok=True)
-    if (v1_data / "BlackListDetect").is_dir():
+    copied = (v1_data / "BlackListDetect").is_dir()
+    if copied:
         shutil.copytree(v1_data / "BlackListDetect", home / "BlackListDetect", dirs_exist_ok=True)
     else:
         print(f"no v1.0.1 data folder at {v1_data}: the Rust app starts empty")
@@ -155,7 +159,8 @@ def main() -> int:
             print("the main window did not show within 60 s")
             return 1
         time.sleep(3)
-        drive.agree(app)  # only when the copied folder had no 使用声明 answer
+        if not copied:
+            drive.agree(app)  # a new data folder: 使用声明 asks first
         app.front()
         for step in (pages, panel, page_dialogs, menu_dialogs):
             try:

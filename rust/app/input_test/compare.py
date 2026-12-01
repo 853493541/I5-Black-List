@@ -15,6 +15,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the runner's console is cp1252; -I ignores PYTHONIOENCODING
+
 LIMIT = 10.0  # percent of pixels: above it, the screen is flagged
 GAP = 16
 
