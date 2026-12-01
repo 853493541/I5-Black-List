@@ -67,6 +67,8 @@ pub struct MainUi {
     preview: Rc<RefCell<ScenePreview>>,
     preview_timer: slint::Timer,
     notes: RefCell<Vec<String>>,
+    /// 场景管理's 配乐: its ▶s, 上传 and 选择片段 (ui_app_scene_music.rs).
+    sound: scene_music::SceneSound,
 }
 
 impl MainUi {
@@ -92,6 +94,7 @@ impl MainUi {
                 settings.send(UiEvent::Settings(action));
             }
         });
+        let assets = app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref());
         let ui = MainUi {
             window,
             bus,
@@ -109,11 +112,10 @@ impl MainUi {
             hotkey_waiting: std::cell::Cell::new(false),
             key_note: RefCell::default(),
             problem: RefCell::default(),
-            preview: Rc::new(RefCell::new(ScenePreview::new(preview_play::lobby(
-                &app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref()).join("sample-lobby.jpg"),
-            )))),
+            preview: Rc::new(RefCell::new(ScenePreview::new(preview_play::lobby(&assets.join("sample-lobby.jpg"))))),
             preview_timer: slint::Timer::default(),
             notes: RefCell::default(),
+            sound: scene_music::SceneSound::new(assets),
         };
         ui.refresh();
         Ok(ui)
@@ -242,6 +244,7 @@ impl MainUi {
     /// Drains what the player did: the store-side part is done here and the dialogs opened; what is left (the
     /// header's and 检查's actions, the app-side settings, sounds, the update) goes back to the runner.
     pub fn pump(&self) -> Vec<UiEvent> {
+        self.scenes_tick();
         let mut events = self.bus.drain();
         let listed = {
             let mut store = self.store.borrow_mut();
@@ -419,13 +422,17 @@ impl MainUi {
                         Dialog::Guest(index) => ui_dialogs::guest(&store, &self.bus, index, false),
                         Dialog::EditMe => ui_dialogs::guest(&store, &self.bus, None, true),
                         Dialog::Combo(index) => ui_dialogs::combo(&store, &self.bus, index),
-                        Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus),
+                        Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus, &self.sound.assets),
                         Dialog::DisplayGuide => ui_dialogs::display_guide(&self.bus),
                         Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus, dark),
                         _ => return,
                     }
                 };
+                let scenes = made.as_ref().is_ok_and(|opened| opened.about == About::Scenes);
                 self.show_current(made);
+                if scenes {
+                    self.scenes_opened();
+                }
                 return;
             }
         };
@@ -447,6 +454,7 @@ impl MainUi {
     }
 
     fn close_current(&self) {
+        self.scenes_settle();
         self.preview_timer.stop();
         self.preview.borrow_mut().stop();
         if let Some(opened) = self.current.borrow_mut().take() {
@@ -475,10 +483,6 @@ impl MainUi {
                 (key.clone(), preview.start(crate::guestedit::shown(key)))
             }
             UiEvent::GuestEdit(G::Replay) | UiEvent::Combo(C::Replay) => ("replay".into(), preview.restart()),
-            UiEvent::Scenes(S::Play) => {
-                let key = preview.key().map(str::to_string).unwrap_or_else(|| self.store.borrow().settings.quick_scene.clone());
-                (format!("{key} (▶ 播放, silent: its 配乐 is not wired yet)"), preview.start(crate::guestedit::shown(&key)))
-            }
             _ => return None,
         };
         drop(preview);
@@ -508,6 +512,11 @@ impl MainUi {
         use crate::dialogs::DialogAction as D;
         use crate::guestedit::{ComboAction as C, GuestAction as G, SceneAction as S};
         let about = self.about()?;
+        if let (UiEvent::Scenes(action), About::Scenes) = (event, &about) {
+            if let Some(changed) = self.scene_action(action) {
+                return Some(changed);
+            }
+        }
         if let Some(note) = self.preview_click(event) {
             self.notes.borrow_mut().push(note);
             return Some(false);
@@ -602,3 +611,6 @@ pub fn question(store: &Store, yes: &Yes) -> String {
 #[cfg(test)]
 #[path = "ui_app_tests.rs"]
 mod tests;
+
+#[path = "ui_app_scene_music.rs"]
+mod scene_music;

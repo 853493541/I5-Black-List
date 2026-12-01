@@ -212,6 +212,15 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     }
 
     let ui = Rc::new(ui_app::MainUi::new(store.clone(), &app::preview::shown_version(VERSION, app::preview::ON))?);
+    // 场景管理's ▶s and 选择片段 play through the runner's music, at each 场景's 音量 as the store has it now.
+    let lent = runner.clone();
+    ui.set_music(Rc::new(move |f: &mut dyn FnMut(&mut sound::music::ThemeMusic)| {
+        if let Ok(mut runner) = lent.try_borrow_mut() {
+            if let Some(music) = runner.scene_music() {
+                f(music);
+            }
+        }
+    }));
     let window = ui.window.clone_strong();
     let quiet = life::start_quiet(options.background, tray_visible, first_run, &store.borrow().settings, VERSION);
     if quiet {

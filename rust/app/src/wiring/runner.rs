@@ -317,6 +317,15 @@ impl Runner {
         self.flow.ports.player.set_muted(muted);
     }
 
+    /// The music for 场景管理's ▶s and 选择片段, each 场景's 音量 and song first copied from the store as it is now (the
+    /// sound reads a copy: it cannot borrow the store).
+    pub fn scene_music(&mut self) -> Option<&mut sound::music::ThemeMusic> {
+        if let Some(copy) = &self.before_check {
+            copy(&self.store.borrow());
+        }
+        self.flow.ports.player.music()
+    }
+
     /// The hotkeys changed in 设置: the new ones replace the old.
     pub fn set_keys(&mut self, keys: Box<dyn Keys>) {
         self.keys = keys;

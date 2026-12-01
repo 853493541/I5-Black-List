@@ -47,6 +47,9 @@ impl Player for Sound {
     fn set_muted(&mut self, muted: bool) {
         self.0.set_muted(muted);
     }
+    fn music(&mut self) -> Option<&mut sound::music::ThemeMusic> {
+        Some(self.0.music())
+    }
 }
 
 /// The tray's words in the app's: a click on the icon or 显示主窗口 brings the window back, 退出 quits.

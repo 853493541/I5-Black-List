@@ -64,6 +64,11 @@ impl ThemeMusic {
         }
     }
 
+    /// A scene's own tune, the player's songs aside (场景管理's 默认); None for none (经典).
+    pub fn own_tune(&self, scene: &str) -> Option<PathBuf> {
+        tune_path(&self.assets, scene)
+    }
+
     /// The tune for a scene: the scene's key while it has one, or "" for none.
     pub fn pick<'a>(&self, scene: &'a str) -> &'a str {
         if self.tune_of(scene).is_some() {

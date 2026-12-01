@@ -20,6 +20,8 @@ struct Playing {
     painter: Painter,
     since: Instant,
     ended: bool,
+    /// Held still this many seconds in (场景管理's ⏸ 暂停): no frames come until it goes on.
+    held: Option<f64>,
 }
 
 type Made = Option<Box<dyn Scene + Send>>;
@@ -102,7 +104,7 @@ impl ScenePreview {
         if let Some(still) = scene.still() {
             painter.set_still(gpu, &still);
         }
-        self.playing = Some(Playing { key: key.into(), scene, painter, since: Instant::now(), ended: false });
+        self.playing = Some(Playing { key: key.into(), scene, painter, since: Instant::now(), ended: false, held: None });
     }
 
     /// A warmed scene, once its thread is done.
@@ -139,6 +141,27 @@ impl ScenePreview {
         self.warming = None;
     }
 
+    /// How long the scene playing lasts, in seconds; None while nothing plays (or it is still being made).
+    pub fn duration(&self) -> Option<f64> {
+        self.playing.as_ref().map(|p| p.scene.duration())
+    }
+
+    /// The scene held still where it is (场景管理's ⏸ 暂停): its last frame stays.
+    pub fn hold(&mut self) {
+        if let Some(playing) = self.playing.as_mut().filter(|p| p.held.is_none()) {
+            playing.held = Some(playing.since.elapsed().as_secs_f64());
+        }
+    }
+
+    /// A scene held still goes on from where it was.
+    pub fn go(&mut self) {
+        if let Some(playing) = self.playing.as_mut() {
+            if let Some(at) = playing.held.take() {
+                playing.since = Instant::now() - std::time::Duration::from_secs_f64(at);
+            }
+        }
+    }
+
     pub fn key(&self) -> Option<&str> {
         self.playing.as_ref().map(|p| p.key.as_str()).or(self.warming.as_ref().map(|w| w.key.as_str()))
     }
@@ -147,7 +170,7 @@ impl ScenePreview {
     pub fn frame(&mut self) -> Option<Vec<u8>> {
         self.poll();
         let (Some(gpu), Some(off), Some(playing)) = (self.gpu.as_ref(), self.off.as_ref(), self.playing.as_mut()) else { return None };
-        if playing.ended {
+        if playing.ended || playing.held.is_some() {
             return None;
         }
         let duration = playing.scene.duration();

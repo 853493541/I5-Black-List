@@ -193,35 +193,70 @@ pub fn combo_people(likes: &[Person], names: &[String]) -> Vec<(String, ComboPer
     rows
 }
 
-/// 场景管理 as the store has it: the scene shown, the hotkey's, those with the player's own song, the songs of the one
-/// shown (默认（无声） first) and which is chosen.
+/// 场景管理 as the store has it: the scene shown, the hotkey's, those with the player's own song, what 默认 is called
+/// (默认 with its length, or 默认（无声） for a scene with no tune of its own), the songs of the one shown (each its name and
+/// length) and which is chosen (0: 默认), its 音量; and as its sound is: the row a ▶ started (and whether it waits
+/// paused), ▶ 播放 playing, 静音, and a note about a 配乐 uploaded.
 #[derive(Debug, Clone, Default)]
 pub struct ManagerState {
     pub shown: String,
     pub hotkey_scene: String,
     pub hotkey: String,
     pub own: Vec<String>,
+    pub default: String,
+    pub has_default: bool,
     pub songs: Vec<String>,
     pub chosen_song: usize,
     pub volume: i32,
+    pub playing_row: Option<(usize, bool)>,
+    pub sounding: bool,
+    pub muted: bool,
+    pub note: String,
+    pub note_warn: bool,
 }
 
-/// 场景管理, filled and wired; the caller shows it, and sets its rows again when the store changes.
-pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -> Result<SceneManagerDialog, PlatformError> {
-    let ui = SceneManagerDialog::new()?;
-    let on: Rc<dyn Fn(SceneAction)> = Rc::new(on);
+/// The rows of 配乐: 默认, then the player's songs (each with its ✕), one chosen, the one a ▶ started marked.
+pub fn song_rows(state: &ManagerState) -> Vec<SceneSongItem> {
+    let default = if state.default.is_empty() { "默认（无声）".to_string() } else { state.default.clone() };
+    std::iter::once(default)
+        .chain(state.songs.iter().cloned())
+        .enumerate()
+        .map(|(index, name)| {
+            let started = state.playing_row.filter(|(row, _)| *row == index);
+            SceneSongItem {
+                name: name.into(),
+                chosen: index == state.chosen_song,
+                own: index > 0,
+                playing: started.is_some_and(|(_, paused)| !paused),
+                paused: started.is_some_and(|(_, paused)| paused),
+            }
+        })
+        .collect()
+}
+
+/// 场景管理's list, 配乐 and its 音量 as `state` has them (opened, and again as the store or the sound changes).
+pub fn fill_manager(ui: &SceneManagerDialog, state: &ManagerState) {
     let own: Vec<&str> = state.own.iter().map(String::as_str).collect();
     ui.set_scenes(ModelRc::from(Rc::new(VecModel::from(manager_rows(&state.hotkey_scene, &own)))));
     ui.set_selected(state.shown.as_str().into());
     ui.set_hotkey(state.hotkey.as_str().into());
-    ui.set_frame(poster(&state.shown));
     ui.set_volume(state.volume);
-    let songs: Vec<SceneSongItem> = std::iter::once("默认（无声）".to_string())
-        .chain(state.songs.iter().cloned())
-        .enumerate()
-        .map(|(index, name)| SceneSongItem { name: name.into(), chosen: index == state.chosen_song, own: index > 0 })
-        .collect();
-    ui.set_songs(ModelRc::from(Rc::new(VecModel::from(songs))));
+    ui.set_songs(ModelRc::from(Rc::new(VecModel::from(song_rows(state)))));
+    ui.set_has_sound(!state.songs.is_empty() || state.has_default);
+    ui.set_has_default(state.has_default);
+    ui.set_muted(state.muted);
+    ui.set_sounding(state.sounding);
+    ui.set_can_upload(state.songs.len() < data::store::sounds::MAX_SONGS);
+    ui.set_sound_note(state.note.as_str().into());
+    ui.set_sound_warn(state.note_warn);
+}
+
+/// 场景管理, filled and wired; the caller shows it, and fills it again (fill_manager) when the store changes.
+pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -> Result<SceneManagerDialog, PlatformError> {
+    let ui = SceneManagerDialog::new()?;
+    let on: Rc<dyn Fn(SceneAction)> = Rc::new(on);
+    fill_manager(&ui, state);
+    ui.set_frame(poster(&state.shown));
     let (o, weak) = (on.clone(), ui.as_weak());
     ui.on_picked(move |key| {
         if let Some(ui) = weak.upgrade() {
@@ -246,6 +281,8 @@ pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -
     ui.on_choose_song(move |index| o(SceneAction::ChooseSong(index as usize)));
     let o = on.clone();
     ui.on_listen(move |index| o(SceneAction::Listen(index as usize)));
+    let o = on.clone();
+    ui.on_remove_song(move |index| o(SceneAction::RemoveSong(index as usize)));
     let o = on.clone();
     ui.on_upload(move || o(SceneAction::Upload));
     ui.on_dismiss(move || on(SceneAction::Close));
