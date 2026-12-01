@@ -93,7 +93,13 @@ pub enum GuestAction {
     Replay,
 }
 
-/// What 添加组合 / 编辑组合 asks of the app: `Save` carries the 嘉宾 ticked, in the list's saved order.
+/// 添加 / 保存 on 添加组合 / 编辑组合 with fewer than two 嘉宾 ticked (ui_guests.ComboDialog._accept), under 已添加的嘉宾.
+pub const TOO_FEW_PICKED: &str = "至少选两位嘉宾";
+/// The same, with the 嘉宾 of another 组合 already saved, in any order or case.
+pub const SAME_COMBO: &str = "已有这几位嘉宾的组合";
+
+/// What 添加组合 / 编辑组合 asks of the app: `Save` carries the 嘉宾 ticked, in the list's saved order: two or more,
+/// and not the 嘉宾 of another 组合 (the dialog says why under 已添加的嘉宾 and sends nothing).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComboAction {
     Save { names: Vec<String>, scenes: Scenes },
