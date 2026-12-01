@@ -14,7 +14,7 @@ use slint::{ComponentHandle, PlatformError};
 use crate::dialogs::{models, DialogAction};
 use crate::guestedit::dialogs::{self as edit, GuestFields, ManagerState, Person};
 use crate::ui_events::{Bus, UiEvent};
-use crate::{AddNameDialog, BatchAddDialog, PictureGuideDialog, StreamGuideDialog, TagSuggestDialog};
+use crate::{AddNameDialog, BatchAddDialog, PictureGuideDialog, TagSuggestDialog};
 
 /// The width 添加's tag chips wrap in (as the dialogs' own pictures use).
 const NAME_TAG_ROOM: f32 = 392.0;
@@ -49,18 +49,6 @@ fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, P
     // (CI run 44490460111, style 0x16cf0000).
     ui.show()?;
     place(ui.window());
-    let weak = ui.as_weak();
-    let close = Box::new(move || {
-        if let Some(ui) = weak.upgrade() {
-            let _ = ui.hide();
-        }
-    });
-    Ok(Opened { about, close, frame: None, _keep: Box::new(ui) })
-}
-
-/// A dialog with a frame of its own, shown where the system puts it.
-fn opened_framed<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, PlatformError> {
-    ui.show()?;
     let weak = ui.as_weak();
     let close = Box::new(move || {
         if let Some(ui) = weak.upgrade() {
@@ -315,7 +303,7 @@ fn people(store: &Store) -> Vec<Person> {
     store.likes.iter().map(|like| Person { name: like.name.clone(), shown: shown(like) }).collect()
 }
 
-/// 添加嘉宾 (None), 编辑嘉宾 (Some) or, with `me`, 编辑我 (the player's own scenes).
+/// 添加嘉宾 (None), 编辑嘉宾 (Some) or, with `me`, 我的场景 (the player's own scenes).
 pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result<Opened, PlatformError> {
     let like = index.and_then(|index| store.likes.get(index));
     let fields = match (me, like) {
@@ -325,6 +313,7 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             reason: String::new(),
             scenes: from_store(&store.me),
             editing: true,
+            me: true,
         },
         (false, Some(like)) => GuestFields {
             name: like.name.clone(),
@@ -332,8 +321,9 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             reason: like.reason.clone(),
             scenes: from_store(&like.scenes),
             editing: true,
+            me: false,
         },
-        _ => GuestFields { name: String::new(), nickname: String::new(), reason: String::new(), scenes: Default::default(), editing: false },
+        _ => GuestFields::default(),
     };
     let ui = edit::guest(fields, bus.sender(UiEvent::GuestEdit))?;
     let weak = ui.as_weak();
@@ -383,11 +373,13 @@ pub fn display_guide(bus: &Bus) -> Result<Opened, PlatformError> {
     opened(ui, About::Info)
 }
 
-/// 直播模式 › ⓘ.
-// Keeps its own frame and size (no backdrop of its own): shown as it is, not laid over the main window.
+/// 直播模式 › ⓘ: ui_dialogs.StreamGuideDialog is a PictureGuideDialog of one page, the same card as 显示's, laid over
+/// the main window as every Modal is.
 pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
-    let ui = StreamGuideDialog::new()?;
+    let ui = PictureGuideDialog::new()?;
+    ui.set_which("stream".into());
     ui.set_dark(dark);
     ui.on_done(send(bus, DialogAction::Closed));
-    opened_framed(ui, About::Info)
+    ui.on_closed(send(bus, DialogAction::Closed));
+    opened(ui, About::Info)
 }
