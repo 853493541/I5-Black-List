@@ -82,7 +82,7 @@ export component GuestDialog inherits Window {
                         horizontal-stretch: 3;
                         spacing: 6px;
                         FieldLabel { text: "名字"; p: p; }
-                        Field { height: 34px; text <=> root.name; p: p; t: t; }
+                        Field { height: 32px; text <=> root.name; p: p; t: t; }
                         if name-error != "": Text {
                             text: name-error;
                             font-size: 12px;
@@ -94,14 +94,14 @@ export component GuestDialog inherits Window {
                         spacing: 6px;
                         alignment: start;
                         FieldLabel { text: "昵称"; p: p; }
-                        Field { height: 34px; text <=> root.nickname; placeholder: "遇到时显示的名字"; p: p; t: t; }
+                        Field { height: 32px; text <=> root.nickname; placeholder: "遇到时显示的名字"; p: p; t: t; }
                     }
                 }
                 if !me: VerticalLayout {
                     spacing: 6px;
                     FieldLabel { text: "原因"; p: p; }
-                    // REASON_LINES (3) lines of the body font and the box's own padding.
-                    Field { height: 3 * 21px + 18px; multiline: true; text <=> root.reason; p: p; t: t; }
+                    // REASON_LINES (3) lines of the body font and the box's own padding, as 添加's 原因 (dialogs/names.slint).
+                    Field { height: 68px; multiline: true; text <=> root.reason; p: p; t: t; }
                 }
                 ScenePreview { width: 448px; frame: frame; p: p; play: true; replay => { root.replay(); } }
             }

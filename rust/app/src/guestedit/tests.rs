@@ -217,8 +217,8 @@ fn my_scenes_is_its_own_dialog() {
     assert_eq!(ui.get_main_button(), "保存");
     let guest = dialogs::guest(GuestFields { editing: true, ..GuestFields::default() }, |_| {}).unwrap();
     assert_eq!((guest.get_heading().as_str(), guest.get_deletable(), guest.get_main_button().as_str()), ("编辑嘉宾", true, "保存"));
-    // Without the fields of 名字, 昵称 and 原因 it is shorter than 编辑嘉宾.
-    assert!(ui.get_natural_height() < guest.get_natural_height());
+    // The scene list beside it sets the height, as in v1.0.1 (both cards 581 px there).
+    assert_eq!(ui.get_natural_height(), guest.get_natural_height());
     ui.invoke_save();
     assert!(matches!(seen.borrow().as_slice(), [GuestAction::Save { name, .. }] if name == "心动小鹿"));
 }

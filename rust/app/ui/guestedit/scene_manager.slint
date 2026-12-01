@@ -82,7 +82,8 @@ export component SceneManagerDialog inherits Window {
                     color: p.red;
                     wrap: word-wrap;
                 }
-                Rectangle { height: 8px; }
+                // LIST_GAP (12) to the list: this and the column's 4 px on either side.
+                Rectangle { height: 4px; }
                 // Every scene in view, none scrolled away: each one added makes the column taller.
                 Rectangle {
                     height: scenes.length * 36px - 2px;
@@ -98,7 +99,8 @@ export component SceneManagerDialog inherits Window {
                         ticked => { root.give-hotkey(item.key); }
                     }
                 }
-                if note == "": Rectangle { height: 2 * 17px + 4px; }
+                // The note's room (NOTE_LINES lines), at the foot while there is none: hidden, it takes no gap of its own.
+                if note == "": Rectangle { height: 2 * 17px; }
             }
             VerticalLayout {
                 width: 448px;

@@ -129,6 +129,9 @@ export component PictureGuideDialog inherits Stage {
     // Here as well as on Stage: set only on Stage, the window came up with its frame (CI run 44500120089).
     no-frame: true;
     in property <string> which: "display";
+    // The theme the main window is in (Stage's `dark`, which the app cannot set through the derived component).
+    in property <bool> dark-theme;
+    dark: dark-theme;
     out property <length> card-height: card.preferred-height;
     out property <length> card-width: card.width;
     callback closed();

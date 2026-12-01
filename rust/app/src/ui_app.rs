@@ -420,7 +420,7 @@ impl MainUi {
                         Dialog::EditMe => ui_dialogs::guest(&store, &self.bus, None, true),
                         Dialog::Combo(index) => ui_dialogs::combo(&store, &self.bus, index),
                         Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus),
-                        Dialog::DisplayGuide => ui_dialogs::display_guide(&self.bus),
+                        Dialog::DisplayGuide => ui_dialogs::display_guide(&self.bus, dark),
                         Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus, dark),
                         _ => return,
                     }
