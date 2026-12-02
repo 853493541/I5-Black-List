@@ -303,6 +303,38 @@ jobs:
 
   # The Nov v1 preview exactly as the player got it (run 44365969758): no build, no UIAutomation, so the bare checks
   # only. Before the fix it fails the hotkey; it stays here as the red reference and does not fail the workflow.
+  # The side-by-side pictures and their table, on the branch ci-screens (replaced each run), so they can be read with
+  # git where the run's artifacts cannot be downloaded. Pictures of made-up data only; no release, nothing else.
+  screens-branch:
+    needs: input
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: input-report
+          path: report
+      - name: Push the pictures to ci-screens
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -d report/screens/pairs ]; then echo "no pictures this run"; exit 0; fi
+          mkdir pub
+          cp -r report/screens/pairs pub/pairs
+          cp report/screens/pairs/report.md pub/README.md 2>/dev/null || true
+          printf '\nFrom %s (%s), run %s.\n' "$GITHUB_SHA" "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" >> pub/README.md
+          cd pub
+          git init -q -b ci-screens
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -q -m "Screens beside v1.0.1 from $GITHUB_SHA (run $GITHUB_RUN_ID)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screens
+
   shipped-v1:
     runs-on: windows-2022
     timeout-minutes: 20
