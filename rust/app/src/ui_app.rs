@@ -50,6 +50,9 @@ pub struct MainUi {
     guests_undo: RefCell<Option<GuestsBefore>>,
     guests_toast: slint::Timer,
     history: RefCell<history::View>,
+    /// What 记录's toast's 撤销 takes back (a ♥: the 嘉宾, a 🚫: the 黑名单), and that toast's timer.
+    history_undo: std::cell::Cell<Option<SeatAdded>>,
+    history_toast: slint::Timer,
     /// The dialogs open now, kept alive while they show.
     dialogs: RefCell<Vec<Box<dyn std::any::Any>>>,
     /// The dialog open now that answers on the bus (添加, 批量导入, 嘉宾, 组合, 场景管理, the guides).
@@ -111,6 +114,8 @@ impl MainUi {
             guests_undo: RefCell::default(),
             guests_toast: slint::Timer::default(),
             history: RefCell::default(),
+            history_undo: std::cell::Cell::new(None),
+            history_toast: slint::Timer::default(),
             dialogs: RefCell::default(),
             current: RefCell::default(),
             asking: Rc::default(),
@@ -247,6 +252,100 @@ impl MainUi {
         true
     }
 
+    /// ♥, 🚫 and 复制名字 on a 记录 seat, and 撤销 on 记录's toast (ui._like_seat, _ban_seat, _copy_text): whether the
+    /// lists changed. 🚫 is 添加's save with no 原因 or 标签 (移到黑名单 asked first for a 嘉宾's name).
+    fn seat_act(&self, action: &HistoryAction) -> bool {
+        match action {
+            HistoryAction::AddSeat { scan, seat, like: false } => {
+                let Some(name) = history::stranger(&self.store.borrow(), *scan, *seat) else { return false };
+                let save = NameSave { name, tags: Vec::new(), detail: String::new(), edit: None };
+                if self.store.borrow().like_index(&save.name).is_some() {
+                    let yes = Yes::MoveToList(save);
+                    let body = question(&self.store.borrow(), &yes);
+                    self.open(Dialog::Confirm { heading: "移到黑名单".into(), body, confirm: "移到黑名单".into(), yes });
+                    return false;
+                }
+                let count = self.store.borrow().entries.len();
+                self.save_name(&save);
+                let store = self.store.borrow();
+                if store.entries.len() > count {
+                    let added = store.entry_index(&save.name).map(|at| store.entries[at].name.clone()).unwrap_or(save.name);
+                    let say = format!("已加入黑名单「{}」", ops::listed(&store, &added));
+                    drop(store);
+                    self.say_history(&say, Some(SeatAdded::Ban));
+                }
+                true
+            }
+            HistoryAction::AddSeat { scan, seat, like: true } => {
+                let before = GuestsBefore::of(&self.store.borrow());
+                let done = history::like_seat(&mut self.store.borrow_mut(), *scan, *seat);
+                match done {
+                    Ok(Some((say, true))) => {
+                        self.drop_guests_undo();
+                        *self.guests_undo.borrow_mut() = Some(before);
+                        self.say_history(&say, Some(SeatAdded::Like));
+                        true
+                    }
+                    Ok(Some((say, false))) => {
+                        self.say_history(&say, None);
+                        false
+                    }
+                    Ok(None) => false,
+                    Err(error) => {
+                        eprintln!("save: {error}");
+                        false
+                    }
+                }
+            }
+            HistoryAction::CopySeat { scan, seat } => {
+                let Some((text, say)) = history::copy(&self.store.borrow(), *scan, *seat) else { return false };
+                #[cfg(windows)]
+                let copied = win::clipboard::set_text(&text);
+                #[cfg(not(windows))]
+                let copied = !text.is_empty();
+                self.say_history(if copied { &say } else { "复制失败，再试一次" }, None);
+                false
+            }
+            HistoryAction::Undo => {
+                let restored = match self.history_undo.take() {
+                    Some(SeatAdded::Like) => match self.guests_undo.borrow_mut().take() {
+                        Some(before) => before.put_back(&mut self.store.borrow_mut()),
+                        None => return false,
+                    },
+                    Some(SeatAdded::Ban) => {
+                        let mut store = self.store.borrow_mut();
+                        let undone = self.list.apply(&mut store, &mut self.undo.borrow_mut(), &ListAction::Undo).map(|_| ());
+                        self.list.drop_toast(&self.window);
+                        undone
+                    }
+                    None => return false,
+                };
+                if let Err(error) = restored {
+                    eprintln!("undo: {error}");
+                }
+                self.say_history("已撤销", None);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A toast at the foot of 记录 (ui._say), with 撤销 for what `undo` names.
+    fn say_history(&self, text: &str, undo: Option<SeatAdded>) {
+        self.history_undo.set(undo);
+        let data = self.window.global::<crate::HistoryData>();
+        data.set_notice(text.into());
+        data.set_notice_undo(undo.is_some());
+        let window = self.window.as_weak();
+        self.history_toast.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(bind::toast_ms(undo.is_some())), move || {
+            if let Some(window) = window.upgrade() {
+                let data = window.global::<crate::HistoryData>();
+                data.set_notice("".into());
+                data.set_notice_undo(false);
+            }
+        });
+    }
+
     /// A toast at the foot of 嘉宾 (ui._say) that goes after a few seconds.
     fn say_guests(&self, text: &str) {
         self.guests_toast_for(text, false);
@@ -369,6 +468,11 @@ impl MainUi {
     fn apply(&self, event: &UiEvent) -> Option<bool> {
         if let UiEvent::SaveMoved(save) = event {
             return Some(self.save_name(save));
+        }
+        if let UiEvent::History(action @ (HistoryAction::AddSeat { .. } | HistoryAction::CopySeat { .. } | HistoryAction::Undo)) =
+            event
+        {
+            return Some(self.seat_act(action));
         }
         let mut store = self.store.borrow_mut();
         match event {
@@ -816,6 +920,13 @@ impl MainUi {
             Err(error) => eprintln!("import: {error}"),
         }
     }
+}
+
+/// Which list a seat on 记录 went onto, for its toast's 撤销.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeatAdded {
+    Like,
+    Ban,
 }
 
 /// The 嘉宾, the 黑名单 and the 组合 before a change on 嘉宾 that 撤销 takes back.
