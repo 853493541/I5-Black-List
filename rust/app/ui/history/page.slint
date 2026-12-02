@@ -7,6 +7,7 @@ import { Palette, Tokens } from "../theme.slint";
 import { LineIcon } from "../kit/icons.slint";
 import { IconButton } from "../kit/buttons.slint";
 import { EmptyState } from "../kit/frames.slint";
+import { MenuItem, MenuCard } from "../list/parts.slint";
 
 // A line of the left column: a day ("day") or one check's time under it ("time").
 export struct HistoryItem {
@@ -26,6 +27,10 @@ export struct HistoryItem {
 export struct HistorySeat {
     name: string,
     tone: string,
+    // A seat on neither list: ♥ (加入嘉宾) and 🚫 (加入黑名单) under the pointer.
+    adds: bool,
+    // Its right-click: 编辑 or 加入黑名单 / 加入嘉宾列表, then 复制名字; none for 未识别.
+    menu: [string],
 }
 
 export global HistoryData {
@@ -37,8 +42,16 @@ export global HistoryData {
     callback picked-scan(int);
     callback day-toggled(string);
     callback seat-clicked(int);
+    // ♥ (true) or 🚫 (false) on a seat.
+    callback seat-added(int, bool);
+    // A seat's right-click item, by its words.
+    callback seat-menu-chosen(int, string);
     callback delete-record();
     callback clear-records();
+    // A word for the player at the foot of the page (ui._say), "" for none; 撤销 beside it while the change can go back.
+    in-out property <string> notice;
+    in-out property <bool> notice-undo;
+    callback undo();
 }
 
 component DayRow inherits Rectangle {
@@ -91,6 +104,11 @@ component SeatTile inherits Rectangle {
     in property <HistorySeat> seat;
     in property <Palette> p;
     callback clicked;
+    callback added(bool);
+    // A right-click at (x, y) in the tile.
+    callback menu(length, length);
+    // The pointer on the tile (its ♥ / 🚫 included).
+    property <bool> hot: touch.has-hover;
     property <color> tone: seat.tone == "hit" ? p.red : seat.tone == "like" ? p.rose : seat.tone == "me" ? p.green
         : seat.tone == "unclear" ? p.gray : p.text;
     property <color> wash: seat.tone == "hit" ? p.red-wash : seat.tone == "like" ? p.rose-wash
@@ -104,12 +122,13 @@ component SeatTile inherits Rectangle {
         height: parent.height - 6px;
         border-radius: Tokens.radius;
         // A seat with no wash is a white tile with a hairline, as the Python app's seat frames.
-        background: touch.has-hover ? hover : wash == transparent ? p.surface : wash;
+        background: hot ? hover : wash == transparent ? p.surface : wash;
         border-width: wash == transparent ? 1px : 0px;
         border-color: p.border;
         HorizontalLayout {
             padding-left: 12px;
-            padding-right: 12px;
+            // Shown, the ♥ and 🚫 sit nearer the edge, so the name gives up as little room as it can.
+            padding-right: seat.adds && hot ? 4px + 2 * 28px + 2px : 12px;
             spacing: 8px;
             if seat.tone == "hit": LineIcon { y: (parent.height - 16px) / 2; name: "warning"; size: 16px; tone: p.red; }
             if seat.tone == "like": LineIcon { y: (parent.height - 16px) / 2; name: "heart"; size: 16px; tone: p.rose; }
@@ -123,7 +142,25 @@ component SeatTile inherits Rectangle {
             }
         }
     }
-    touch := TouchArea { mouse-cursor: seat.tone == "unclear" ? default : pointer; clicked => { root.clicked(); } }
+    // A seat on neither list is added by its ♥ and 🚫 alone: a click on the rest of it does nothing. The pair sits in
+    // the tile's TouchArea, so the tile stays lit while the pointer is on them.
+    touch := TouchArea {
+        mouse-cursor: seat.tone == "unclear" || seat.adds ? default : pointer;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && seat.menu.length > 0 {
+                root.menu(self.mouse-x, self.mouse-y);
+            }
+        }
+        if seat.adds && hot: HorizontalLayout {
+            x: parent.width - 6px - 4px - self.width;
+            y: (parent.height - 28px) / 2;
+            height: 28px;
+            spacing: 2px;
+            IconButton { icon: "heart"; accessible-name: "加入嘉宾"; tone: p.rose; p: p; clicked => { root.added(true); } }
+            IconButton { icon: "ban"; accessible-name: "加入黑名单"; tone: p.red; p: p; clicked => { root.added(false); } }
+        }
+    }
 }
 
 export component HistoryPage inherits Rectangle {
@@ -132,6 +169,11 @@ export component HistoryPage inherits Rectangle {
     property <length> row-h: Tokens.row-h + 4px;
     property <length> head-h: 48px;
     property <bool> menu-open;
+    // The seat whose right-click is open, and where.
+    property <int> menu-seat: -1;
+    property <[string]> menu-items;
+    property <length> menu-x;
+    property <length> menu-y;
 
     if HistoryData.empty: EmptyState {
         y: 13px;
@@ -210,6 +252,14 @@ export component HistoryPage inherits Rectangle {
             seat: seat;
             p: p;
             clicked => { HistoryData.seat-clicked(index); }
+            added(like) => { HistoryData.seat-added(index, like); }
+            menu(x, y) => {
+                menu-seat = index;
+                menu-items = seat.menu;
+                menu-x = card.x + self.x + x;
+                menu-y = card.y + self.y + y;
+                seat-menu.show();
+            }
         }
     }
 
@@ -246,6 +296,44 @@ export component HistoryPage inherits Rectangle {
                         if i == 0 { HistoryData.delete-record(); } else { HistoryData.clear-records(); }
                     }
                 }
+            }
+        }
+    }
+
+    seat-menu := PopupWindow {
+        x: menu-x;
+        y: menu-y;
+        width: 140px;
+        MenuCard {
+            p: p;
+            for label in menu-items: MenuItem {
+                label: label;
+                p: p;
+                clicked => { HistoryData.seat-menu-chosen(menu-seat, label); }
+            }
+        }
+    }
+
+    // The toast (ui._say), at the foot of the page.
+    if HistoryData.notice != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 24px;
+        height: 40px;
+        width: notice-row.preferred-width;
+        border-radius: 8px;
+        background: dark ? #2d323b : #172033;
+        notice-row := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 16px;
+            Text { vertical-alignment: center; text: HistoryData.notice; font-size: 14px; color: #ffffff; }
+            if HistoryData.notice-undo: Text {
+                vertical-alignment: center;
+                text: "撤销";
+                font-size: 14px;
+                font-weight: 600;
+                color: #86b8f4;
+                TouchArea { mouse-cursor: pointer; clicked => { HistoryData.undo(); } }
             }
         }
     }

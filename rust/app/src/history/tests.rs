@@ -104,10 +104,63 @@ fn the_page_draws_and_its_clicks_reach_the_app() {
     data.invoke_day_toggled("今天".into());
     data.invoke_seat_clicked(7);
     data.invoke_clear_records();
+    let plain = seats(&store, 0).iter().position(|(shown, _)| shown == "路过的猫").unwrap();
+    assert!(data.get_seats().row_data(plain).unwrap().adds);
+    data.invoke_seat_added(plain as i32, true);
+    data.invoke_seat_menu_chosen(plain as i32, "复制名字".into());
+    data.invoke_seat_menu_chosen(plain as i32, "编辑".into());
     let got = got.borrow();
     assert_eq!(got[0], HistoryAction::Pick(0));
     assert_eq!(got[1], HistoryAction::ToggleDay("今天".into()));
-    assert_eq!(got.len(), 3, "摸鱼大师's 未识别 seat asks nothing: {got:?}");
+    assert_eq!(got.len(), 5, "摸鱼大师's 未识别 seat asks nothing, nor a stranger's 编辑: {got:?}");
     assert_eq!(got[2], HistoryAction::AskClear);
+    assert_eq!(got[3], HistoryAction::AddSeat { scan: 0, seat: plain, like: true });
+    assert_eq!(got[4], HistoryAction::CopySeat { scan: 0, seat: plain });
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn a_strangers_seat_offers_its_adds_and_each_seat_its_menu() {
+    // 记录 had no ♥ / 🚫 and no right-click: a seat on neither list could not be added from it (ui._seat_buttons, _seat_menu).
+    let mut store = seeded();
+    let read = seats(&store, 0);
+    let at = |name: &str| read.iter().position(|(shown, _)| shown == name).unwrap();
+    let (plain, bad, deer, me, unclear) = (at("路过的猫"), at("示例坏人"), at("小鹿"), at("柠檬汽水"), at("未识别"));
+    let adding: Vec<usize> = read.iter().enumerate().filter(|(_, (_, tone))| adds(*tone)).map(|(i, _)| i).collect();
+    assert!(adding.contains(&plain) && ![bad, deer, me, unclear].iter().any(|seat| adding.contains(seat)));
+    assert_eq!(stranger(&store, 0, plain).as_deref(), Some("路过的猫"));
+    assert_eq!(stranger(&store, 0, bad), None, "a listed seat adds nothing");
+    assert_eq!(menu(Tone::Plain), ["加入黑名单", "加入嘉宾列表", "复制名字"]);
+    assert_eq!(menu(Tone::Hit), ["编辑", "复制名字"]);
+    assert_eq!(menu(Tone::Me), ["复制名字"]);
+    assert!(menu(Tone::Unclear).is_empty());
+    let pick = |seat, tone, label| menu_action(0, seat, "名", tone, label);
+    assert_eq!(pick(plain, Tone::Plain, "加入黑名单"), Some(HistoryAction::AddSeat { scan: 0, seat: plain, like: false }));
+    assert_eq!(pick(plain, Tone::Plain, "加入嘉宾列表"), Some(HistoryAction::AddSeat { scan: 0, seat: plain, like: true }));
+    assert_eq!(pick(plain, Tone::Plain, "复制名字"), Some(HistoryAction::CopySeat { scan: 0, seat: plain }));
+    let edit = HistoryAction::Seat { scan: 0, seat: bad, name: "名".into(), tone: Tone::Hit };
+    assert_eq!(pick(bad, Tone::Hit, "编辑"), Some(edit));
+    assert_eq!(pick(bad, Tone::Hit, "加入嘉宾列表"), None, "a listed seat is not added again");
+    // 复制名字: the name itself, though 直播模式 masks it on the seat and in the toast; a 嘉宾's name, not its 昵称.
+    assert_eq!(copy(&store, 0, deer), Some(("心动小鹿".into(), "已复制「心动小鹿」".into())));
+    assert_eq!(copy(&store, 0, unclear), None);
+    store.settings.stream_mode = "on".into();
+    let (text, say) = copy(&store, 0, bad).unwrap();
+    assert_eq!(text, "示例坏人");
+    assert!(!say.contains("示例坏人"), "{say}");
+    let _ = std::fs::remove_dir_all(&store.root);
+}
+
+#[test]
+fn a_heart_puts_a_stranger_on_the_guests_at_once() {
+    let mut store = seeded();
+    let read = seats(&store, 0);
+    let plain = read.iter().position(|(shown, _)| shown == "路过的猫").unwrap();
+    let bad = read.iter().position(|(shown, _)| shown == "示例坏人").unwrap();
+    assert_eq!(like_seat(&mut store, 0, plain).unwrap(), Some(("已加入嘉宾「路过的猫」".into(), true)));
+    assert!(store.like_index("路过的猫").is_some());
+    assert_eq!(seats(&store, 0)[plain].1, Tone::Like, "the seat turns rose where it is");
+    assert_eq!(like_seat(&mut store, 0, plain).unwrap(), None, "a 嘉宾 now: no ♥ any more");
+    assert_eq!(like_seat(&mut store, 0, bad).unwrap(), None, "a 黑名单 seat has no ♥");
     let _ = std::fs::remove_dir_all(&store.root);
 }

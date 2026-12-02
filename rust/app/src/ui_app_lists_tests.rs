@@ -145,3 +145,31 @@ fn guest_dialog_saves_and_deletes_toast_with_undo() {
     assert!(ui.guests_undo.borrow().is_none());
     tidy(&store);
 }
+
+fn history_toast(ui: &MainUi) -> (String, bool) {
+    let data = ui.window.global::<crate::HistoryData>();
+    (data.get_notice().to_string(), data.get_notice_undo())
+}
+
+/// 记录's ♥ and 🚫 on a stranger's seat put the player on 嘉宾 or 黑名单 at once, with a toast on 记录 whose 撤销
+/// takes it back; 复制名字 says so there too.
+#[test]
+fn a_strangers_seat_on_the_records_goes_on_a_list_and_back() {
+    let (ui, store) = ui_with_store();
+    let seat = crate::history::seats(&store.borrow(), 0).iter().position(|(shown, _)| shown == "路过的猫").unwrap();
+    let (entries, likes) = (store.borrow().entries.len(), store.borrow().likes.len());
+    step(&ui, UiEvent::History(HistoryAction::AddSeat { scan: 0, seat, like: false }));
+    assert!(store.borrow().contains_name("路过的猫"), "🚫 adds at once, with no 原因 or 标签");
+    assert_eq!(history_toast(&ui), ("已加入黑名单「路过的猫」".to_string(), true));
+    step(&ui, UiEvent::History(HistoryAction::Undo));
+    assert_eq!(store.borrow().entries.len(), entries, "撤销 takes it back");
+    assert_eq!(history_toast(&ui), ("已撤销".to_string(), false));
+    step(&ui, UiEvent::History(HistoryAction::AddSeat { scan: 0, seat, like: true }));
+    assert!(store.borrow().like_index("路过的猫").is_some(), "♥ adds at once");
+    assert_eq!(history_toast(&ui), ("已加入嘉宾「路过的猫」".to_string(), true));
+    step(&ui, UiEvent::History(HistoryAction::Undo));
+    assert_eq!(store.borrow().likes.len(), likes);
+    step(&ui, UiEvent::History(HistoryAction::CopySeat { scan: 0, seat }));
+    assert_eq!(history_toast(&ui), ("已复制「路过的猫」".to_string(), false));
+    tidy(&store);
+}

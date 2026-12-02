@@ -41,8 +41,15 @@ pub enum HistoryAction {
     Pick(usize),
     /// A day folded or opened.
     ToggleDay(String),
-    /// A seat clicked: 添加 a stranger, 编辑 a listed one (the seat's name as read).
+    /// A seat clicked: 编辑 a listed one (the seat's name as read); a stranger's does nothing.
     Seat { scan: usize, seat: usize, name: String, tone: Tone },
+    /// A stranger's ♥ or 🚫, or 加入嘉宾列表 / 加入黑名单 on its right-click (ui._like_seat, _ban_seat): on 嘉宾 (`like`)
+    /// or 黑名单 at once.
+    AddSeat { scan: usize, seat: usize, like: bool },
+    /// 复制名字 on a seat's right-click.
+    CopySeat { scan: usize, seat: usize },
+    /// 撤销 on 记录's toast.
+    Undo,
     /// 更多 › 删除: the check shown.
     Delete(usize),
     /// 更多 › 清空记录: ask first.
@@ -172,6 +179,67 @@ fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>)> 
         .collect()
 }
 
+/// The read name of a seat on neither list (what ♥ and 🚫 add); None for any other seat (ui._seat_name).
+pub fn stranger(store: &Store, scan: usize, seat: usize) -> Option<String> {
+    let (_, tone, _) = read_seats(store, scan).into_iter().nth(seat)?;
+    let name = store.scans.get(scan)?.names.get(seat)?.name.clone();
+    (tone == Tone::Plain).then_some(name)
+}
+
+/// Whether a seat shows ♥ and 🚫 under the pointer: a stranger's alone (ui._seat_buttons).
+pub fn adds(tone: Tone) -> bool {
+    tone == Tone::Plain
+}
+
+/// A seat's right-click (ui._seat_menu): 编辑 for a listed one, 加入黑名单 and 加入嘉宾列表 for a stranger, then
+/// 复制名字; none for a seat too unclear to read.
+pub fn menu(tone: Tone) -> &'static [&'static str] {
+    match tone {
+        Tone::Hit | Tone::Like => &["编辑", "复制名字"],
+        Tone::Plain => &["加入黑名单", "加入嘉宾列表", "复制名字"],
+        Tone::Me => &["复制名字"],
+        Tone::Unclear => &[],
+    }
+}
+
+/// What the right-click item `label` on seat `seat` does.
+pub fn menu_action(scan: usize, seat: usize, name: &str, tone: Tone, label: &str) -> Option<HistoryAction> {
+    if !menu(tone).contains(&label) {
+        return None;
+    }
+    Some(match label {
+        "编辑" => HistoryAction::Seat { scan, seat, name: name.into(), tone },
+        "加入黑名单" => HistoryAction::AddSeat { scan, seat, like: false },
+        "加入嘉宾列表" => HistoryAction::AddSeat { scan, seat, like: true },
+        _ => HistoryAction::CopySeat { scan, seat },
+    })
+}
+
+/// 复制名字 (ui._copy_text): the name itself for the clipboard (a 黑名单 or 嘉宾 player's as listed, though the seat
+/// shows it masked or by its 昵称), and the toast's words, masked as the page masks it.
+pub fn copy(store: &Store, scan: usize, seat: usize) -> Option<(String, String)> {
+    let (shown, tone, index) = read_seats(store, scan).into_iter().nth(seat)?;
+    let text = match (tone, index) {
+        (Tone::Unclear, _) => return None,
+        (Tone::Hit, Some(index)) => store.entries[index].name.clone(),
+        (Tone::Like, Some(index)) => store.likes[index].name.clone(),
+        _ => store.scans[scan].names[seat].name.clone(),
+    };
+    let say = if tone == Tone::Hit { shown } else { text.clone() };
+    Some((text.clone(), format!("已复制「{say}」")))
+}
+
+/// ♥ on a stranger's seat (ui._like_seat): on 嘉宾 at once, on 随机; a 黑名单 name stays there. The toast's words and
+/// whether the 嘉宾 changed.
+pub fn like_seat(store: &mut Store, scan: usize, seat: usize) -> std::io::Result<Option<(String, bool)>> {
+    let Some(name) = stranger(store, scan, seat) else { return Ok(None) };
+    if store.entry_index(&name).is_some() {
+        return Ok(Some(("已经在黑名单里了".into(), false)));
+    }
+    let added = store.add_like(&name, "", "", &data::store::sounds::Scenes::any())?;
+    Ok(added.map(|like| (format!("已加入嘉宾「{}」", like.name), true)))
+}
+
 /// The page's state: which days are folded and which check is shown.
 #[derive(Debug, Default)]
 pub struct View {
@@ -199,7 +267,12 @@ where
     let picked = if store.scans.is_empty() { -1 } else { view.picked.min(store.scans.len() - 1) as i32 };
     let shown: Vec<HistorySeat> = if picked < 0 { Vec::new() } else { seats(store, picked as usize) }
         .into_iter()
-        .map(|(name, tone)| HistorySeat { name: name.into(), tone: tone.key().into() })
+        .map(|(name, tone)| HistorySeat {
+            name: name.into(),
+            tone: tone.key().into(),
+            adds: adds(tone),
+            menu: ModelRc::new(VecModel::from(menu(tone).iter().map(|&label| SharedString::from(label)).collect::<Vec<_>>())),
+        })
         .collect();
     data.set_items(ModelRc::new(VecModel::from(items)));
     data.set_seats(ModelRc::new(VecModel::from(shown)));
@@ -229,6 +302,24 @@ where
             a(HistoryAction::Seat { scan, seat: seat as usize, name: shown.name.to_string(), tone });
         }
     });
+    let (a, weak) = (act.clone(), window.as_weak());
+    data.on_seat_added(move |seat, like| {
+        let Some(window) = weak.upgrade() else { return };
+        let scan = window.global::<HistoryData>().get_picked().max(0) as usize;
+        a(HistoryAction::AddSeat { scan, seat: seat.max(0) as usize, like });
+    });
+    let (a, weak) = (act.clone(), window.as_weak());
+    data.on_seat_menu_chosen(move |seat, label| {
+        let Some(window) = weak.upgrade() else { return };
+        let data = window.global::<HistoryData>();
+        let Some(shown) = slint::Model::row_data(&data.get_seats(), seat.max(0) as usize) else { return };
+        let scan = data.get_picked().max(0) as usize;
+        if let Some(action) = menu_action(scan, seat as usize, &shown.name, Tone::from_key(&shown.tone), &label) {
+            a(action);
+        }
+    });
+    let a = act.clone();
+    data.on_undo(move || a(HistoryAction::Undo));
     let (a, weak) = (act.clone(), window.as_weak());
     data.on_delete_record(move || {
         if let Some(window) = weak.upgrade() {
