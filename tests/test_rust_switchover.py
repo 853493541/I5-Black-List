@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import base64
 import importlib.util
 import os
 import struct
@@ -89,3 +91,60 @@ def test_v101_takes_the_rust_release_end_to_end() -> None:
     result = subprocess.run([sys.executable, str(REPO / "tools" / "rust_golden_switchover.py"), "--probe", str(_probe())],
                             cwd=REPO, capture_output=True, text=True, timeout=240)
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+
+
+def _v101_updater(tmp_path: Path):  # noqa: ANN202
+    """updater.py exactly as v1.0.1 shipped it (commit 3c8d990), not this checkout's."""
+    shown = subprocess.run(["git", "show", "3c8d990:blacklist_detect/updater.py"], cwd=REPO, capture_output=True)
+    if shown.returncode != 0:
+        pytest.skip("v1.0.1's commit 3c8d990 is not in this clone")
+    path = tmp_path / "updater_v101.py"
+    path.write_bytes(shown.stdout)
+    spec = importlib.util.spec_from_file_location("updater_v101", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["updater_v101"] = module  # its dataclasses look their module up there
+    spec.loader.exec_module(module)
+    return module
+
+
+class _Answer:
+    def __init__(self, body: bytes) -> None:
+        self.status_code, self.content, self.text = 200, body, body.decode("utf-8")
+
+    def raise_for_status(self) -> None:
+        pass
+
+
+def test_v101_offers_the_rust_release_as_an_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A v1.0.1 player sees v2.0.0 as newer and takes it in the app: the version compares above, version.json as
+    make_rust_release signs it reads, and it needs no full download."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    old = _v101_updater(tmp_path)
+    assert old.parse_version("v2.0.0") > old.parse_version("v1.0.1")
+    assert old.parse_version("2.0.0") > old.parse_version("v1.0.1")
+    # A version with a suffix reads as none at all: v1.0.1 would refuse the release, so it must be plain numbers.
+    assert old.parse_version("v2.0.0-beta") == ()
+    key = Ed25519PrivateKey.generate()
+    (tmp_path / "key.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                         serialization.NoEncryption()))
+    public = base64.b64encode(key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+    update = tmp_path / "BlackListDetect-v2.0.0-update.zip"
+    update.write_bytes(b"zip" * 1000)
+    args = argparse.Namespace(version="v2.0.0", base="v1.0.1", notes=["换新"], key=tmp_path / "key.pem", public_key=public)
+    manifest, signature = release.sign(update, args)
+    monkeypatch.setattr(old, "PUBLIC_KEY", public)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "appdata"))
+
+    class Session:
+        def get(self, url: str, timeout=None) -> _Answer:  # noqa: ANN001
+            assert url.endswith(("/releases/latest/download/version.json", "/releases/latest/download/version.json.sig"))
+            return _Answer(signature.encode() if url.endswith(".sig") else manifest)
+
+    offered = old.fetch_release(Session(), current="v1.0.1")
+    assert offered is not None and offered.version == "v2.0.0"
+    assert not offered.needs_full("v1.0.1")
+    assert offered.url == f"{old.DOWNLOADS}v2.0.0/{update.name}" and offered.size <= old.MAX_SIZE
+    assert old.fetch_release(Session(), current="v2.0.0") is None
