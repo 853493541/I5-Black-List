@@ -36,6 +36,16 @@ MOVING = {"env_checked", "window_geometry", "window_size", "panel_pos", "column_
 results: list[tuple[str, bool, str]] = []
 
 
+def window_class(hwnd: int) -> str:
+    import ctypes
+
+    from drive import user32
+
+    name = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(hwnd, name, 64)
+    return name.value
+
+
 def files(root: Path) -> dict[str, bytes]:
     """Every file under root, by its path inside it with /, and its bytes."""
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
@@ -169,7 +179,9 @@ def run_once(exe: str, appdata: Path, report: Path, label: str) -> None:
                     user32.SetForegroundWindow(hwnd)
                     click(*center(button))
                     time.sleep(1.5)
-        app.close_extra(set())
+        # Only the app's own dialogs (Slint's "Window Class"): a WM_CLOSE to winit's hidden event window stops the
+        # event loop's timers, so the tray's 退出 was never acted on.
+        app.close_extra({hwnd for hwnd in own_windows(app.proc.pid) if window_class(hwnd) != "Window Class"})
         opened = drive.open_tab(app, "黑名单") and app.main.ListItemControl(Name="示例坏人", searchDepth=30).Exists(3, 0.3)
         record(f"{label}: 黑名单 opens with its rows", opened)
         icon = drive.tray_window(app)
