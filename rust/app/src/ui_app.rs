@@ -202,10 +202,13 @@ impl MainUi {
         };
         match win::hotkey::take_key(key.as_deref(), modifiers, &store.settings.effect_hotkey) {
             Ok(display) => {
-                store.settings.hotkey = display;
-                let _ = store.save_settings();
+                let kept = store.settings.hotkey.clone();
+                let note = adopt_hotkey(store, display.clone(), key_free);
+                if !note.is_empty() {
+                    self.notes.borrow_mut().push(format!("Hotkey {display} did not register; {kept} is kept."));
+                }
                 self.hotkey_waiting.set(false);
-                self.key_note.borrow_mut().clear();
+                *self.key_note.borrow_mut() = note.to_string();
             }
             Err(note) => *self.key_note.borrow_mut() = note.to_string(),
         }
@@ -306,7 +309,8 @@ impl MainUi {
             }
             UiEvent::Settings(action) => match crate::settings::apply(&mut store, action.clone()).ok()? {
                 crate::settings::Applied::Saved => {}
-                crate::settings::Applied::ForApp(_) => return None,
+                // 静音 / 播放 reach the runner's player too (it redraws the pages after).
+                crate::settings::Applied::SavedForApp(_) | crate::settings::Applied::ForApp(_) => return None,
             },
             UiEvent::Shell(ShellAction::RenamePlayer(name)) => {
                 store.settings.player_name = name.clone();
@@ -597,6 +601,30 @@ pub fn question(store: &Store, yes: &Yes) -> String {
         Yes::ClearGuests => format!("将删除 {} 位嘉宾，确定清空吗？", store.likes.len()),
         Yes::Reset => crate::settings::rows::RESET_CONFIRM.0.to_string(),
     }
+}
+
+/// A key the box took becomes 检查's hotkey only if it can be registered (ui.py `_take_hotkey`): one another program
+/// holds is refused and the key it had before is kept, which works again as the box lets go. The box's note back.
+fn adopt_hotkey(store: &mut Store, display: String, free: impl Fn(&str) -> bool) -> &'static str {
+    if !free(&display) {
+        return "这个键被别的程序占了，换一个";
+    }
+    store.settings.hotkey = display;
+    let _ = store.save_settings();
+    ""
+}
+
+/// Whether Windows lets this app have the key now. The box's wait has let go of both hotkeys (main.rs), so only
+/// another program can hold it; the trial registration goes again at once.
+#[cfg(windows)]
+fn key_free(display: &str) -> bool {
+    win::hotkey::parse_hotkey(display)
+        .is_none_or(|spec| win::global_hotkey::Registration::register(app::wiring::runner::CHECK_HOTKEY, &spec).is_ok())
+}
+
+#[cfg(not(windows))]
+fn key_free(_display: &str) -> bool {
+    true
 }
 
 #[cfg(test)]
