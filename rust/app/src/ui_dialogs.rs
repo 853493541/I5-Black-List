@@ -373,10 +373,9 @@ pub fn display_guide(bus: &Bus) -> Result<Opened, PlatformError> {
 
 /// 直播模式 › ⓘ: what viewers see and how to add the window in 直播姬, a card laid over the main window as v1.0.1's
 /// PictureGuideDialog is (its own framed window drew some characters in a font without them and cut the card off).
-pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
+pub fn stream_guide(bus: &Bus) -> Result<Opened, PlatformError> {
     let ui = PictureGuideDialog::new()?;
     ui.set_which("stream".into());
-    ui.set_dark(dark);
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     opened(ui, About::Info)

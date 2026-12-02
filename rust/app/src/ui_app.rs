@@ -411,7 +411,6 @@ impl MainUi {
             other => {
                 let made = {
                     let store = self.store.borrow();
-                    let dark = self.window.get_dark();
                     match other {
                         Dialog::AddName { tag } => ui_dialogs::add_name(&store, &self.bus, &tag, None),
                         Dialog::EditName(index) => ui_dialogs::add_name(&store, &self.bus, "", Some(index)),
@@ -421,7 +420,7 @@ impl MainUi {
                         Dialog::Combo(index) => ui_dialogs::combo(&store, &self.bus, index),
                         Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus),
                         Dialog::DisplayGuide => ui_dialogs::display_guide(&self.bus),
-                        Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus, dark),
+                        Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus),
                         _ => return,
                     }
                 };
