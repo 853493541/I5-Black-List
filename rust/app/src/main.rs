@@ -256,6 +256,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     };
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(50), move || {
         let mut redraw = false;
+        // An update restarted from the tray opens in the tray (restart_into_update's background, ui.py not isVisible).
+        updates.in_tray = shown.upgrade().is_some_and(|window| !window.window().is_visible());
         for event in pages.pump() {
             if event == ui_events::UiEvent::Shell(shell::ShellAction::OpenUpdate) {
                 updates.open(&mut pumped.borrow_mut());

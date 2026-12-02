@@ -21,6 +21,8 @@ enum Press {
 pub struct UpdatePort {
     open: Option<(UpdateDialog, UpdateDialogWindow)>,
     presses: Rc<RefCell<Vec<Press>>>,
+    /// The main window is hidden (in the tray): the update's restart keeps it there (main.rs sets it each turn).
+    pub in_tray: bool,
 }
 
 impl UpdatePort {
@@ -93,7 +95,13 @@ impl UpdatePort {
                     }
                 }
             }
-            Effect::RestartAfter(ms) => crate::ui_wiring::restart_after(runner, ms),
+            Effect::RestartAfter(ms) => {
+                if !crate::ui_wiring::restart_after(runner, ms, self.in_tray) {
+                    if let Some((dialog, _)) = self.open.as_mut() {
+                        dialog.failed(crate::ui_wiring::UPDATE_STUCK);
+                    }
+                }
+            }
             Effect::OpenUrl(url) => crate::ui_wiring::open_url(&url),
             Effect::Close => {
                 if let Some((_, window)) = self.open.take() {

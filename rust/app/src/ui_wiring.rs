@@ -57,7 +57,8 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
             true
         }
         UiEvent::Update(Effect::RestartAfter(ms)) => {
-            restart_after(runner, *ms);
+            // Only 正在更新 (update_port) asks for this, and it knows whether the window is in the tray.
+            restart_after(runner, *ms, false);
             true
         }
         UiEvent::Update(Effect::OpenUrl(url)) => {
@@ -80,6 +81,7 @@ pub fn changes_pages(event: &UiEvent) -> bool {
                 | ShellAction::AnswerDisclaimer(true)
         )
             | UiEvent::Stream(StreamAction::SetStreamMode(_))
+            | UiEvent::Settings(SettingsAction::SetMuted(_))
     )
 }
 
@@ -182,23 +184,52 @@ pub fn rekey(runner: &mut Runner, last: &mut (String, String)) {
     runner.log.info(&format!("Hotkeys: {} / {}", last.0, last.1));
 }
 
-/// After `ms`, the launcher starts to lay the update over, and this app ends.
-pub fn restart_after(runner: &mut Runner, ms: u64) {
+/// What 正在更新 says when the update did not go in after MAX_TRIES restarts (ui._restart_for_update).
+pub const UPDATE_STUCK: &str = "更新没装上，关掉所有模仿者小工具后重新打开";
+
+/// After `ms`, the launcher starts to lay the update over, and this app ends; started from the tray (`background`),
+/// the new version stays in the tray too. False when it was restarted into this version MAX_TRIES times lately and
+/// it did not go in: no restart then, which would only loop (the caller says [`UPDATE_STUCK`]).
+pub fn restart_after(runner: &mut Runner, ms: u64, background: bool) -> bool {
     let Some(install) = app::wiring::startup::install_root() else {
         runner.log.warn("Update: no release folder to restart into.");
-        return;
+        return true;
     };
-    runner.log.info(&format!("Update: restarting into it in {ms} ms."));
+    let version = runner.offer.as_ref().map(|release| release.version.clone()).unwrap_or_default();
+    if !may_restart(&install, &version) {
+        let tries = data::update::stage::MAX_TRIES;
+        runner.log.warn(&format!("Update {version} did not install after {tries} restarts; not restarting again."));
+        return false;
+    }
+    runner.log.info(&format!("Update: restarting into {version} in {ms} ms{}.", if background { ", in the tray" } else { "" }));
     slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
-        if app::wiring::updates::restart_into_update(&install, false) {
+        if app::wiring::updates::restart_into_update(&install, background) {
             let _ = slint::quit_event_loop();
         }
     });
+    true
+}
+
+/// Counts this restart into `version` (updater.note_restart in the release folder, which confirm_started clears once
+/// the version is in).
+fn may_restart(install: &std::path::Path, version: &str) -> bool {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
+    data::update::stage::note_restart(Some(install), version, now)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_that_does_not_go_in_stops_restarting() {
+        // The guard once had no caller: an update the launcher could not lay over restarted and re-offered forever.
+        let install = tempfile::tempdir().unwrap();
+        assert!(may_restart(install.path(), "v9.0.0"));
+        assert!(may_restart(install.path(), "v9.0.0"));
+        assert!(!may_restart(install.path(), "v9.0.0"), "the third restart into the same version is not made");
+        assert!(may_restart(install.path(), "v9.0.1"), "a newer release tries again");
+    }
 
     #[test]
     fn export_says_where_the_file_went_or_why_not() {
@@ -219,6 +250,7 @@ mod tests {
             assert!(changes_pages(&event), "{event:?}");
         }
         assert!(changes_pages(&UiEvent::Shell(ShellAction::AnswerDisclaimer(true))));
+        assert!(changes_pages(&UiEvent::Settings(SettingsAction::SetMuted(true))), "设置 shows the saved 全局声音");
         assert!(!changes_pages(&UiEvent::Shell(ShellAction::BeginHotkey)));
         assert!(!changes_pages(&UiEvent::Settings(SettingsAction::ExportLogs)));
     }
