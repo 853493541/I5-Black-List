@@ -63,6 +63,22 @@ fn the_account_is_hidden_as_in_python() {
 }
 
 #[test]
+fn a_chinese_account_name_is_hidden_in_a_dump_in_gbk_too() {
+    let account = Account { home: "C:\\Users\\心动小鹿".into(), user: "心动小鹿".into(), short: String::new() };
+    let (gbk, _, _) = encoding_rs::GBK.encode("C:\\Users\\心动小鹿\\a.dll and C:/USERS/心动小鹿/b.dll");
+    let mut dump = b"MDMP ".to_vec();
+    dump.extend_from_slice(&gbk);
+    let got = export::dump_without_user(&dump, &account);
+    assert_eq!(got.len(), dump.len(), "the dump keeps its size");
+    assert_eq!(got, b"MDMP C:\\Users\\xxxxxxxx\\a.dll and C:/USERS/xxxxxxxx/b.dll".to_vec());
+    // UTF-8 and UTF-16 as before.
+    let wide: Vec<u8> = "Users\\心动小鹿".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let hidden: Vec<u8> = "Users\\xxxx".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(export::dump_without_user(&wide, &account), hidden);
+    assert_eq!(export::dump_without_user("Users/心动小鹿".as_bytes(), &account), b"Users/xxxxxxxxxxxx".to_vec());
+}
+
+#[test]
 fn the_export_holds_the_logs_oldest_first_without_the_account() {
     let root = tempfile::tempdir().unwrap();
     let logs_dir = logs::log_dir(root.path());

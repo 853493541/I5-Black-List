@@ -34,8 +34,8 @@ pub fn without_user(text: &str, account: &Account) -> String {
 }
 
 /// A dump's paths name the account too: "Users\<name>" becomes "Users\" and x's of the same length, so
-/// the dump keeps its size, in UTF-16 and UTF-8, either slash, any ASCII case. (Python also tries the
-/// ANSI code page, "mbcs", which only exists on Windows: not done here.)
+/// the dump keeps its size, in UTF-16, UTF-8 and GBK, either slash, any ASCII case. (GBK is Python's "mbcs", the
+/// ANSI code page, on a Chinese Windows: a Chinese account name is written that way in a dump too.)
 pub fn dump_without_user(data: &[u8], account: &Account) -> Vec<u8> {
     let home_name = Path::new(&account.home.replace('\\', "/")).file_name().map(|name| name.to_string_lossy().into_owned());
     let mut names: Vec<String> = [Some(account.user.clone()), home_name, Some(account.short.clone())].into_iter().flatten().collect();
@@ -52,6 +52,12 @@ pub fn dump_without_user(data: &[u8], account: &Account) -> Vec<u8> {
             let narrow = found.as_bytes();
             let narrow_pad = vec![b'x'; narrow.len() - 6];
             data = replace_ascii_nocase(&data, narrow, 6, &narrow_pad);
+            // A name GBK cannot write is skipped, as Python's UnicodeEncodeError is.
+            let (ansi, _, unmapped) = encoding_rs::GBK.encode(&found);
+            if !unmapped && ansi.as_ref() != narrow {
+                let ansi_pad = vec![b'x'; ansi.len() - 6];
+                data = replace_ascii_nocase(&data, &ansi, 6, &ansi_pad);
+            }
         }
     }
     data
