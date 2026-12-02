@@ -106,6 +106,16 @@ jobs:
           ui_shots._seed(root, argparse.Namespace(data="normal", stream=False, dark=False, size=[900, 560], one=150), __version__)
           print(sorted(p.name for p in root.iterdir()))
           EOF
+      # v1.0.1 data folders for the upgrade check (rust/app/input_test/upgrade.py), made and read by v1.0.1's own
+      # code: the driver from this run's commit, run from the v1.0.1 checkout.
+      - uses: actions/checkout@v5
+        with:
+          path: tooling
+          sparse-checkout: rust/app/input_test
+      - name: Upgrade folders
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python ../tooling/rust/app/input_test/upgrade.py seed "$RUNNER_TEMP/v1-shots/upgrade"
       - uses: actions/upload-artifact@v4
         with:
           name: v1-shots
@@ -291,6 +301,18 @@ jobs:
             "$RUNNER_TEMP/v1-shots/data" "$RUNNER_TEMP/screens-home" "$RUNNER_TEMP/input-report/screens/rust"
           python -I rust/app/input_test/compare.py "$RUNNER_TEMP/v1-shots/150-normal" \
             "$RUNNER_TEMP/input-report/screens/rust" "$RUNNER_TEMP/input-report/screens/pairs"
+      # A player's v1.0.1 folders opened by the app as released (not the preview, which keeps a folder of its own):
+      # every list entry, setting, sound and backup kept over two starts, and the pre-2.0 copy made once. Built
+      # after every step that uses the preview's exe, over it.
+      - name: Build (the release's data folder, with UIAutomation)
+        if: always()
+        run: cargo build --release -p app --bin blacklist-detect --features a11y
+      - name: Upgrade from v1.0.1
+        if: always()
+        working-directory: .
+        run: |
+          python -I rust/app/input_test/upgrade.py check "$GITHUB_WORKSPACE/rust/target/release/blacklist-detect.exe" \
+            "$RUNNER_TEMP/v1-shots/upgrade" "$RUNNER_TEMP/upgrade-work" "$RUNNER_TEMP/input-report/upgrade"
       - name: Failures (the last lines of the log)
         if: always()
         working-directory: .

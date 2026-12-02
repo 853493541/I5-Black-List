@@ -2,7 +2,7 @@
 //! log that it passed ("Start-up: <step> ok"), which the CI start-up test reads back.
 
 use data::logs::{format_line, log_dir, mark_closed, mark_running, RotatingLog};
-use data::store::{files, Clock, Store};
+use data::store::{files, pre2, Clock, Store};
 use std::path::{Path, PathBuf};
 
 /// The app's version as v1.0.1 writes it ("v1.0.1"), from blacklist_detect/__init__.py (build.rs): the update check,
@@ -168,9 +168,17 @@ pub fn install_root() -> Option<PathBuf> {
 pub fn start(options: &Options) -> Result<Outcome, String> {
     let root = options.root.clone().unwrap_or_else(files::app_dir);
     std::fs::create_dir_all(&root).map_err(|error| format!("data folder {}: {error}", root.display()))?;
+    // A 1.x folder as the Python app left it, copied aside once before anything here writes to it (the log first).
+    // Not in the preview: its folder is its own copy, and v1.0.1's is only read.
+    let pre_2 = (!crate::preview::ON).then(|| pre2::keep(&root, Clock::default().naive()));
     let log = AppLog::open(&root);
     let build = if crate::preview::ON { crate::preview::NAME } else { "Rust" };
     log.info(&format!("==== Start {VERSION} ({build}, {}) ====", std::env::consts::OS));
+    match &pre_2 {
+        Some(kept @ pre2::Kept::Failed(_)) => log.warn(&kept.line()),
+        Some(kept @ pre2::Kept::Copied(..)) => log.info(&kept.line()),
+        _ => {}
+    }
     log.info("Start-up: data folder ok");
     if crate::preview::ON && options.root.is_none() {
         let old = crate::preview::old_folder();
