@@ -96,3 +96,27 @@ fn onnx_runtime_is_ours_by_its_full_path_never_a_name_windows_would_search() {
     std::fs::write(&install, b"x").unwrap();
     assert_eq!(choose_library(&ours, "onnxruntime.dll", true), install, "the release's own comes first");
 }
+
+fn band(width: usize, height: usize, gray: u8) -> Frame {
+    Frame { width, height, rgb: vec![gray; width * height * 3] }
+}
+
+#[test]
+fn an_unchanged_band_keeps_the_last_glance_without_reading_again() {
+    // No models: a glance that reads says 识别还没准备好, one that keeps the last answer does not.
+    let mut checker = PipelineChecker::new(PathBuf::from("onnxruntime.dll"), None, 1, SharedLists::default());
+    let shown = band(1920, 160, 40);
+    checker.last_glance = Some((band_signature(&shown), true));
+    assert_eq!(checker.glance(&band(1920, 160, 40)), Ok(true));
+    assert!(checker.glance(&band(1920, 160, 90)).is_err(), "a changed screen is read again");
+}
+
+#[test]
+fn the_band_signature_tells_a_changed_screen() {
+    let gray = band(1920, 160, 40);
+    let signature = band_signature(&gray);
+    assert_eq!((signature.rows, signature.cols), (40, 160));
+    assert!(same_band(&signature, &band_signature(&band(1920, 160, 40))));
+    assert!(!same_band(&signature, &band_signature(&band(1920, 160, 42))));
+    assert!(!same_band(&signature, &band_signature(&band(1920, 100, 40))), "another size is another screen");
+}
