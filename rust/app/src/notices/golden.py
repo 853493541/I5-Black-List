@@ -117,10 +117,10 @@ for w, h in ((1920, 1080), (300, 200), (2560, 1440)):
         def setBrush(self, *_a): ...  # noqa: N802
 
         def setPen(self, pen):  # noqa: N802
-            seen.append([pen.widthF(), pen.color().alpha()])
+            seen.append([pen.widthF(), pen.color().alpha()])  # noqa: B023 (used inside this loop pass only)
 
         def drawRect(self, rect):  # noqa: N802
-            seen[-1].append(rect.x())
+            seen[-1].append(rect.x())  # noqa: B023
 
     ui_alert.paint_glow(Listen(), w, h)
     rings[f"{w}x{h}"] = seen

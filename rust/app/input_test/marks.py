@@ -28,9 +28,9 @@ from ctypes import wintypes
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import uiautomation as auto  # noqa: E402
 from check_visible import FOLDER, ROOT, App, Lobby, press, record, results, tail, title, user32, windows_of  # noqa: E402
 
-import uiautomation as auto  # noqa: E402
 # A SendInput move, then the press: Slint presses where it last saw the cursor, and uiautomation's Click moves it
 # with SetCursorPos, whose move can reach the window after the press (the first 嘉宾 click went to 黑名单).
 from drive import click  # noqa: E402

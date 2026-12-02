@@ -11,7 +11,6 @@ set how the ink wobbles), fill items are simplified, sign +1/-1 so that summed w
 
 from __future__ import annotations
 
-import math
 import os
 import tempfile
 from pathlib import Path
@@ -37,7 +36,7 @@ def polys(path: QPainterPath, norm: float, fill: bool) -> list[tuple[int, list[Q
     for poly in raw:
         sign = 1
         if fill:
-            area = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(poly, poly[1:] + poly[:1]))
+            area = sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(poly, poly[1:] + poly[:1], strict=False))
             depth = sum(QPolygonF(other).containsPoint(poly[0], Qt.OddEvenFill) for other in raw if other is not poly)
             sign = (1 if area > 0 else -1) * (1 if depth % 2 == 0 else -1)
         out.append((sign, [QPointF(p.x() / norm, p.y() / norm) for p in poly]))

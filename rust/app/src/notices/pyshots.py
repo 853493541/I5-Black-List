@@ -1,14 +1,20 @@
 # Python reference pictures for rust/app/shots/notices (the ones tools/ui_shots.py does not take).
 # QT_SCALE_FACTOR=1.5 QT_QPA_PLATFORM=offscreen APPDATA=<tmp> HOME=<tmp> PYTHONPATH=. python rust/app/src/notices/pyshots.py <out>
-import sys, time
+import sys
+import time
 from pathlib import Path
 from unittest import mock
+
 from PySide6.QtWidgets import QApplication, QWidget
+
 app = QApplication([])
-from blacklist_detect import ui_theme, ui_notice, ui_update, updater
+from blacklist_detect import ui_notice, ui_theme, ui_update, updater
+
 out = Path(sys.argv[1]); out.mkdir(exist_ok=True)
 ui_theme._apply_theme(app)
 from blacklist_detect.ui import _window_style
+
+
 def settle(s=0.4):
     end=time.monotonic()+s
     while time.monotonic()<end: app.processEvents(); time.sleep(0.01)

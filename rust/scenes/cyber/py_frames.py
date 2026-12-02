@@ -26,7 +26,8 @@ OUT = Path("rust/scenes/cyber")
 
 def main() -> None:
     app = QApplication.instance() or QApplication([])  # noqa: F841
-    from blacklist_detect.love_scenes import sample_stage, cyber as stars
+    from blacklist_detect.love_scenes import cyber as stars
+    from blacklist_detect.love_scenes import sample_stage
 
     # CYBER_SKIP=holo,rail,beam,strike,spark leaves those parts out, to compare a part at a time.
     skip = set(filter(None, os.environ.get("CYBER_SKIP", "").split(",")))

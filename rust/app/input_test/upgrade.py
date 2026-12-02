@@ -99,6 +99,7 @@ def seed(out: Path) -> int:
     sys.path[:0] = [".", "tools"]
     os.environ["APPDATA"] = str(out / "appdata")  # nothing of this PC's, also while ui_shots imports
     import ui_shots
+
     from blacklist_detect import __version__
 
     out.mkdir(parents=True, exist_ok=True)

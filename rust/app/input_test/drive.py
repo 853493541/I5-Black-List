@@ -14,9 +14,9 @@ whether the hotkey starts a check (the log line, or a corner card opening).
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
-import re
 import time
 from ctypes import wintypes
 from pathlib import Path
