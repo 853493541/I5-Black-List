@@ -171,8 +171,9 @@ pub fn start(options: &Options) -> Result<Outcome, String> {
             Err(error) => log.warn(&format!("Preview: copy from {} stopped: {error}", old.display())),
         }
     }
+    let crash = data::logs::last_crash(&root);
     if mark_running(&root) {
-        log.warn("The last run ended without closing: it was ended from outside (Task Manager, a tool, or a power loss).");
+        log.warn(&data::logs::unclean_line(crash.as_deref()));
     }
     log.info("Start-up: logs ok");
     let install = install_root();

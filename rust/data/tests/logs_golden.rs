@@ -98,6 +98,34 @@ fn crash_log_keeps_its_end_and_a_crash_is_noticed() {
 }
 
 #[test]
+fn a_panic_is_logged_with_its_thread_and_the_next_start_calls_it_a_crash() {
+    let root = tempfile::tempdir().unwrap();
+    let logs_dir = logs::log_dir(root.path());
+    // A panic in a side thread is in both logs, but the app runs on: the next start sees no crash.
+    logs::mark_running(root.path());
+    logs::crashed(root.path(), "tray", "index out of bounds", "   0: app::tray::run");
+    assert_eq!(logs::last_crash(root.path()), None);
+    // The main thread's panic ends the app: the next start names it instead of blaming Task Manager.
+    logs::crashed(root.path(), "main", "the window is gone", "   0: app::main");
+    let app = std::fs::read_to_string(logs_dir.join("app.log")).unwrap();
+    let crash = std::fs::read_to_string(logs_dir.join("crash.log")).unwrap();
+    assert!(app.contains("CRITICAL tray   Unhandled error (panic in tray: index out of bounds)"), "{app}");
+    assert!(app.contains("CRITICAL ui     Unhandled error (panic in ui: the window is gone)"), "{app}");
+    assert!(crash.contains("thread \"tray\": index out of bounds") && crash.contains("app::tray::run"), "{crash}");
+    assert!(crash.contains("thread \"MainThread\": the window is gone"), "{crash}");
+    let last = logs::last_crash(root.path());
+    assert_eq!(last.as_deref(), Some("panic in ui: the window is gone"));
+    assert!(logs::mark_running(root.path()));
+    assert_eq!(
+        logs::unclean_line(last.as_deref()),
+        "The last run ended in a crash (panic in ui: the window is gone); its stack is in crash.log."
+    );
+    assert!(logs::unclean_line(None).contains("Task Manager"));
+    // mark_running starts the note afresh: the crash is told once.
+    assert_eq!(logs::last_crash(root.path()), None);
+}
+
+#[test]
 fn a_pc_that_slept_is_no_freeze() {
     // tests/test_logs.py's case, step for step.
     let mut now = 100.0;

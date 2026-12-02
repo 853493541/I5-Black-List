@@ -79,6 +79,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    log_panics(started.root.clone());
     if let Some(threads) = &inherited {
         started.log.info(&format!("Started with OMP_NUM_THREADS={threads} from the program that started it; dropped."));
     }
@@ -95,6 +96,25 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// A panic on any thread goes to app.log and crash.log with the thread's name (logs.py's excepthook and
+/// threading.excepthook), and a crash of the main thread is named at the next start instead of Task Manager.
+fn log_panics(root: std::path::PathBuf) {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let message = payload.downcast_ref::<&str>().map(|text| text.to_string());
+        let message = message.or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_else(|| "?".into());
+        let message = match info.location() {
+            Some(at) => format!("{message} (at {}:{})", at.file(), at.line()),
+            None => message,
+        };
+        let thread = std::thread::current().name().unwrap_or("").to_string();
+        let stack = std::backtrace::Backtrace::force_capture().to_string();
+        data::logs::crashed(&root, &thread, &message, &stack);
+        before(info);
+    }));
 }
 
 /// `check <image>`: the lobby in one picture, read against the player's 黑名单 (__main__._check_cli).
