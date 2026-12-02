@@ -20,6 +20,8 @@ struct Playing {
     painter: Painter,
     since: Instant,
     ended: bool,
+    /// Held still this many seconds in (▶ 播放's ⏸ 暂停), until `go`.
+    held: Option<f64>,
 }
 
 type Made = Option<Box<dyn Scene + Send>>;
@@ -57,6 +59,70 @@ fn not_made(key: &str) -> String {
         "it cannot be made on this PC (a missing font or picture, or the graphics chip)".into()
     } else {
         "this version has no such scene".into()
+    }
+}
+
+/// What 场景管理's ▶ 播放 asks of the sound, which the runner's player does (ui_effects.play_preview, _toggle, _settle):
+/// a scene's 配乐 from `at` seconds in, at that 场景's 音量, or the end of it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TuneAsk {
+    Play { key: String, at: f64 },
+    Stop,
+}
+
+/// What a press of ▶ 播放 / ⏸ 暂停 does to the preview.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Press {
+    /// The scene from its start, with its music.
+    Start,
+    /// ⏸ on what plays: held still this far in, its music stopped.
+    Pause(f64),
+    /// ▶ on what was paused: on with both from this far in.
+    GoOn(f64),
+}
+
+/// 场景管理's ▶ 播放: one scene with its music, ⏸ 暂停 while it plays, ▶ again on from where it was. Times are
+/// seconds on any steady clock.
+#[derive(Debug, Default)]
+pub struct PlayButton {
+    key: Option<String>,
+    began: f64,
+    length: f64,
+    paused_at: Option<f64>,
+}
+
+impl PlayButton {
+    /// ▶ / ⏸ pressed at `now` with `key` shown, a scene `length` seconds long: what the preview does, and the sound.
+    pub fn press(&mut self, key: &str, now: f64, length: f64) -> (Press, TuneAsk) {
+        let ours = self.key.as_deref() == Some(key);
+        match self.paused_at {
+            Some(at) if ours => {
+                self.began = now - at;
+                self.paused_at = None;
+                (Press::GoOn(at), TuneAsk::Play { key: key.into(), at })
+            }
+            None if ours && now < self.began + self.length => {
+                let at = now - self.began;
+                self.paused_at = Some(at);
+                (Press::Pause(at), TuneAsk::Stop)
+            }
+            _ => {
+                *self = PlayButton { key: Some(key.into()), began: now, length, paused_at: None };
+                (Press::Start, TuneAsk::Play { key: key.into(), at: 0.0 })
+            }
+        }
+    }
+
+    /// Whether the button reads ⏸ 暂停: ▶'s scene plays, not paused, before its end.
+    pub fn sounding(&self, now: f64) -> bool {
+        self.key.is_some() && self.paused_at.is_none() && now < self.began + self.length
+    }
+
+    /// Anything else in the preview (a scene clicked, the dialog closed): ▶ again; Stop when ▶'s music may still play.
+    pub fn settle(&mut self, now: f64) -> Option<TuneAsk> {
+        let playing = self.sounding(now);
+        *self = PlayButton::default();
+        playing.then_some(TuneAsk::Stop)
     }
 }
 
@@ -102,7 +168,7 @@ impl ScenePreview {
         if let Some(still) = scene.still() {
             painter.set_still(gpu, &still);
         }
-        self.playing = Some(Playing { key: key.into(), scene, painter, since: Instant::now(), ended: false });
+        self.playing = Some(Playing { key: key.into(), scene, painter, since: Instant::now(), ended: false, held: None });
     }
 
     /// A warmed scene, once its thread is done.
@@ -139,6 +205,22 @@ impl ScenePreview {
         self.warming = None;
     }
 
+    /// ⏸ 暂停: the scene held still where it is (ui_effects' preview.hold); its last frame stays.
+    pub fn hold(&mut self) {
+        if let Some(playing) = self.playing.as_mut() {
+            playing.held = playing.held.or(Some(playing.since.elapsed().as_secs_f64()));
+        }
+    }
+
+    /// ▶ again on a held scene: it goes on from where it was held (preview.go).
+    pub fn go(&mut self) {
+        if let Some(playing) = self.playing.as_mut() {
+            if let Some(at) = playing.held.take() {
+                playing.since = Instant::now() - std::time::Duration::from_secs_f64(at);
+            }
+        }
+    }
+
     pub fn key(&self) -> Option<&str> {
         self.playing.as_ref().map(|p| p.key.as_str()).or(self.warming.as_ref().map(|w| w.key.as_str()))
     }
@@ -147,7 +229,7 @@ impl ScenePreview {
     pub fn frame(&mut self) -> Option<Vec<u8>> {
         self.poll();
         let (Some(gpu), Some(off), Some(playing)) = (self.gpu.as_ref(), self.off.as_ref(), self.playing.as_mut()) else { return None };
-        if playing.ended {
+        if playing.ended || playing.held.is_some() {
             return None;
         }
         let duration = playing.scene.duration();
@@ -284,5 +366,41 @@ mod warm_tests {
         }
         assert!(preview.frame().is_some(), "lyre not made in {:?}", made.elapsed());
         assert!(preview.notes.iter().any(|note| note.contains("lyre: playing, made on a thread")), "{:?}", preview.notes);
+    }
+}
+
+#[cfg(test)]
+mod play_button_tests {
+    use super::*;
+
+    fn play(key: &str, at: f64) -> TuneAsk {
+        TuneAsk::Play { key: key.into(), at }
+    }
+
+    #[test]
+    fn play_starts_the_scene_with_its_music_and_pause_stops_both_where_they_are() {
+        let mut button = PlayButton::default();
+        assert!(!button.sounding(0.0));
+        assert_eq!(button.press("stars", 1.0, 6.0), (Press::Start, play("stars", 0.0)));
+        assert!(button.sounding(2.0));
+        assert_eq!(button.press("stars", 3.5, 6.0), (Press::Pause(2.5), TuneAsk::Stop));
+        assert!(!button.sounding(4.0), "▶ again while paused");
+        // ▶ on the paused one: both go on from 2.5 s in, and it ends 3.5 s later.
+        assert_eq!(button.press("stars", 10.0, 6.0), (Press::GoOn(2.5), play("stars", 2.5)));
+        assert!(button.sounding(13.0));
+        assert!(!button.sounding(13.5), "over at its end");
+        // After the end, ▶ starts it over.
+        assert_eq!(button.press("stars", 14.0, 6.0), (Press::Start, play("stars", 0.0)));
+    }
+
+    #[test]
+    fn another_scene_or_closing_the_dialog_stops_the_music() {
+        let mut button = PlayButton::default();
+        button.press("stars", 0.0, 6.0);
+        assert_eq!(button.press("ice", 1.0, 5.0), (Press::Start, play("ice", 0.0)), "another scene shown starts afresh");
+        assert_eq!(button.settle(2.0), Some(TuneAsk::Stop));
+        assert_eq!(button.settle(2.5), None, "nothing of ▶'s plays: another's music is left alone");
+        button.press("ice", 3.0, 5.0);
+        assert_eq!(button.settle(9.0), None, "over by itself");
     }
 }

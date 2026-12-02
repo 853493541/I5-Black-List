@@ -359,6 +359,15 @@ impl Runner {
         true
     }
 
+    /// 场景管理's ▶ 播放 and ⏸ 暂停 on the player the runner holds (ui_effects.play_preview, _toggle).
+    pub fn preview_tune(&mut self, ask: &super::preview_play::TuneAsk) {
+        use super::preview_play::TuneAsk;
+        match ask {
+            TuneAsk::Play { key, at } => self.flow.ports.player.preview_tune(key, *at),
+            TuneAsk::Stop => self.flow.ports.player.stop_tune(),
+        }
+    }
+
     /// The window's X, or 退出.
     pub fn close(&mut self, by_player: bool) -> Close {
         let close = life::on_close(&self.store.borrow().settings, self.tray.visible(), by_player);

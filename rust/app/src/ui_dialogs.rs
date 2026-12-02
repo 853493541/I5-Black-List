@@ -41,6 +41,8 @@ pub struct Opened {
     pub close: Box<dyn Fn()>,
     /// The preview's picture, on the dialogs that have one (嘉宾, 组合, 场景管理).
     pub frame: Option<Rc<dyn Fn(slint::Image)>>,
+    /// 场景管理's ▶ 播放 as ⏸ 暂停 (true) or ▶ again.
+    pub sounding: Option<Rc<dyn Fn(bool)>>,
     _keep: Box<dyn std::any::Any>,
 }
 
@@ -55,7 +57,7 @@ fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, P
             let _ = ui.hide();
         }
     });
-    Ok(Opened { about, close, frame: None, _keep: Box::new(ui) })
+    Ok(Opened { about, close, frame: None, sounding: None, _keep: Box::new(ui) })
 }
 
 thread_local! {
@@ -354,12 +356,18 @@ pub fn scenes(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
         ..ManagerState::default()
     };
     let ui = edit::scene_manager(&state, bus.sender(UiEvent::Scenes))?;
-    let weak = ui.as_weak();
-    with_frame(opened(ui, About::Scenes), move |image| {
+    let (weak, label) = (ui.as_weak(), ui.as_weak());
+    let made = with_frame(opened(ui, About::Scenes), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
-    })
+    });
+    let sounding: Rc<dyn Fn(bool)> = Rc::new(move |on| {
+        if let Some(ui) = label.upgrade() {
+            ui.set_sounding(on);
+        }
+    });
+    made.map(|opened| Opened { sounding: Some(sounding), ..opened })
 }
 
 /// 显示 › ⓘ: the two modes in pictures.
