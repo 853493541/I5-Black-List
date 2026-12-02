@@ -234,6 +234,27 @@ jobs:
               "$program" "$src/inference.pdiparams" "models/$model/inference.onnx"
             cp "$src/inference.yml" "models/$model/"
           done
+      - name: How small each model packs
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - models <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import lzma, sys, zlib
+          from pathlib import Path
+          def raw_lzma1(data, **options):
+              filters = [{"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, **options}]
+              return len(lzma.compress(data, format=lzma.FORMAT_RAW, filters=filters))
+          def shuffle(data):
+              n = len(data) - len(data) % 4
+              return b"".join(data[i:n:4] for i in range(4)) + data[n:]
+          print("| Model | raw MB | deflate 9 | LZMA 6 | LZMA 9e | 9e lc0 lp2 pb2 | shuffled deflate | shuffled 9e |")
+          print("|---|---|---|---|---|---|---|---|")
+          for f in sorted(Path(sys.argv[1]).rglob("*.onnx")):
+              d = f.read_bytes()
+              sizes = [len(d), len(zlib.compress(d, 9)), len(lzma.compress(d, format=lzma.FORMAT_RAW,
+                       filters=[{"id": lzma.FILTER_LZMA1, "preset": 6}])), raw_lzma1(d), raw_lzma1(d, lc=0, lp=2, pb=2),
+                       len(zlib.compress(shuffle(d), 9)), raw_lzma1(shuffle(d))]
+              print(f"| {f.parent.name} | " + " | ".join(f"{s / 1e6:.1f}" for s in sizes) + " |")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: ocr-models
@@ -281,17 +302,18 @@ jobs:
           version=$(python -c "import blacklist_detect; print(blacklist_detect.__version__)")
           # What goes in the update zip, each file raw and deflated (v1.0.1's updater takes at most 100 MB).
           python - "$RUNNER_TEMP/app/blacklist-detect.exe" "$ort" "$RUNNER_TEMP/models" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
-          import sys, zlib
+          import lzma, sys, zlib
           from pathlib import Path
           files = [Path(sys.argv[1]), Path(sys.argv[2])] + sorted(p for p in Path(sys.argv[3]).rglob("*") if p.is_file())
-          print("| Part of the update | raw MB | zipped MB |\n|---|---|---|")
-          raw = packed = 0
+          print("| Part of the update | raw MB | deflate MB | LZMA MB |\n|---|---|---|---|")
+          raw = packed = small = 0
           for f in files:
               data = f.read_bytes()
               z = len(zlib.compress(data, 9))
-              raw, packed = raw + len(data), packed + z
-              print(f"| {f.parent.name}/{f.name} | {len(data) / 1e6:.1f} | {z / 1e6:.1f} |")
-          print(f"| all | {raw / 1e6:.1f} | {packed / 1e6:.1f} |")
+              x = len(lzma.compress(data, format=lzma.FORMAT_RAW, filters=[{"id": lzma.FILTER_LZMA1, "preset": 6}]))
+              raw, packed, small = raw + len(data), packed + z, small + x
+              print(f"| {f.parent.name}/{f.name} | {len(data) / 1e6:.1f} | {z / 1e6:.1f} | {x / 1e6:.1f} |")
+          print(f"| all | {raw / 1e6:.1f} | {packed / 1e6:.1f} | {small / 1e6:.1f} |")
           PY
           python build/make_rust_release.py --version "$version" --app-exe "$RUNNER_TEMP/app/blacklist-detect.exe" \
             --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --launcher "dist/exe/模仿者小工具.exe" \

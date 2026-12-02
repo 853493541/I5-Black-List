@@ -234,6 +234,9 @@ def main(argv: list[str] | None = None) -> int:
         write_zip(top, [rel for rel in files if rel != LAUNCHER], update, update_method(args.base))
         if args.launcher is not None:
             write_zip(top, files, args.out / f"{FOLDER}-{args.version}-full.zip")
+    size = update.stat().st_size
+    if size > updater.MAX_SIZE:
+        raise SystemExit(f"{update.name} is {size / 1e6:.1f} MB: over the {updater.MAX_SIZE / 1e6:.0f} MB the app's updater takes.")
     data, signature = sign(update, args)
     (args.out / "version.json").write_bytes(data)
     (args.out / "version.json.sig").write_text(signature + "\n", encoding="ascii")
