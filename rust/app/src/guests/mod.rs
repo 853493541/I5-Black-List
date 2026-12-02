@@ -51,6 +51,8 @@ pub enum GuestAction {
     ClearList,
     /// 清空嘉宾's 确定: every 嘉宾 goes (the 组合 and 我 stay).
     Clear,
+    /// 撤销 in the toast.
+    Undo,
 }
 
 /// What a 嘉宾 action did to the store (ui_likes.py): whether the lists changed, the toast, and text for the clipboard.

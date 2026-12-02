@@ -23,6 +23,9 @@ export struct GuestRow {
 export global GuestsBridge {
     // A word for the player at the foot of the page (ui._say), e.g. why 添加组合 does not open yet; "" for none.
     in-out property <string> notice;
+    // 撤销 beside the words, while the change can be taken back.
+    in-out property <bool> notice-undo;
+    callback undo();
     callback search-edited(string);
     callback row-clicked(int);
     callback row-key(int, int);
@@ -342,10 +345,23 @@ export component GuestsPage inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - 24px;
         height: 40px;
-        width: notice-words.preferred-width + 32px;
+        width: notice-row.preferred-width;
         border-radius: 8px;
         background: dark ? #2d323b : #172033;
-        notice-words := Text { vertical-alignment: center; text: GuestsBridge.notice; font-size: 14px; color: #ffffff; }
+        notice-row := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 16px;
+            Text { vertical-alignment: center; text: GuestsBridge.notice; font-size: 14px; color: #ffffff; }
+            if GuestsBridge.notice-undo: Text {
+                vertical-alignment: center;
+                text: "撤销";
+                font-size: 14px;
+                font-weight: 600;
+                color: #86b8f4;
+                TouchArea { mouse-cursor: pointer; clicked => { GuestsBridge.undo(); } }
+            }
+        }
     }
 }
 

@@ -94,3 +94,54 @@ fn the_list_toast_undoes_only_the_last_change() {
     assert_eq!((crate::list::bind::toast_ms(true), crate::list::bind::toast_ms(false)), (8000, 4000));
     tidy(&store);
 }
+
+fn guests_toast(ui: &MainUi) -> (String, bool) {
+    let bridge = ui.window.global::<crate::GuestsBridge>();
+    (bridge.get_notice().to_string(), bridge.get_notice_undo())
+}
+
+fn guests_undo(ui: &MainUi) {
+    ui.window.global::<crate::GuestsBridge>().invoke_undo();
+    ui.pump();
+}
+
+/// 添加嘉宾's save and the 删除 in 编辑嘉宾 / 编辑组合 say what they did, with 撤销 that puts it back (ui_likes._done,
+/// delete_combo); they were silent.
+#[test]
+fn guest_dialog_saves_and_deletes_toast_with_undo() {
+    use crate::guestedit::{ComboAction as C, GuestAction as G, Scenes};
+    use crate::guests::GuestAction;
+    let (ui, store) = ui_with_store();
+    step(&ui, UiEvent::Guests(GuestAction::AddGuest));
+    let save = G::Save { name: "心动小鹿".into(), nickname: "小鹿".into(), reason: String::new(), scenes: Scenes::of(&["lace"]) };
+    step(&ui, UiEvent::GuestEdit(save));
+    assert_eq!(guests_toast(&ui), ("「小鹿」加进嘉宾了".to_string(), true));
+    guests_undo(&ui);
+    assert!(store.borrow().likes.is_empty(), "撤销 takes the 添加 back");
+    assert_eq!(guests_toast(&ui), ("已撤销".to_string(), false));
+
+    store.borrow_mut().likes = crate::history::tests_seed_likes();
+    step(&ui, UiEvent::Guests(GuestAction::EditGuest(1)));
+    step(&ui, UiEvent::GuestEdit(G::Delete));
+    assert_eq!(ui.about(), None);
+    assert_eq!(guests_toast(&ui), ("已删除「心动星星」".to_string(), true));
+    guests_undo(&ui);
+    assert_eq!(store.borrow().likes.len(), 2, "撤销 puts the 嘉宾 back");
+
+    store.borrow_mut().set_combos(vec![data::store::Combo { names: vec!["心动小鹿".into(), "心动星星".into()], scenes: Default::default() }]).unwrap();
+    step(&ui, UiEvent::Guests(GuestAction::EditCombo(0)));
+    step(&ui, UiEvent::Combo(C::Delete));
+    assert!(store.borrow().combos.is_empty());
+    assert_eq!(guests_toast(&ui), ("已删除组合「心动小鹿 + 心动星星」".to_string(), true));
+    guests_undo(&ui);
+    assert_eq!(store.borrow().combos.len(), 1, "撤销 puts the 组合 back");
+
+    // A later edit with no 撤销 of its own drops the older one, which would put the edit back too.
+    step(&ui, UiEvent::Guests(GuestAction::DeleteGuest(0)));
+    step(&ui, UiEvent::Guests(GuestAction::EditGuest(0)));
+    let edit = G::Save { name: "心动星星".into(), nickname: "星星".into(), reason: String::new(), scenes: Scenes::any() };
+    step(&ui, UiEvent::GuestEdit(edit));
+    assert_eq!(guests_toast(&ui), (String::new(), false));
+    assert!(ui.guests_undo.borrow().is_none());
+    tidy(&store);
+}

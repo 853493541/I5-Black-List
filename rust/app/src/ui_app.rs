@@ -46,6 +46,9 @@ pub struct MainUi {
     list: bind::Page,
     undo: RefCell<ops::Undo>,
     guests: GuestsView,
+    /// The 嘉宾 as they were before the change the 嘉宾 toast's 撤销 takes back, and that toast's timer.
+    guests_undo: RefCell<Option<GuestsBefore>>,
+    guests_toast: slint::Timer,
     history: RefCell<history::View>,
     /// The dialogs open now, kept alive while they show.
     dialogs: RefCell<Vec<Box<dyn std::any::Any>>>,
@@ -99,6 +102,8 @@ impl MainUi {
             list,
             undo: RefCell::default(),
             guests,
+            guests_undo: RefCell::default(),
+            guests_toast: slint::Timer::default(),
             history: RefCell::default(),
             dialogs: RefCell::default(),
             current: RefCell::default(),
@@ -214,13 +219,51 @@ impl MainUi {
 
     /// A toast at the foot of 嘉宾 (ui._say) that goes after a few seconds.
     fn say_guests(&self, text: &str) {
-        self.window.global::<crate::GuestsBridge>().set_notice(text.into());
+        self.guests_toast_for(text, false);
+    }
+
+    /// The toast after a change 撤销 can take back (ui_likes._done): `before` is what it puts back.
+    fn say_guests_undo(&self, text: &str, before: GuestsBefore) {
+        *self.guests_undo.borrow_mut() = Some(before);
+        self.guests_toast_for(text, true);
+    }
+
+    fn guests_toast_for(&self, text: &str, undo: bool) {
+        let bridge = self.window.global::<crate::GuestsBridge>();
+        bridge.set_notice(text.into());
+        bridge.set_notice_undo(undo);
         let window = self.window.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(2500), move || {
+        let ms = bind::toast_ms(undo);
+        self.guests_toast.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(ms), move || {
             if let Some(window) = window.upgrade() {
-                window.global::<crate::GuestsBridge>().set_notice("".into());
+                let bridge = window.global::<crate::GuestsBridge>();
+                bridge.set_notice("".into());
+                bridge.set_notice_undo(false);
             }
         });
+    }
+
+    /// A 嘉宾 or 组合 changed with no 撤销 of its own: an older 撤销 would put it back too, so it goes (toast.drop).
+    fn drop_guests_undo(&self) {
+        if self.guests_undo.borrow_mut().take().is_some() {
+            let bridge = self.window.global::<crate::GuestsBridge>();
+            if bridge.get_notice_undo() {
+                self.guests_toast.stop();
+                bridge.set_notice("".into());
+                bridge.set_notice_undo(false);
+            }
+        }
+    }
+
+    /// 撤销 on the 嘉宾 toast (ui_likes._put_back, _combos_back).
+    fn undo_guests(&self) -> bool {
+        let Some(before) = self.guests_undo.borrow_mut().take() else { return false };
+        let restored = before.put_back(&mut self.store.borrow_mut());
+        if let Err(error) = restored {
+            eprintln!("undo: {error}");
+        }
+        self.say_guests("已撤销");
+        true
     }
 
     /// 导出's note, shown at once when it changed.
@@ -344,10 +387,23 @@ impl MainUi {
                 self.say_guests(text);
                 return Some(false);
             }
+            UiEvent::Guests(crate::guests::GuestAction::Undo) => {
+                drop(store);
+                return Some(self.undo_guests());
+            }
             UiEvent::Guests(action) => {
                 // 删除, 删除组合, 复制名字, 置顶, a dragged row, 复制名单 (ui_likes.py): the store, then the toast.
+                use crate::guests::GuestAction as A;
+                let before = GuestsBefore::of(&store);
                 let done = crate::guests::effect(&mut store, action)?.ok()?;
                 drop(store);
+                if done.changed {
+                    if matches!(action, A::DeleteGuest(_) | A::DeleteCombo(_) | A::Clear) {
+                        self.say_guests_undo(&done.say, before);
+                        return Some(true);
+                    }
+                    self.drop_guests_undo();
+                }
                 if let Some(text) = &done.copy {
                     #[cfg(windows)]
                     let _ = win::clipboard::set_text(text);
@@ -571,13 +627,35 @@ impl MainUi {
             (UiEvent::GuestEdit(G::Save { name, nickname, reason, scenes }), about) => {
                 let mut store = self.store.borrow_mut();
                 let scenes = &ui_dialogs::to_store(scenes);
-                saved(match about {
-                    About::Me => store.set_me(scenes),
-                    About::Guest(Some(index)) => store.update_like(index, name, nickname, reason, scenes).map(drop),
-                    _ => store.add_like(name, nickname, reason, scenes).map(drop),
-                });
+                let before = GuestsBefore::of(&store);
+                match about {
+                    About::Me => saved(store.set_me(scenes)),
+                    About::Guest(Some(index)) => {
+                        saved(store.update_like(index, name, nickname, reason, scenes).map(drop));
+                        drop(store);
+                        self.drop_guests_undo();
+                    }
+                    // 添加嘉宾: 「昵称 or name」加进嘉宾了, with 撤销 (ui_likes.add_one).
+                    _ => match store.add_like(name, nickname, reason, scenes) {
+                        Ok(Some(like)) => {
+                            drop(store);
+                            let shown = if like.nickname.is_empty() { like.name } else { like.nickname };
+                            self.say_guests_undo(&format!("「{shown}」加进嘉宾了"), before);
+                        }
+                        Ok(None) => {}
+                        Err(error) => eprintln!("save: {error}"),
+                    },
+                }
             }
-            (UiEvent::GuestEdit(G::Delete), About::Guest(Some(index))) => saved(self.store.borrow_mut().remove_like(index)),
+            (UiEvent::GuestEdit(G::Delete), About::Guest(Some(index))) => {
+                // 删除 in 编辑嘉宾 is the list's 删除: its toast and 撤销.
+                self.close_current();
+                return self.apply(&UiEvent::Guests(crate::guests::GuestAction::DeleteGuest(index)));
+            }
+            (UiEvent::Combo(C::Delete), About::Combo(Some(at))) => {
+                self.close_current();
+                return self.apply(&UiEvent::Guests(crate::guests::GuestAction::DeleteCombo(at)));
+            }
             (UiEvent::Combo(action @ (C::Save { .. } | C::Delete)), About::Combo(index)) => {
                 let mut store = self.store.borrow_mut();
                 let mut combos = store.combos.clone();
@@ -586,10 +664,11 @@ impl MainUi {
                     (C::Save { names, scenes }, Some(at)) if at < combos.len() => {
                         combos[at] = data::store::Combo { names: names.clone(), scenes: ui_dialogs::to_store(scenes) };
                     }
-                    (C::Delete, Some(at)) if at < combos.len() => drop(combos.remove(at)),
                     _ => {}
                 }
                 saved(store.set_combos(combos));
+                drop(store);
+                self.drop_guests_undo();
             }
             _ => return None,
         }
@@ -641,6 +720,32 @@ impl MainUi {
             Ok(outcome) => self.list.say(&self.window, &outcome),
             Err(error) => eprintln!("import: {error}"),
         }
+    }
+}
+
+/// The 嘉宾, the 黑名单 and the 组合 before a change on 嘉宾 that 撤销 takes back.
+struct GuestsBefore {
+    likes: Vec<data::store::Like>,
+    entries: Vec<data::store::Entry>,
+    combos: Vec<data::store::Combo>,
+}
+
+impl GuestsBefore {
+    fn of(store: &Store) -> GuestsBefore {
+        GuestsBefore { likes: store.likes.clone(), entries: store.entries.clone(), combos: store.combos.clone() }
+    }
+
+    /// ui_likes._put_back: the 嘉宾 as they were, and the 黑名单 and 组合 only where they changed.
+    fn put_back(self, store: &mut Store) -> std::io::Result<()> {
+        store.restore_likes(self.likes)?;
+        let names = |entries: &[data::store::Entry]| entries.iter().map(|entry| entry.name.clone()).collect::<Vec<_>>();
+        if names(&self.entries) != names(&store.entries) {
+            store.restore_entries(self.entries)?;
+        }
+        if self.combos != store.combos {
+            store.set_combos(self.combos)?;
+        }
+        Ok(())
     }
 }
 
