@@ -376,7 +376,7 @@ pub fn display_guide(bus: &Bus) -> Result<Opened, PlatformError> {
 pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     let ui = PictureGuideDialog::new()?;
     ui.set_which("stream".into());
-    ui.set_dark(dark);
+    ui.set_dark_theme(dark);
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     opened(ui, About::Info)
