@@ -235,3 +235,14 @@ fn settle_saves_once_the_window_stops() {
     assert_eq!(settle.see(Some(3), 9100), None);
     assert_eq!(settle.see(Some(3), 9800), None);
 }
+
+/// A window left maximised opens maximised when first shown from the tray after a hidden start, and only that once.
+#[test]
+fn a_maximised_window_started_in_the_tray_is_maximised_when_first_shown() {
+    let big = Place { size: (1000, 600), corner: None, maximized: true };
+    let mut later = MaximizeLater::new(&big, true);
+    assert!(later.take());
+    assert!(!later.take(), "a later 显示 leaves the window as the player left it");
+    assert!(!MaximizeLater::new(&big, false).take(), "shown at start, it was maximised there");
+    assert!(!MaximizeLater::new(&Place { maximized: false, ..big }, true).take());
+}

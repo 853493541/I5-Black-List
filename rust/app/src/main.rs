@@ -246,6 +246,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let place = shell::first_place(&store.borrow().settings);
     shell::place_window(window.window(), &place);
     let quiet = life::start_quiet(options.background, tray_visible, first_run, &store.borrow().settings, VERSION);
+    let mut maximize_later = shell::MaximizeLater::new(&place, quiet);
     if quiet {
         runner.borrow().log.info("Started with Windows; staying in the tray.");
     } else {
@@ -360,6 +361,10 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
                 Do::ShowWindow | Do::ShowSettings => {
                     if let Some(window) = shown.upgrade() {
                         let _ = window.show();
+                        // Left maximised and started in the tray: maximised as it is first shown.
+                        if maximize_later.take() {
+                            window.window().set_maximized(true);
+                        }
                         // show() leaves a minimised window minimised: the tray's 显示 brought nothing back.
                         let back = bring_back(&window);
                         pumped.borrow().log.info(&format!("Window: shown ({back})."));

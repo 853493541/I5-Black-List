@@ -889,6 +889,17 @@ def preview_plays(app: App) -> None:
             time.sleep(0.3)
         line = next((ln for ln in app.log_text()[start:].splitlines() if "Preview" in ln), "")
         record(f"场景管理 › {play.Name} plays", playing and moved, f"log {line[-120:]!r}; dialog redrawn {moved}")
+    # 音量: a click a quarter along sets the shown 场景's 音量 (its log line), no longer 100%.
+    slider = next((c for c, _ in auto.WalkControl(root, maxDepth=30) if c.Name == "配乐音量"), None)
+    if slider is None:
+        record("场景管理 › 音量 is set", False, "UIAutomation does not see 配乐音量")
+    else:
+        user32.SetForegroundWindow(dialog)
+        box, start = slider.BoundingRectangle, len(app.log_text())
+        click(box.left + 9 + (box.right - box.left - 18) // 4, (box.top + box.bottom) // 2)
+        set_now = app.wait_log("音量 ", start, 5)
+        line = next((ln for ln in app.log_text()[start:].splitlines() if "音量 " in ln), "")
+        record("场景管理 › 音量 is set", set_now and "100%" not in line, f"log {line[-80:]!r}")
     user32.PostMessageW(dialog, 0x0010, 0, 0)
     time.sleep(0.8)
 

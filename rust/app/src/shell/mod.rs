@@ -196,6 +196,22 @@ pub fn first_place(settings: &Settings) -> Place {
     }
 }
 
+/// A window left maximised that started hidden in the tray: maximised the first time it is shown, as Qt's
+/// restoreGeometry keeps it for a window shown later. A window shown at start is maximised there.
+#[derive(Debug, Default)]
+pub struct MaximizeLater(bool);
+
+impl MaximizeLater {
+    pub fn new(place: &Place, started_hidden: bool) -> Self {
+        Self(started_hidden && place.maximized)
+    }
+
+    /// Whether this show maximises the window: only the first after a hidden start.
+    pub fn take(&mut self) -> bool {
+        std::mem::take(&mut self.0)
+    }
+}
+
 /// The window's size and place set before it is shown; a place off every screen opens centred on the primary one
 /// (win::placement::restore). Off Windows there are no screens to place it on and only the size is set.
 pub fn place_window(window: &slint::Window, place: &Place) {
