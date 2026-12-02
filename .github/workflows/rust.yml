@@ -279,6 +279,20 @@ jobs:
           PY
           )
           version=$(python -c "import blacklist_detect; print(blacklist_detect.__version__)")
+          # What goes in the update zip, each file raw and deflated (v1.0.1's updater takes at most 100 MB).
+          python - "$RUNNER_TEMP/app/blacklist-detect.exe" "$ort" "$RUNNER_TEMP/models" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys, zlib
+          from pathlib import Path
+          files = [Path(sys.argv[1]), Path(sys.argv[2])] + sorted(p for p in Path(sys.argv[3]).rglob("*") if p.is_file())
+          print("| Part of the update | raw MB | zipped MB |\n|---|---|---|")
+          raw = packed = 0
+          for f in files:
+              data = f.read_bytes()
+              z = len(zlib.compress(data, 9))
+              raw, packed = raw + len(data), packed + z
+              print(f"| {f.parent.name}/{f.name} | {len(data) / 1e6:.1f} | {z / 1e6:.1f} |")
+          print(f"| all | {raw / 1e6:.1f} | {packed / 1e6:.1f} |")
+          PY
           python build/make_rust_release.py --version "$version" --app-exe "$RUNNER_TEMP/app/blacklist-detect.exe" \
             --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --launcher "dist/exe/模仿者小工具.exe" \
             --key "$RUNNER_TEMP/throwaway.pem" --public-key "$public" --out "$RUNNER_TEMP/release"

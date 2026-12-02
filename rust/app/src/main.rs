@@ -90,7 +90,15 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     match run(*started, &options) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            // Everything is saved and the log flushed (Runner::quit): the process ends here, as v1.0.1's
+            // single.exit_now does, without the thread-local teardown that panicked in a window callback's
+            // leftovers and aborted the exit (0xC0000409).
+            #[cfg(windows)]
+            win::process::exit_now(0);
+            #[cfg(not(windows))]
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
