@@ -195,3 +195,86 @@ jobs:
         run: |
           grep -hE 'IPP in use|skipped|^test .*(ipp|fill_poly|byte_for_byte)|test result' "$RUNNER_TEMP/ocr.log" || true
           cat "$RUNNER_TEMP/app/sizes.md" 2>/dev/null || true
+
+  # The 2.0.0 release package laid out from this run's release exe, as build/make_rust_release.py makes it, to prove it
+  # builds and passes v1.0.1's updater rules. It is signed with a key made here and thrown away, so no installed app
+  # would take it: the real signing is done with the release key on the owner's PC. Nothing here publishes; the zips
+  # are an artifact kept one day.
+  package:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PADDLE2ONNX_VERSION: "2.1.0"
+      MODEL_URL: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache OCR models
+        id: models-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/models
+          key: ocr-models-v5det-v5rec-v6rec-pd3.2.2-paddle3.0.0-p2o${{ env.PADDLE2ONNX_VERSION }}-op11-v1
+      - name: Convert OCR models
+        if: steps.models-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install -q setuptools packaging paddlepaddle==3.2.2 paddle2onnx==$PADDLE2ONNX_VERSION
+          mkdir -p tarballs models
+          for model in PP-OCRv5_mobile_det PP-OCRv5_mobile_rec PP-OCRv6_medium_rec; do
+            curl -sSfL --retry 3 -o "tarballs/$model.tar" "$MODEL_URL/${model}_infer.tar"
+            tar xf "tarballs/$model.tar" -C tarballs
+            src="tarballs/${model}_infer"
+            program="$src/inference.json"; [ -f "$program" ] || program="$src/inference.pdmodel"
+            mkdir -p "models/$model"
+            python -I -c "import sys, paddle2onnx; paddle2onnx.export(*sys.argv[1:4], opset_version=11)" \
+              "$program" "$src/inference.pdiparams" "models/$model/inference.onnx"
+            cp "$src/inference.yml" "models/$model/"
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-windows-release
+          path: ${{ runner.temp }}/app
+      - name: Lay out the release with a throwaway key
+        run: |
+          python -m pip install -q cryptography==50.0.2 onnxruntime==1.32.0
+          python build/build_launcher.py
+          ort=$(python -c "import onnxruntime, os; print(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'onnxruntime.dll'))")
+          export APPDATA="$RUNNER_TEMP/appdata" HOME="$RUNNER_TEMP/appdata"; mkdir -p "$APPDATA"
+          public=$(python - "$RUNNER_TEMP/throwaway.pem" <<'PY'
+          import base64, sys
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          key = Ed25519PrivateKey.generate()
+          open(sys.argv[1], "wb").write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                          serialization.NoEncryption()))
+          print(base64.b64encode(key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode())
+          PY
+          )
+          version=$(python -c "import blacklist_detect; print(blacklist_detect.__version__)")
+          python build/make_rust_release.py --version "$version" --app-exe "$RUNNER_TEMP/app/blacklist-detect.exe" \
+            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --launcher "dist/exe/模仿者小工具.exe" \
+            --key "$RUNNER_TEMP/throwaway.pem" --public-key "$public" --out "$RUNNER_TEMP/release"
+          rm "$RUNNER_TEMP/throwaway.pem"
+          {
+            echo "### Release package $version (dry run: signed with a throwaway key, not publishable)"
+            echo '| File | MiB |'
+            echo '|---|---|'
+            for f in "$RUNNER_TEMP"/release/*; do stat -c '%n %s' "$f" | awk '{ n = $1; sub(".*/", "", n); printf "| %s | %.1f |\n", n, $2 / 1048576 }'; done
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/release/version.json"
+            echo
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run
+          path: ${{ runner.temp }}/release
+          retention-days: 1
