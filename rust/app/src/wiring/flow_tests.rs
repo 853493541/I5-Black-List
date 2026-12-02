@@ -527,3 +527,18 @@ fn a_history_that_cannot_be_written_says_so_in_the_pill() {
     assert_eq!(label(&rig).map(|(label, _)| label), Some("检查失败：记录没存上"));
     assert!(rig.flow.log.iter().any(|line| line == "Check 1: 记录 unsaved."), "{:?}", rig.flow.log);
 }
+
+#[test]
+fn a_same_minute_recheck_keeps_the_mark_of_a_seat_it_could_not_read() {
+    // The first press reads 示例坏人 and not seat 2; the second, in the same minute, reads seat 2 but not seat 1.
+    let checks = vec![Ok(lobby(&["示例坏人", ""], &[0])), Ok(lobby(&["", "心动星星"], &[]))];
+    let mut rig = Rig::new(full(), checks);
+    rig.store.borrow_mut().clock = Clock { fixed: chrono::DateTime::parse_from_rfc3339("2026-12-02T10:00:05+08:00").ok() };
+    rig.press(0.0);
+    rig.calls();
+    rig.press(10.0);
+    // 记录 fills seat 1 from the first press (_apply_filled), so its 黑名单 mark stays.
+    let calls = rig.calls();
+    assert!(calls.contains(&"overlay Hit Screen 1".to_string()), "{calls:?}");
+    assert!(rig.flow.log.iter().any(|line| line.ends_with("记录 filled.")), "{:?}", rig.flow.log);
+}

@@ -58,6 +58,9 @@ pub trait Records {
     fn likes_in(&self, result: &CheckResult) -> Vec<String>;
     /// The scene for this lobby (_choice_for).
     fn greeting(&self, likes: &[String], blacklisted: bool) -> Greeting;
+    /// A same-minute check that `add_scan` merged ("filled"): its unread seats take the names 记录 kept, and the
+    /// marks are matched again from them (_apply_filled), so a mark seen at the first press stays at the second.
+    fn apply_filled(&self, _result: &mut CheckResult) {}
     /// The lobby is gone: the next one draws its own scene from a choice of several (LoveBorder.draw_again).
     fn new_lobby(&mut self) {}
 }
@@ -329,7 +332,7 @@ impl Flow {
         }
         let how = if rescan { "second look" } else if self.manual { "hotkey" } else { "auto" };
         let elapsed = self.check_started.take().map(|started| now - started);
-        let result = match found {
+        let mut result = match found {
             Err(error) => {
                 if !rescan {
                     if let Some(job) = self.second_look(now) {
@@ -384,6 +387,9 @@ impl Flow {
         } else {
             let saved = self.ports.records.add_scan(&result, elapsed);
             self.say(format!("Check {}: 记录 {saved}.", self.check_number));
+            if saved == "filled" {
+                self.ports.records.apply_filled(&mut result);
+            }
             if saved == "unsaved" {
                 let error = CheckError {
                     message: "记录没存上".into(),

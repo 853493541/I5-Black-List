@@ -1,6 +1,8 @@
 //! The flow's `Records` on the real lists (data::store::Store): 记录, the 嘉宾 in a lobby, and the scene that greets it.
 
+use super::engine::{convert, Lists};
 use super::flow::{Greeting, Records};
+use super::marks::ltrb;
 use super::stubs::CheckResult;
 use data::import::guests::{lobby_scene, Choice};
 use data::import::model as pick;
@@ -40,6 +42,44 @@ pub fn scene_of(choice: &Choice, picker: &mut Picker) -> String {
     scene
 }
 
+/// ui._apply_filled: the seats this check could not read take the names 记录 kept for them (`saved`), and the
+/// 黑名单 and 嘉宾 marks are matched again, from the seats read clearly.
+pub fn fill_from(result: &mut CheckResult, saved: &[Seat], lists: &Lists) {
+    for slot in &mut result.names {
+        let seat = lobby::seat_number(slot.index) as i64;
+        let Some(kept) = saved.iter().find(|kept| kept.seat == seat && !kept.unclear && !kept.name.is_empty()) else { continue };
+        slot.raw = kept.name.clone();
+        slot.visible = kept.name.clone();
+        slot.truncated = kept.name.ends_with("...");
+        slot.unclear = false;
+    }
+    // The seats' places, kept as the check found them (one per name, in the same order).
+    let placed = result.seats.len() == result.names.len();
+    let names: Vec<pipeline::NameSlot> = result
+        .names
+        .iter()
+        .enumerate()
+        .map(|(at, slot)| pipeline::NameSlot {
+            index: slot.index,
+            bbox: if placed { ltrb(result.seats[at].rect).map(i64::from) } else { [0; 4] },
+            raw: slot.raw.clone(),
+            visible: slot.visible.clone(),
+            truncated: slot.truncated,
+            confidence: 1.0,
+            unclear: slot.unclear,
+        })
+        .collect();
+    let clear: Vec<pipeline::NameSlot> = names.iter().filter(|slot| !slot.unclear && !slot.visible.is_empty()).cloned().collect();
+    let (hits, likes) = pipeline::check::mark_names(&clear, &lists.blacklist, &lists.likes);
+    let marked = convert(&pipeline::CheckResult { header_found: true, names, hits, likes, ..Default::default() }, lists, (0, 0));
+    result.names = marked.names;
+    result.hits = marked.hits;
+    result.likes = marked.likes;
+    if placed {
+        result.seats = marked.seats;
+    }
+}
+
 impl Records for StoreRecords {
     fn add_scan(&mut self, result: &CheckResult, elapsed: Option<f64>) -> &'static str {
         let seats: Vec<Seat> = result
@@ -52,6 +92,13 @@ impl Records for StoreRecords {
             })
             .collect();
         self.store.borrow_mut().add_scan(&seats, elapsed)
+    }
+
+    fn apply_filled(&self, result: &mut CheckResult) {
+        let store = self.store.borrow();
+        if let Some(latest) = store.scans.first() {
+            fill_from(result, &latest.names, &Lists::of(&store));
+        }
     }
 
     /// The check matched them already (pipeline.likes_in): they are not matched again here.
