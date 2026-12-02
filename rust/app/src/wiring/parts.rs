@@ -50,6 +50,9 @@ impl Player for Sound {
     fn preview_tune(&mut self, scene_key: &str, at: f64) {
         self.0.music().preview(scene_key, at);
     }
+    fn taste_tune(&mut self, scene_key: &str) {
+        self.0.music().taste(scene_key);
+    }
     fn stop_tune(&mut self) {
         self.0.stop();
     }

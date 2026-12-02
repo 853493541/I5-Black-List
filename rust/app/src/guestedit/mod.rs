@@ -109,7 +109,8 @@ pub enum SceneAction {
     Show(String),
     GiveHotkey(String),
     Play,
-    Volume(i32),
+    /// A 场景's 音量 set in 场景管理: that scene, in percent.
+    Volume(String, i32),
     ChooseSong(usize),
     Listen(usize),
     Upload,

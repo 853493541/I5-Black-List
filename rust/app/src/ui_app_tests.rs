@@ -136,6 +136,24 @@ fn guest_combo_and_scene_dialogs_answer_through_the_bus() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// 场景管理's 音量 let go: the 场景 plays that loud from now on, saved, and a moment of it is heard (ui_effects._volume_set).
+#[test]
+fn scene_volume_is_saved_and_tasted() {
+    use crate::guestedit::SceneAction as S;
+    use crate::guests::GuestAction;
+    let (ui, store) = ui_with_store();
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    let _ = ui.tunes();
+    assert!(step(&ui, UiEvent::Scenes(S::Volume("ice".into(), 40))).is_empty(), "set here, not by the runner");
+    assert_eq!(store.borrow().scene_sound("ice").1, 40);
+    assert_eq!(store.borrow().scene_sound("lace").1, 100, "only the shown 场景's");
+    assert_eq!(ui.tunes(), vec![preview_play::TuneAsk::Taste { key: "ice".into() }]);
+    let saved = std::fs::read_to_string(store.borrow().root.join("settings.json")).unwrap();
+    assert!(saved.contains("\"volume\": 40"), "{saved}");
+    assert_eq!(ui.about(), Some(About::Scenes), "the dialog stays open");
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
+
 /// Every 播放 / 预览 click in the 嘉宾, 组合 and 场景管理 dialogs plays the scene in the preview (its frames on the
 /// dialog's `frame`), and says so for the log; none is left to the runner's "UI:" line.
 #[test]

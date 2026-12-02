@@ -203,7 +203,13 @@ pub struct ManagerState {
     pub own: Vec<String>,
     pub songs: Vec<String>,
     pub chosen_song: usize,
-    pub volume: i32,
+    /// Each 场景's 音量 (Store.scene_sound); a scene not listed plays at 100.
+    pub volumes: Vec<(String, i32)>,
+}
+
+/// A 场景's 音量 among `volumes`, 100 for one not listed.
+pub fn volume_of(volumes: &[(String, i32)], key: &str) -> i32 {
+    volumes.iter().find(|(k, _)| k == key).map_or(100, |(_, volume)| *volume)
 }
 
 /// 场景管理, filled and wired; the caller shows it, and sets its rows again when the store changes.
@@ -215,7 +221,8 @@ pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -
     ui.set_selected(state.shown.as_str().into());
     ui.set_hotkey(state.hotkey.as_str().into());
     ui.set_frame(poster(&state.shown));
-    ui.set_volume(state.volume);
+    let volumes = Rc::new(std::cell::RefCell::new(state.volumes.clone()));
+    ui.set_volume(volume_of(&volumes.borrow(), &state.shown));
     let songs: Vec<SceneSongItem> = std::iter::once("默认（无声）".to_string())
         .chain(state.songs.iter().cloned())
         .enumerate()
@@ -223,10 +230,12 @@ pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -
         .collect();
     ui.set_songs(ModelRc::from(Rc::new(VecModel::from(songs))));
     let (o, weak) = (on.clone(), ui.as_weak());
+    let shown = volumes.clone();
     ui.on_picked(move |key| {
         if let Some(ui) = weak.upgrade() {
             ui.set_selected(key.clone());
             ui.set_frame(poster(&key));
+            ui.set_volume(volume_of(&shown.borrow(), &key));
         }
         o(SceneAction::Show(key.into()));
     });
@@ -240,8 +249,16 @@ pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -
     });
     let o = on.clone();
     ui.on_play(move || o(SceneAction::Play));
-    let o = on.clone();
-    ui.on_volume_set(move |volume| o(SceneAction::Volume(volume)));
+    let (o, weak) = (on.clone(), ui.as_weak());
+    ui.on_volume_set(move |volume| {
+        let Some(ui) = weak.upgrade() else { return };
+        let key = ui.get_selected().to_string();
+        let mut volumes = volumes.borrow_mut();
+        volumes.retain(|(k, _)| *k != key);
+        volumes.push((key.clone(), volume));
+        drop(volumes);
+        o(SceneAction::Volume(key, volume));
+    });
     let o = on.clone();
     ui.on_choose_song(move |index| o(SceneAction::ChooseSong(index as usize)));
     let o = on.clone();

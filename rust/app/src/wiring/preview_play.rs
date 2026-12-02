@@ -67,6 +67,8 @@ fn not_made(key: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TuneAsk {
     Play { key: String, at: f64 },
+    /// 音量 let go: a moment of that 场景's sound at it (ui_effects._volume_set).
+    Taste { key: String },
     Stop,
 }
 

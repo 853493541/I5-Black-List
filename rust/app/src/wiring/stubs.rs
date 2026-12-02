@@ -166,6 +166,8 @@ pub trait Player {
     fn set_muted(&mut self, muted: bool);
     /// 场景管理's ▶ 播放: a scene's sound from `at` seconds in, at its 音量 (ui_music.preview).
     fn preview_tune(&mut self, _scene_key: &str, _at: f64) {}
+    /// 场景管理's 音量 let go: a moment of the scene's sound at it (ui_music.taste).
+    fn taste_tune(&mut self, _scene_key: &str) {}
     /// ⏸ 暂停, or the dialog closed: the music stops.
     fn stop_tune(&mut self) {}
 }

@@ -19,13 +19,18 @@ export component SceneManagerDialog inherits Window {
     in property <[GuestSceneItem]> scenes;
     in property <string> selected;
     in property <image> frame;
-    in property <int> volume: 100;
+    // The shown 场景's 音量 in steps of 5: dragged or clicked it moves, and let go it is set (volume-set).
+    in-out property <int> volume: 100;
     in property <bool> sounding;
     in property <[SceneSongItem]> songs: [{ name: "默认（无声）", chosen: true }];
     callback picked(string);
     callback give-hotkey(string);
     callback play();
     callback volume-set(int);
+    // The 音量 at x on a slider this wide, its handle 18 px: 0 to 100 in steps of 5.
+    pure function step-at(x: length, width: length) -> int {
+        round(clamp((x - 9px) / (width - 18px), 0, 1) * 20) * 5
+    }
     callback choose-song(int);
     callback listen(int);
     callback upload();
@@ -117,6 +122,25 @@ export component SceneManagerDialog inherits Window {
                                     background: p.accent-wash;
                                     border-width: 1px;
                                     border-color: p.border;
+                                }
+                                // 音量 (ui_effects' QSlider): a click or a drag moves it in steps of 5, let go it is set.
+                                TouchArea {
+                                    accessible-role: slider;
+                                    accessible-label: "配乐音量";
+                                    accessible-value: volume + "%";
+                                    mouse-cursor: pointer;
+                                    pointer-event(event) => {
+                                        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                            volume = root.step-at(self.mouse-x, self.width);
+                                        } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                                            root.volume-set(volume);
+                                        }
+                                    }
+                                    moved => {
+                                        if self.pressed {
+                                            volume = root.step-at(self.mouse-x, self.width);
+                                        }
+                                    }
                                 }
                             }
                             Text { text: volume + "%"; font-size: 14px; color: p.text; vertical-alignment: center; }

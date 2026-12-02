@@ -362,8 +362,13 @@ impl Runner {
     /// 场景管理's ▶ 播放 and ⏸ 暂停 on the player the runner holds (ui_effects.play_preview, _toggle).
     pub fn preview_tune(&mut self, ask: &super::preview_play::TuneAsk) {
         use super::preview_play::TuneAsk;
+        if let (TuneAsk::Play { .. } | TuneAsk::Taste { .. }, Some(copy)) = (ask, &self.before_check) {
+            // The sound plays each 场景 as the store has it now: a 音量 just set included.
+            copy(&self.store.borrow());
+        }
         match ask {
             TuneAsk::Play { key, at } => self.flow.ports.player.preview_tune(key, *at),
+            TuneAsk::Taste { key } => self.flow.ports.player.taste_tune(key),
             TuneAsk::Stop => self.flow.ports.player.stop_tune(),
         }
     }

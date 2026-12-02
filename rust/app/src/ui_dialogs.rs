@@ -374,7 +374,7 @@ pub fn scenes(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
         shown: store.settings.quick_scene.clone(),
         hotkey_scene: store.settings.quick_scene.clone(),
         hotkey: store.settings.effect_hotkey.clone(),
-        volume: 100,
+        volumes: stage::pick::keys().map(|key| (key.to_string(), store.scene_sound(key).1 as i32)).collect(),
         ..ManagerState::default()
     };
     let ui = edit::scene_manager(&state, bus.sender(UiEvent::Scenes))?;

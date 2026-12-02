@@ -73,6 +73,25 @@ fn combo_lists_its_own_first() {
     assert_eq!(said, [("心动星星", true, false), ("示例坏人", true, true), ("一起开黑的朋友", false, false), ("心动小鹿", false, false)]);
 }
 
+/// 场景管理's 音量 is the shown 场景's: picking another shows its own, and one let go goes out with its scene.
+#[test]
+fn scene_manager_volume_follows_the_shown_scene() {
+    crate::shots::init();
+    let state = ManagerState { shown: "classic".into(), volumes: vec![("ice".into(), 40)], ..ManagerState::default() };
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let said = sent.clone();
+    let ui = dialogs::scene_manager(&state, move |action| said.borrow_mut().push(action)).unwrap();
+    assert_eq!(ui.get_volume(), 100);
+    ui.invoke_picked("ice".into());
+    assert_eq!(ui.get_volume(), 40);
+    ui.invoke_volume_set(55);
+    ui.invoke_picked("classic".into());
+    ui.invoke_picked("ice".into());
+    assert_eq!(ui.get_volume(), 55);
+    assert!(sent.borrow().contains(&super::SceneAction::Volume("ice".into(), 55)));
+    assert_eq!(dialogs::volume_of(&[], "lace"), 100);
+}
+
 fn sixteen(rows: ModelRc<GuestSceneItem>) -> ModelRc<GuestSceneItem> {
     let mut items: Vec<GuestSceneItem> = rows.iter().collect();
     let more: Vec<GuestSceneItem> = items.iter().take(16 + 1 - items.len()).cloned().collect();
@@ -142,7 +161,6 @@ fn dialogs_draw_and_fit() {
         hotkey_scene: "classic".into(),
         hotkey: "Alt+F12".into(),
         own: vec!["fluffy".into()],
-        volume: 100,
         ..ManagerState::default()
     };
     let ui = dialogs::scene_manager(&state, |_| {}).unwrap();

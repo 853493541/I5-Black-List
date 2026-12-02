@@ -823,6 +823,19 @@ impl MainUi {
             }
             (UiEvent::Dialog(D::Closed), _) | (UiEvent::GuestEdit(G::Close), _) | (UiEvent::Combo(C::Close), _) => {}
             (UiEvent::Scenes(S::Close), _) => {}
+            (UiEvent::Scenes(S::Volume(key, volume)), About::Scenes) => {
+                // 音量 let go (ui_effects._on_volume, _volume_set): saved, and a moment of the 场景 at it in place of ▶'s music.
+                self.settle_tune();
+                let mut store = self.store.borrow_mut();
+                store.set_scene_volume(key, i64::from(*volume));
+                if let Err(error) = store.save_settings() {
+                    eprintln!("save: {error}");
+                }
+                drop(store);
+                self.notes.borrow_mut().push(format!("场景管理: {key} 音量 {volume}%"));
+                self.tunes.borrow_mut().push(preview_play::TuneAsk::Taste { key: key.clone() });
+                return Some(false);
+            }
             (UiEvent::GuestEdit(G::Save { name, nickname, reason, scenes }), about) => {
                 let mut store = self.store.borrow_mut();
                 let scenes = &ui_dialogs::to_store(scenes);
