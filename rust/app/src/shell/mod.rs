@@ -73,6 +73,13 @@ pub struct StreamState {
     pub ok: bool,
 }
 
+/// The 直播模式 row's state from 直播姬's (stream::row_status): its words before the comma, green only when it shows
+/// 直播画面; None while 直播模式 is off or nothing is known.
+pub fn stream_state(stream_on: bool, livehime: Option<&crate::stream::LivehimeState>) -> Option<StreamState> {
+    let (words, tone) = crate::stream::row_status(stream_on, livehime?)?;
+    Some(StreamState { words, ok: tone == crate::stream::Tone::Ok })
+}
+
 /// Everything the frame shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShellModel {
@@ -125,7 +132,7 @@ impl ShellModel {
             hotkey_note: String::new(),
             stream_on: !settings.stream_mode.is_empty(),
             stream: None,
-            dark: settings.appearance == "dark",
+            dark: win::theme::wants_dark(&settings.appearance, win::theme::system_is_dark),
             version: String::new(),
         }
     }
@@ -224,8 +231,10 @@ pub enum ShellAction {
     OpenUpdate,
     /// The player's name, typed in the header (trimmed; "" clears it).
     RenamePlayer(String),
-    /// 显示: true for 基础模式 (safe_mode), false for 完整模式.
+    /// 显示: true for 基础模式 (safe_mode), false for 完整模式 (asked first until it is agreed to, MainWindow._consent).
     SetSafeMode(bool),
+    /// 开启完整模式 answered yes: kept in `consented`, then 完整模式.
+    AgreeFullMode,
     /// 方式: true for 自动. Asks for consent first where the Python app does (MainWindow._consent).
     SetAutoCapture(bool),
     /// The hotkey box: wait for a key (MainWindow._begin_hotkey).

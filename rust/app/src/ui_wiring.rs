@@ -11,12 +11,12 @@ use app::wiring::runner::Runner;
 /// Carries out one event; false when it is not the runner's (only logged).
 pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
     match event {
-        UiEvent::Shell(ShellAction::SetSafeMode(on)) => setting(runner, |s| replace(&mut s.safe_mode, *on)),
-        UiEvent::Shell(ShellAction::SetAutoCapture(on)) => setting(runner, |s| replace(&mut s.auto_capture, *on)),
-        UiEvent::Shell(ShellAction::SetStreamMode(on)) | UiEvent::Stream(StreamAction::SetStreamMode(on)) => {
-            let value = if *on { "on" } else { "" }.to_string();
-            setting(runner, |s| replace(&mut s.stream_mode, value))
+        UiEvent::Shell(ShellAction::AgreeFullMode) => {
+            runner.log.info("Agreed to 完整模式.");
+            setting(runner, |s| choose(s, event))
         }
+        UiEvent::Shell(ShellAction::SetSafeMode(_) | ShellAction::SetAutoCapture(_) | ShellAction::SetStreamMode(_))
+        | UiEvent::Stream(StreamAction::SetStreamMode(_)) => setting(runner, |s| choose(s, event)),
         UiEvent::Shell(ShellAction::AnswerDisclaimer(true)) => {
             runner.log.info("使用声明 agreed to.");
             setting(runner, |s| replace(&mut s.disclaimer_accepted, true))
@@ -76,6 +76,7 @@ pub fn changes_pages(event: &UiEvent) -> bool {
         event,
         UiEvent::Shell(
             ShellAction::SetSafeMode(_)
+                | ShellAction::AgreeFullMode
                 | ShellAction::SetAutoCapture(_)
                 | ShellAction::SetStreamMode(_)
                 | ShellAction::AnswerDisclaimer(true)
@@ -83,6 +84,33 @@ pub fn changes_pages(event: &UiEvent) -> bool {
             | UiEvent::Stream(StreamAction::SetStreamMode(_))
             | UiEvent::Settings(SettingsAction::SetMuted(_))
     )
+}
+
+/// The 检查 panel's choices as v1.0.1 makes them: 显示 takes 自动检查 along (_set_safe_mode), 方式 offers no 自动 in
+/// 基础模式 (_on_auto_mode), 直播模式 is "on" or "" (_set_stream_mode). Returns whether 设置 changed.
+pub fn choose(settings: &mut data::store::settings::Settings, event: &UiEvent) -> bool {
+    use app::wiring::life;
+    match event {
+        UiEvent::Shell(ShellAction::SetSafeMode(safe)) => life::set_safe(settings, *safe),
+        UiEvent::Shell(ShellAction::AgreeFullMode) => {
+            // _consent: asked once, then kept, so 完整模式 stays after a restart (the store falls back without it).
+            let new = !settings.consented.iter().any(|c| c == "full");
+            if new {
+                settings.consented.push("full".into());
+            }
+            life::set_safe(settings, false) || new
+        }
+        UiEvent::Shell(ShellAction::SetAutoCapture(auto)) => life::set_auto(settings, *auto),
+        UiEvent::Shell(ShellAction::SetStreamMode(on)) | UiEvent::Stream(StreamAction::SetStreamMode(on)) => {
+            // _on_stream_choice: 直播模式说明 opened with the first 开启 (ui_events::first_ask), and only that once.
+            let guided = *on && !settings.stream_guided;
+            if guided {
+                settings.stream_guided = true;
+            }
+            life::set_stream(settings, *on) || guided
+        }
+        _ => false,
+    }
 }
 
 fn replace<T: PartialEq>(slot: &mut T, value: T) -> bool {
@@ -236,6 +264,19 @@ mod tests {
         let written = Ok(std::path::PathBuf::from("C:/Users/a/Desktop/模仿者小工具_日志_20261119-1200.txt"));
         assert_eq!(export_words(&written), "已存到桌面：模仿者小工具_日志_20261119-1200.txt");
         assert_eq!(export_words(&Err(std::io::Error::other("no desktop"))), "桌面存不了文件，日志没导出");
+    }
+
+    #[test]
+    fn display_takes_the_auto_check_along_and_brings_it_back() {
+        // 基础模式 + 自动 kept checking by itself; back to 完整 did not restore 自动 (ui.py _set_safe_mode).
+        let mut settings = data::store::settings::Settings { auto_capture: true, ..Default::default() };
+        assert!(choose(&mut settings, &UiEvent::Shell(ShellAction::SetSafeMode(true))));
+        assert!(settings.safe_mode && !settings.auto_capture && settings.auto_resume);
+        assert!(!choose(&mut settings, &UiEvent::Shell(ShellAction::SetAutoCapture(true))), "no 自动 in 基础模式");
+        assert!(choose(&mut settings, &UiEvent::Shell(ShellAction::SetSafeMode(false))));
+        assert!(!settings.safe_mode && settings.auto_capture && !settings.auto_resume);
+        assert!(choose(&mut settings, &UiEvent::Stream(StreamAction::SetStreamMode(true))));
+        assert_eq!(settings.stream_mode, "on");
     }
 
     #[test]

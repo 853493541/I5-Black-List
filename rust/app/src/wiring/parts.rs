@@ -99,6 +99,11 @@ mod windows {
         fn visible(&self) -> bool {
             self.0.is_shown()
         }
+
+        /// Spawned: its icon comes up with the taskbar if it is not up yet (win::tray::Tray::spawn).
+        fn exists(&self) -> bool {
+            true
+        }
     }
 
     /// 直播姬 on this PC: its window by title, its scene from its own log.

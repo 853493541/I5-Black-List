@@ -18,6 +18,29 @@ fn initial_is_first_letter_upper() {
 }
 
 #[test]
+fn the_stream_row_says_what_live_hime_shows() {
+    // The row stayed empty: nothing ever looked at 直播姬.
+    use crate::stream::LivehimeState;
+    use win::livehime::Status;
+    let behind = LivehimeState::from_status(Some(Status::Behind));
+    let said = stream_state(true, Some(&behind)).expect("said while 直播模式 is on");
+    assert_eq!((said.words.as_str(), said.ok), ("「直播画面」被游戏挡住了", false));
+    let ok = LivehimeState::from_status(Some(Status::Ok));
+    assert_eq!(stream_state(true, Some(&ok)).map(|s| s.ok), Some(true));
+    assert_eq!(stream_state(false, Some(&ok)), None, "nothing while 直播模式 is off");
+    assert_eq!(stream_state(true, Some(&LivehimeState::from_status(None))), None, "nothing while not known");
+    assert_eq!(stream_state(true, None), None);
+}
+
+#[test]
+fn system_theme_is_read_for_follow_system_only() {
+    let settings = Settings { appearance: "dark".into(), ..Default::default() };
+    assert!(ShellModel::from_settings(&settings).dark);
+    let settings = Settings { appearance: "system".into(), ..Default::default() };
+    assert_eq!(ShellModel::from_settings(&settings).dark, win::theme::system_is_dark());
+}
+
+#[test]
 fn window_size_never_under_minimum() {
     let mut settings = Settings::default();
     assert_eq!(window_size(&settings), (900, 560));

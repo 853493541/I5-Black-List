@@ -70,7 +70,13 @@ pub enum Yes {
     ClearRecords,
     ClearGuests,
     Reset,
+    /// 开启完整模式 (CONSENT["full"]): its cancel button is 保持基础模式.
+    FullMode,
 }
+
+/// CONSENT["full"]: the question before 完整模式 is first used (heading, body, confirm, cancel).
+pub const FULL_CONSENT: (&str, &str, &str, &str) =
+    ("开启完整模式", "提醒和场景直接显示在游戏窗口，可能被游戏当成异常。", "开启完整模式", "保持基础模式");
 
 impl Yes {
     /// The event the yes sends.
@@ -78,6 +84,7 @@ impl Yes {
         match self {
             Yes::ClearList => Some(UiEvent::List(ListAction::Clear)),
             Yes::RemoveTag(tag) => Some(UiEvent::List(ListAction::RemoveTag(tag.clone()))),
+            Yes::FullMode => Some(UiEvent::Shell(ShellAction::AgreeFullMode)),
             // Done by the wiring itself (no area action for them).
             Yes::ClearRecords | Yes::ClearGuests | Yes::Reset => None,
         }
@@ -86,6 +93,24 @@ impl Yes {
 
 fn confirm(heading: &str, body: String, confirm: &str, yes: Yes) -> Dialog {
     Dialog::Confirm { heading: heading.into(), body, confirm: confirm.into(), yes }
+}
+
+/// What a 检查 panel choice brings first, from 设置 as it is before the choice: 完整模式 not yet agreed to asks
+/// (MainWindow._consent, and the choice waits for the yes: true), and 直播模式 turned on the first time opens
+/// 直播模式说明 beside it (_on_stream_choice: false, the choice goes on).
+pub fn first_ask(event: &UiEvent, settings: &data::store::settings::Settings) -> Option<(Dialog, bool)> {
+    match event {
+        UiEvent::Shell(ShellAction::SetSafeMode(false)) if !settings.consented.iter().any(|c| c == "full") => {
+            let (heading, body, button, _) = FULL_CONSENT;
+            Some((confirm(heading, body.into(), button, Yes::FullMode), true))
+        }
+        UiEvent::Shell(ShellAction::SetStreamMode(true)) | UiEvent::Stream(StreamAction::SetStreamMode(true))
+            if !settings.stream_guided =>
+        {
+            Some((Dialog::StreamGuide, false))
+        }
+        _ => None,
+    }
 }
 
 /// The dialog `event` opens, if any. `questions` gives the words of the questions that depend on the store.
@@ -169,6 +194,30 @@ mod tests {
 
     fn words(yes: &Yes) -> String {
         format!("{yes:?}?")
+    }
+
+    #[test]
+    fn full_mode_is_asked_until_agreed_and_the_yes_agrees() {
+        // 完整模式 went back to 基础模式 on every restart: nothing ever asked, so "full" never reached `consented`.
+        let mut settings = data::store::settings::Settings::default();
+        let full = UiEvent::Shell(ShellAction::SetSafeMode(false));
+        let Some((Dialog::Confirm { heading, yes, .. }, true)) = first_ask(&full, &settings) else { panic!("asked first") };
+        assert_eq!((heading.as_str(), yes.event()), ("开启完整模式", Some(UiEvent::Shell(ShellAction::AgreeFullMode))));
+        assert!(crate::ui_wiring::choose(&mut settings, &UiEvent::Shell(ShellAction::AgreeFullMode)));
+        assert_eq!((settings.consented.clone(), settings.safe_mode), (vec!["full".to_string()], false));
+        assert_eq!(first_ask(&full, &settings), None, "asked once");
+        assert_eq!(first_ask(&UiEvent::Shell(ShellAction::SetSafeMode(true)), &Default::default()), None);
+    }
+
+    #[test]
+    fn stream_mode_brings_its_guide_the_first_time_only() {
+        let mut settings = data::store::settings::Settings::default();
+        let on = UiEvent::Shell(ShellAction::SetStreamMode(true));
+        assert_eq!(first_ask(&on, &settings), Some((Dialog::StreamGuide, false)));
+        assert_eq!(first_ask(&UiEvent::Shell(ShellAction::SetStreamMode(false)), &settings), None);
+        assert!(crate::ui_wiring::choose(&mut settings, &on));
+        assert!(settings.stream_guided, "kept, so it is not shown again");
+        assert_eq!(first_ask(&on, &settings), None);
     }
 
     #[test]
