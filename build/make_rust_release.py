@@ -25,14 +25,17 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import json
+import lzma
 import shutil
 import struct
 import sys
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -153,16 +156,39 @@ def check_update(files: list[str]) -> None:
 
 def update_method(base: str) -> int:
     """How the update zip is packed. One laid over a 1.x folder is unpacked by that version's Python updater, whose
-    runtime has _lzma.pyd: LZMA brings the models under its 100 MB (deflate left the 2.0.0 zip at 107 MB). The Rust
+    runtime has _lzma.pyd: LZMA set for the weights (_Lzma) brings it under that updater's 100 MB, where deflate left
+    the 2.0.0 zip at 107 MB. The Rust
     updater reads deflate only, and Explorer cannot open LZMA, so later update zips and every full zip are deflate."""
     return zipfile.ZIP_LZMA if updater.parse_version(base) < (2,) else zipfile.ZIP_DEFLATED
+
+
+class _Lzma(zipfile.LZMACompressor):
+    """zipfile's LZMA at its strongest. Model weights are 4-byte floats, and lc=0 lp=2 pb=2 lines the coder up with them
+    (the v6 name reader packs to 61 MB against 66 MB); an LZMA reader takes these settings from the entry's own header."""
+
+    def __init__(self, weights: bool) -> None:
+        super().__init__()
+        self._filter = {"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, **({"lc": 0, "lp": 2, "pb": 2} if weights else {})}
+
+    def _init(self) -> bytes:
+        props = lzma._encode_filter_properties(self._filter)
+        self._comp = lzma.LZMACompressor(lzma.FORMAT_RAW, filters=[self._filter])
+        return struct.pack("<BBH", 9, 4, len(props)) + props
+
+
+@contextlib.contextmanager
+def _lzma_for(rel: str):  # noqa: ANN202
+    """zipfile packs the next entry with _Lzma, set for weights when rel is a model."""
+    with mock.patch.object(zipfile, "_get_compressor", lambda *_: _Lzma(rel.endswith(".onnx"))):
+        yield
 
 
 def write_zip(top: Path, files: list[str], target: Path, method: int = zipfile.ZIP_DEFLATED) -> None:
     target.unlink(missing_ok=True)
     with zipfile.ZipFile(target, "w", method, compresslevel=9 if method == zipfile.ZIP_DEFLATED else None) as archive:
         for rel in files:
-            archive.write(top / rel, f"{FOLDER}/{rel}")
+            with _lzma_for(rel) if method == zipfile.ZIP_LZMA else contextlib.nullcontext():
+                archive.write(top / rel, f"{FOLDER}/{rel}")
 
 
 def sign(update: Path, args: argparse.Namespace) -> tuple[bytes, str]:

@@ -182,6 +182,13 @@ def test_v101_unpacks_the_lzma_update_zip(tmp_path: Path) -> None:
     release.write_zip(top, files, update, release.update_method(args.base))
     with zipfile.ZipFile(update) as packed:
         assert {item.compress_type for item in packed.infolist()} == {zipfile.ZIP_LZMA}
+        # The entry's LZMA header: byte 4 is (pb * 5 + lp) * 9 + lc, 108 for the weights' lc=0 lp=2 pb=2, 93 otherwise.
+        raw = update.read_bytes()
+        header = {}
+        for item in packed.infolist():
+            name, extra = struct.unpack_from("<HH", raw, item.header_offset + 26)
+            header[item.filename.rsplit("/", 1)[-1]] = raw[item.header_offset + 30 + name + extra + 4]
+        assert header["inference.onnx"] == 108 and header["模仿者小工具.exe"] == 93
     root = tmp_path / "install"
     root.mkdir()
     staged = old.stage(update, root, "v2.0.0")
