@@ -371,6 +371,9 @@ impl Runner {
         self.flow.hide_marks();
         self.flow.ports.scenes.stop();
         self.worker.stop();
+        // The tray icon goes now (its Drop removes it): the window's callbacks may keep the runner alive past the
+        // event loop, and an icon left behind stays in the notification area until the mouse passes over it.
+        self.tray = Box::new(super::stubs::Quiet);
         self.flush_log();
         self.log.info(&format!("Exit {code}"));
         data::logs::mark_closed(&self.root);
@@ -405,5 +408,62 @@ mod key_note_tests {
     #[test]
     fn keys_hold_nothing_taken_unless_they_say_so() {
         assert!(NoKeys.taken().is_empty());
+    }
+
+    /// A tray whose icon is gone once it is dropped.
+    struct Icon(Rc<std::cell::Cell<bool>>);
+
+    impl Tray for Icon {
+        fn visible(&self) -> bool {
+            true
+        }
+    }
+
+    impl Drop for Icon {
+        fn drop(&mut self) {
+            self.0.set(false);
+        }
+    }
+
+    struct NoChecks;
+
+    impl super::super::stubs::Checker for NoChecks {
+        fn check(&mut self, _frame: &win::frame::Frame) -> Result<super::super::stubs::CheckResult, super::super::stubs::CheckError> {
+            Err(super::super::stubs::CheckError::default())
+        }
+        fn glance(&mut self, _band: &win::frame::Frame) -> Result<bool, super::super::stubs::CheckError> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn quitting_takes_the_tray_icon_away_while_the_runner_lives_on() {
+        use super::super::stubs::Quiet;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Rc::new(RefCell::new(Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default())));
+        let shown = Rc::new(std::cell::Cell::new(true));
+        let ports = Ports {
+            overlay: Box::new(Quiet),
+            notice: Box::new(Quiet),
+            scenes: Box::new(Quiet),
+            player: Box::new(Quiet),
+            records: Box::new(super::super::records::StoreRecords::new(store.clone(), 0)),
+        };
+        let parts = Parts {
+            ports,
+            worker: Worker::start(Box::new(super::super::worker::RealScreen), Box::new(NoChecks)),
+            keys: Box::new(NoKeys),
+            update_check: Box::new(Quiet),
+            tray: Box::new(Icon(shown.clone())),
+            tray_actions: std::sync::mpsc::channel().1,
+            installed: false,
+            before_check: None,
+            placed: None,
+            tester: None,
+        };
+        let mut runner = Runner::new(dir.path().to_path_buf(), AppLog::none(), None, store, parts);
+        runner.quit(0);
+        assert!(!shown.get(), "the icon is removed in quit(), not whenever the runner is dropped");
+        drop(runner);
     }
 }
