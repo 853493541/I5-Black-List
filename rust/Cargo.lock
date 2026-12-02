@@ -1236,6 +1236,7 @@ dependencies = [
  "chrono",
  "common",
  "ed25519-dalek",
+ "encoding_rs",
  "flate2",
  "proptest",
  "regex",

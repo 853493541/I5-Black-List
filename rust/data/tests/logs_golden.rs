@@ -63,6 +63,22 @@ fn the_account_is_hidden_as_in_python() {
 }
 
 #[test]
+fn a_chinese_account_name_is_hidden_in_a_dump_in_gbk_too() {
+    let account = Account { home: "C:\\Users\\心动小鹿".into(), user: "心动小鹿".into(), short: String::new() };
+    let (gbk, _, _) = encoding_rs::GBK.encode("C:\\Users\\心动小鹿\\a.dll and C:/USERS/心动小鹿/b.dll");
+    let mut dump = b"MDMP ".to_vec();
+    dump.extend_from_slice(&gbk);
+    let got = export::dump_without_user(&dump, &account);
+    assert_eq!(got.len(), dump.len(), "the dump keeps its size");
+    assert_eq!(got, b"MDMP C:\\Users\\xxxxxxxx\\a.dll and C:/USERS/xxxxxxxx/b.dll".to_vec());
+    // UTF-8 and UTF-16 as before.
+    let wide: Vec<u8> = "Users\\心动小鹿".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let hidden: Vec<u8> = "Users\\xxxx".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(export::dump_without_user(&wide, &account), hidden);
+    assert_eq!(export::dump_without_user("Users/心动小鹿".as_bytes(), &account), b"Users/xxxxxxxxxxxx".to_vec());
+}
+
+#[test]
 fn the_export_holds_the_logs_oldest_first_without_the_account() {
     let root = tempfile::tempdir().unwrap();
     let logs_dir = logs::log_dir(root.path());
@@ -95,6 +111,34 @@ fn crash_log_keeps_its_end_and_a_crash_is_noticed() {
     assert!(logs::mark_running(folder.path()));
     logs::mark_closed(folder.path());
     assert!(!logs::mark_running(folder.path()));
+}
+
+#[test]
+fn a_panic_is_logged_with_its_thread_and_the_next_start_calls_it_a_crash() {
+    let root = tempfile::tempdir().unwrap();
+    let logs_dir = logs::log_dir(root.path());
+    // A panic in a side thread is in both logs, but the app runs on: the next start sees no crash.
+    logs::mark_running(root.path());
+    logs::crashed(root.path(), "tray", "index out of bounds", "   0: app::tray::run");
+    assert_eq!(logs::last_crash(root.path()), None);
+    // The main thread's panic ends the app: the next start names it instead of blaming Task Manager.
+    logs::crashed(root.path(), "main", "the window is gone", "   0: app::main");
+    let app = std::fs::read_to_string(logs_dir.join("app.log")).unwrap();
+    let crash = std::fs::read_to_string(logs_dir.join("crash.log")).unwrap();
+    assert!(app.contains("CRITICAL tray   Unhandled error (panic in tray: index out of bounds)"), "{app}");
+    assert!(app.contains("CRITICAL ui     Unhandled error (panic in ui: the window is gone)"), "{app}");
+    assert!(crash.contains("thread \"tray\": index out of bounds") && crash.contains("app::tray::run"), "{crash}");
+    assert!(crash.contains("thread \"MainThread\": the window is gone"), "{crash}");
+    let last = logs::last_crash(root.path());
+    assert_eq!(last.as_deref(), Some("panic in ui: the window is gone"));
+    assert!(logs::mark_running(root.path()));
+    assert_eq!(
+        logs::unclean_line(last.as_deref()),
+        "The last run ended in a crash (panic in ui: the window is gone); its stack is in crash.log."
+    );
+    assert!(logs::unclean_line(None).contains("Task Manager"));
+    // mark_running starts the note afresh: the crash is told once.
+    assert_eq!(logs::last_crash(root.path()), None);
 }
 
 #[test]

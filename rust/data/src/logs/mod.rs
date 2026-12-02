@@ -125,3 +125,42 @@ pub fn mark_running(root: &Path) -> bool {
 pub fn mark_closed(root: &Path) {
     let _ = std::fs::remove_file(log_dir(root).join(RUNNING));
 }
+
+/// What the last run's crash left in the running note (crashed()); read it before mark_running() clears it.
+pub fn last_crash(root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(log_dir(root).join(RUNNING)).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// The start's line about a last run that never said it was closing: a crash names itself, anything else was
+/// ended from outside.
+pub fn unclean_line(crash: Option<&str>) -> String {
+    match crash {
+        Some(crash) => format!("The last run ended in a crash ({crash}); its stack is in crash.log."),
+        None => "The last run ended without closing: it was ended from outside (Task Manager, a tool, or a power loss).".into(),
+    }
+}
+
+/// A panic, as logs._log_uncaught writes an uncaught error: a CRITICAL line in app.log with the thread's name, its
+/// stack in crash.log, and, when the main thread panicked (the app ends), the running note keeps what happened so
+/// the next start says it was a crash. `thread` is Rust's name for it ("main" for the main thread).
+pub fn crashed(root: &Path, thread: &str, message: &str, stack: &str) {
+    let thread = if thread == "main" { "MainThread" } else { thread };
+    let folder = log_dir(root);
+    let _ = std::fs::create_dir_all(&folder);
+    let now = chrono::Local::now().naive_local();
+    let what = format!("panic in {}: {message}", where_of(thread));
+    let line = format_line(now, "CRITICAL", thread, &format!("Unhandled error ({what})"));
+    let _ = RotatingLog::new(folder.join("app.log")).write(&line);
+    let crash = folder.join("crash.log");
+    trim(&crash, CRASH_MAX, CRASH_KEEP);
+    let stamp = now.format("%Y-%m-%d %H:%M:%S");
+    let text = format!("{stamp} Unhandled error in thread {thread:?}: {message}\n{}\n", stack.trim_end());
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&crash) {
+        let _ = file.write_all(text.replace('\n', NEWLINE).as_bytes());
+    }
+    if thread == "MainThread" {
+        let _ = std::fs::write(folder.join(RUNNING), what);
+    }
+}
