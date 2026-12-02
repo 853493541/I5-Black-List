@@ -320,6 +320,7 @@ pub fn convert(found: &pipeline::CheckResult, lists: &Lists, origin: (i32, i32))
         hits,
         button_box: found.button_box.map(|bbox| desktop_rect(px(bbox), origin)),
         game_box: found.game_box.map(|bbox| desktop_rect(bbox, origin)),
+        game_area: None,
         message: found.message.clone(),
         seats,
         likes,

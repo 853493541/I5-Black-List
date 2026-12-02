@@ -437,7 +437,9 @@ impl Flow {
             self.hide_marks();
             return;
         };
-        self.last_game = Some((result.game_box.unwrap_or(game), game));
+        // The window the game is drawn in, cut to its screen; the lobby's estimate where none was found.
+        let area = result.game_area.or(result.game_box).unwrap_or(game);
+        self.last_game = Some((area, game));
         self.ports.overlay.dress(&greeting.scene);
         self.ports.overlay.show(game, result, look, target);
         self.panel_shown = true;
@@ -445,7 +447,7 @@ impl Flow {
             self.ports.player.play_alert();
         }
         if fresh {
-            self.ports.scenes.play(&greeting.scene, Stage { game: result.game_box.unwrap_or(game), button: game, target });
+            self.ports.scenes.play(&greeting.scene, Stage { game: area, button: game, target });
             self.played = Some(greeting);
         }
         self.say(format!("Check {} shown: {look:?}.", self.check_number));

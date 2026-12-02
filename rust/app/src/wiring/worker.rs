@@ -13,6 +13,15 @@ pub trait Screen: Send {
     fn displays(&mut self) -> Result<Vec<Frame>, CheckError>;
     /// The top band of the screens, where 推演成功 shows (capture.capture_top_band).
     fn top_band(&mut self) -> Result<Frame, CheckError>;
+    /// The windows front to back, noted just before the copy (game_area.window_order); none in tests.
+    fn window_order(&mut self) -> Vec<isize> {
+        Vec::new()
+    }
+    /// Where the game is drawn for a check's result (ui._game_area), with the windows as they were at the copy;
+    /// None leaves the lobby's own estimate.
+    fn game_area(&mut self, _result: &CheckResult, _order: &[isize]) -> Option<super::stubs::Rect> {
+        None
+    }
 }
 
 /// The screens of this PC. Off Windows there is nothing to copy.
@@ -25,6 +34,16 @@ impl Screen for RealScreen {
     }
     fn top_band(&mut self) -> Result<Frame, CheckError> {
         win::capture::capture_top_band().map_err(capture_failed)
+    }
+    fn window_order(&mut self) -> Vec<isize> {
+        pipeline::game_area::window_order()
+    }
+    fn game_area(&mut self, result: &CheckResult, order: &[isize]) -> Option<super::stubs::Rect> {
+        use pipeline::game_area::{monitor_at, window_rect_at};
+        let button = result.button_box?;
+        let (x, y) = super::area::middle(button);
+        let screen = super::area::from_ltrb(monitor_at(x, y)?);
+        Some(super::area::game_area(window_rect_at(x, y, order, true), result.game_box, button, screen))
     }
 }
 
@@ -68,7 +87,14 @@ pub fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
 fn run_job(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done {
     match job {
         Job::Glance => Done::Glanced(screen.top_band().and_then(|band| checker.glance(&band))),
-        Job::Check => Done::Checked(screen.displays().and_then(|frames| check_frames(&frames, checker))),
+        Job::Check => {
+            let order = screen.window_order();
+            let checked = screen.displays().and_then(|frames| check_frames(&frames, checker));
+            Done::Checked(checked.map(|mut result| {
+                result.game_area = screen.game_area(&result, &order).or(result.game_area);
+                result
+            }))
+        }
     }
 }
 

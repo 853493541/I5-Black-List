@@ -56,7 +56,7 @@ pub enum Tone {
 }
 
 /// The window's title, as 直播姬 lists it (`ui_stream.TITLE`).
-pub const TITLE: &str = "模仿者小工具·直播画面";
+pub const TITLE: &str = app::wiring::area::STREAM_TITLE;
 /// How often the marks are copied, in ms (`ui_stream.FRAME_MS`).
 pub const FRAME_MS: u64 = 45;
 /// After the window shows or moves, before Windows is asked whether it captures it (`ASK_MS`).

@@ -204,8 +204,11 @@ impl Runner {
             }
             if id == SCENE_HOTKEY {
                 self.log.info("Hotkey: 场景 pressed.");
-                let scene = self.store.borrow().settings.quick_scene.clone();
-                self.flow.quick_play(&scene, screen_rect(), seconds);
+                let (scene, stream) = {
+                    let settings = &self.store.borrow().settings;
+                    (settings.quick_scene.clone(), !settings.stream_mode.is_empty())
+                };
+                self.flow.quick_play(&scene, || quick_place(stream), seconds);
             }
         }
         if now >= self.next_glance {
@@ -380,16 +383,27 @@ impl Runner {
 }
 
 
-/// The whole desktop, where the 场景 hotkey plays with no lobby found yet.
+/// Where the 场景 hotkey plays with no lobby found yet (ui._quick_place): with 直播模式 in the window 直播姬 shows the
+/// game with, else in the window under the pointer, else on the pointer's screen; one screen, never the whole desktop.
 #[cfg(windows)]
-fn screen_rect() -> super::stubs::Rect {
-    let screen = win::capture::virtual_screen();
-    super::stubs::Rect { x: screen.left, y: screen.top, w: screen.width, h: screen.height }
+fn quick_place(stream_mode: bool) -> (super::stubs::Rect, String) {
+    use pipeline::game_area::{cursor_pos, inner_rect_of, monitor_at, window_rect_at};
+    use win::livehime::{desktop, game_capture, SceneWatch};
+    let stream = stream_mode.then(|| SceneWatch::new(None).scene()).flatten().and_then(|scene| {
+        let capture = game_capture(Some(&scene), super::area::STREAM_TITLE)?;
+        let (left, top, right, bottom) = desktop::client_rect(&capture.title, &capture.window_class)?;
+        let inner = inner_rect_of(desktop::window_of(&capture.title, &capture.window_class), (left + right) as i32 / 2, (top + bottom) as i32 / 2);
+        let what = if capture.exe.is_empty() { &capture.title } else { &capture.exe };
+        Some((super::area::from_ltrb([left, top, right, bottom]), inner, format!("直播姬's capture ({what})")))
+    });
+    let (x, y) = cursor_pos().unwrap_or((0, 0));
+    let screen = monitor_at(x, y).map_or_else(|| super::area::from_ltrb([0, 0, 1920, 1080]), super::area::from_ltrb);
+    super::area::quick_place(stream, screen, window_rect_at(x, y, &[], true))
 }
 
 #[cfg(not(windows))]
-fn screen_rect() -> super::stubs::Rect {
-    super::stubs::Rect { x: 0, y: 0, w: 1920, h: 1080 }
+fn quick_place(_stream_mode: bool) -> (super::stubs::Rect, String) {
+    super::area::quick_place(None, super::stubs::Rect { x: 0, y: 0, w: 1920, h: 1080 }, None)
 }
 
 #[cfg(test)]

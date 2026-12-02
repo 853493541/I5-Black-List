@@ -123,7 +123,7 @@ mod windows {
                 self.hide();
                 return;
             }
-            let game = ltrb(result.game_box.unwrap_or(game_rect));
+            let game = ltrb(result.game_area.or(result.game_box).unwrap_or(game_rect));
             let button = result.button_box.unwrap_or(game_rect);
             let inside = (button.x + button.w / 2, button.y + button.h / 2);
             self.tracked = window_at(inside).map(|found| (game, inside, found));
