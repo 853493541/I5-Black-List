@@ -5,7 +5,6 @@
 #![forbid(unsafe_code)]
 
 mod decode;
-#[cfg(windows)]
 mod device;
 pub mod import;
 pub mod level;
