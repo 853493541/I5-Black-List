@@ -43,13 +43,32 @@ pub fn fade_opacity(ms: u128) -> Option<u8> {
     (ms < FADE_MS).then(|| (ms * 255 / FADE_MS) as u8)
 }
 
+/// The overlay's errors, each said in the log once (a fade that fails would say so every 50 ms), and at most
+/// `SAID_MAX` of them in all.
+#[derive(Debug, Default)]
+pub struct OnceEach(Vec<String>);
+
+pub const SAID_MAX: usize = 16;
+
+impl OnceEach {
+    /// True the first time `line` comes, while fewer than `SAID_MAX` were said.
+    pub fn first(&mut self, line: &str) -> bool {
+        if self.0.len() >= SAID_MAX || self.0.iter().any(|said| said == line) {
+            return false;
+        }
+        self.0.push(line.to_string());
+        true
+    }
+}
+
 #[cfg(windows)]
 pub use self::windows::ScreenMarks;
 
 #[cfg(windows)]
 mod windows {
     use super::super::stubs::{CheckResult, Look, Overlay, Rect, Target};
-    use super::{fade_opacity, look_of, ltrb, overlay_result};
+    use super::super::startup::AppLog;
+    use super::{fade_opacity, look_of, ltrb, overlay_result, OnceEach};
     use std::time::Instant;
 
     /// The layered window of marks, made at the first check that shows any.
@@ -59,7 +78,8 @@ mod windows {
         fading: Option<Instant>,
         /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
         tracked: Option<Tracked>,
-        pub errors: Vec<String>,
+        log: AppLog,
+        said: OnceEach,
     }
 
     /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
@@ -71,20 +91,25 @@ mod windows {
     }
 
     impl ScreenMarks {
+        pub fn new(log: AppLog) -> Self {
+            ScreenMarks { window: None, look: overlay::rose(), fading: None, tracked: None, log, said: OnceEach::default() }
+        }
+
+        /// An error of the marks, in the log once.
+        fn failed(&mut self, line: String) {
+            if self.said.first(&line) {
+                self.log.warn(&line);
+            }
+        }
+
         fn window(&mut self) -> Option<&mut overlay::window::Overlay> {
             if self.window.is_none() {
                 match overlay::window::Overlay::new() {
                     Ok(window) => self.window = Some(window),
-                    Err(error) => self.errors.push(format!("Overlay: no window: {error}")),
+                    Err(error) => self.failed(format!("Overlay: no window: {error}")),
                 }
             }
             self.window.as_mut()
-        }
-    }
-
-    impl Default for ScreenMarks {
-        fn default() -> Self {
-            ScreenMarks { window: None, look: overlay::rose(), fading: None, tracked: None, errors: Vec::new() }
         }
     }
 
@@ -108,7 +133,7 @@ mod windows {
             let extras = overlay::Extras { checking: None, mine: look == Look::Liked && result.likes.is_empty() };
             match window.show_faded(game, &overlay_result(result), &dress, extras, 0) {
                 Ok(shown) => self.fading = shown.then(Instant::now),
-                Err(error) => self.errors.push(format!("Overlay: not shown: {error}")),
+                Err(error) => self.failed(format!("Overlay: not shown: {error}")),
             }
         }
 
@@ -116,7 +141,7 @@ mod windows {
             let Some(window) = self.window() else { return };
             let at = ltrb(button);
             if let Err(error) = window.show_checking(at, at, "检查中") {
-                self.errors.push(format!("Overlay: 检查中 not shown: {error}"));
+                self.failed(format!("Overlay: 检查中 not shown: {error}"));
             }
             self.fading = None;
         }
@@ -130,10 +155,9 @@ mod windows {
             }
             let moved = [game[0] + dx, game[1] + dy, game[2] + dx, game[3] + dy];
             self.tracked = Some((moved, (inside.0 + dx, inside.1 + dy), now));
-            if let Some(window) = self.window.as_mut() {
-                if let Err(error) = window.follow(moved) {
-                    self.errors.push(format!("Overlay: not moved: {error}"));
-                }
+            let moved = self.window.as_mut().map(|window| window.follow(moved));
+            if let Some(Err(error)) = moved {
+                self.failed(format!("Overlay: not moved: {error}"));
             }
         }
 
@@ -144,7 +168,7 @@ mod windows {
                 self.fading = None;
             }
             if let Err(error) = window.set_opacity(opacity.unwrap_or(255)) {
-                self.errors.push(format!("Overlay: fade: {error}"));
+                self.failed(format!("Overlay: fade: {error}"));
             }
         }
 
@@ -179,6 +203,19 @@ mod tests {
         assert_eq!(shown.seats[0].rect, [10, 20, 110, 50]);
         assert_eq!(shown.seats[0].kind, overlay::SeatKind::Blacklist { tags: vec!["挂机".into()] });
         assert_eq!(shown.seats[1].kind, overlay::SeatKind::Guest);
+    }
+
+    #[test]
+    fn an_overlay_error_is_logged_once_and_the_list_stays_small() {
+        let mut said = OnceEach::default();
+        assert!(said.first("Overlay: fade: 拒绝访问"));
+        // A fade that fails every 50 ms says so once.
+        assert!((0..100).all(|_| !said.first("Overlay: fade: 拒绝访问")));
+        assert!(said.first("Overlay: not moved: 拒绝访问"));
+        for at in 0..100 {
+            said.first(&format!("Overlay: not shown: {at}"));
+        }
+        assert_eq!(said.0.len(), SAID_MAX);
     }
 
     #[test]

@@ -51,6 +51,12 @@ impl AppLog {
         AppLog { file: None }
     }
 
+    /// Another writer on the same file, for a part that logs on its own (the marks).
+    pub fn copy(&self) -> AppLog {
+        let file = self.file.as_ref().map(|file| RotatingLog { path: file.path.clone(), max_bytes: file.max_bytes, backups: file.backups });
+        AppLog { file }
+    }
+
     fn write(&self, level: &str, message: &str) {
         if let Some(file) = &self.file {
             let line = format_line(chrono::Local::now().naive_local(), level, "MainThread", message);
