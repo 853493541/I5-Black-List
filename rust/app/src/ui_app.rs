@@ -262,6 +262,15 @@ impl MainUi {
                 }
                 continue;
             }
+            let asked = crate::ui_events::first_ask(&event, &self.store.borrow().settings);
+            if let Some((dialog, held)) = asked {
+                self.open(dialog);
+                if held {
+                    // The panel goes back to the store's 基础模式 meanwhile; the yes sends AgreeFullMode.
+                    changed = true;
+                    continue;
+                }
+            }
             let store = self.store.clone();
             let questions = move |yes: &Yes| question(&store.borrow(), yes);
             if let Some(dialog) = dialog_for(&event, &questions) {
@@ -367,6 +376,11 @@ impl MainUi {
                 ask.set_heading(heading.into());
                 ask.set_body(body.into());
                 ask.set_confirm(confirm.into());
+                if yes == Yes::FullMode {
+                    // ConfirmDialog.ask(..., cancel=...): no danger, the safe choice named.
+                    ask.set_cancel(crate::ui_events::FULL_CONSENT.3.into());
+                    ask.set_danger(false);
+                }
                 *self.asking.borrow_mut() = Some(yes);
                 let (bus, asking, weak) = (self.bus.clone(), self.asking.clone(), ask.as_weak());
                 ask.on_answered(move |yes| {
@@ -411,7 +425,6 @@ impl MainUi {
             other => {
                 let made = {
                     let store = self.store.borrow();
-                    let dark = self.window.get_dark();
                     match other {
                         Dialog::AddName { tag } => ui_dialogs::add_name(&store, &self.bus, &tag, None),
                         Dialog::EditName(index) => ui_dialogs::add_name(&store, &self.bus, "", Some(index)),
@@ -421,7 +434,7 @@ impl MainUi {
                         Dialog::Combo(index) => ui_dialogs::combo(&store, &self.bus, index),
                         Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus),
                         Dialog::DisplayGuide => ui_dialogs::display_guide(&self.bus),
-                        Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus, dark),
+                        Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus),
                         _ => return,
                     }
                 };
@@ -596,6 +609,7 @@ pub fn question(store: &Store, yes: &Yes) -> String {
         Yes::ClearRecords => format!("将删除 {} 条记录，确定清空吗？", store.scans.len()),
         Yes::ClearGuests => format!("将删除 {} 位嘉宾，确定清空吗？", store.likes.len()),
         Yes::Reset => crate::settings::rows::RESET_CONFIRM.0.to_string(),
+        Yes::FullMode => crate::ui_events::FULL_CONSENT.1.to_string(),
     }
 }
 

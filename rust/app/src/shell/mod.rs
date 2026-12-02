@@ -224,8 +224,10 @@ pub enum ShellAction {
     OpenUpdate,
     /// The player's name, typed in the header (trimmed; "" clears it).
     RenamePlayer(String),
-    /// 显示: true for 基础模式 (safe_mode), false for 完整模式.
+    /// 显示: true for 基础模式 (safe_mode), false for 完整模式 (asked first until it is agreed to, MainWindow._consent).
     SetSafeMode(bool),
+    /// 开启完整模式 answered yes: kept in `consented`, then 完整模式.
+    AgreeFullMode,
     /// 方式: true for 自动. Asks for consent first where the Python app does (MainWindow._consent).
     SetAutoCapture(bool),
     /// The hotkey box: wait for a key (MainWindow._begin_hotkey).
