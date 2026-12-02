@@ -376,6 +376,25 @@ def agree(app: App) -> None:
            f"log: {app.log_text()[start:].strip()[-200:]!r}")
 
 
+# The windows a choice opens on its way, as in v1.0.1: 完整模式 asks first (开启完整模式 says yes), and 直播模式's first
+# 开启 shows 直播模式说明 (知道了 closes it).
+FOLLOW_UPS = ("开启完整模式", "知道了")
+
+
+def answer_follow_up(app: App, before: set[int]) -> str:
+    """Clicks the yes of a window the choice opened, and says which it was ("" for none)."""
+    for hwnd in own_windows(app.proc.pid):
+        if hwnd in before or hwnd == app.hwnd:
+            continue
+        for name in FOLLOW_UPS:
+            button = auto.ControlFromHandle(hwnd).ButtonControl(Name=name, searchDepth=30)
+            if button.Exists(0.3, 0.1):
+                user32.SetForegroundWindow(hwnd)
+                click(*center(button))
+                return name
+    return ""
+
+
 def change_segment(app: App, label: str, key_name: str, wanted) -> None:
     control = app.segment("", label)
     if control is None:
@@ -385,16 +404,23 @@ def change_segment(app: App, label: str, key_name: str, wanted) -> None:
     where = app.under(x, y)
     move(x, y)
     time.sleep(0.4)
+    windows = set(own_windows(app.proc.pid))
     before = grab(app.hwnd)
     click(x, y)
     end = time.time() + 5
-    saved = None
+    saved, answered = None, ""
     while time.time() < end:
         saved = app.settings().get(key_name)
         if saved == wanted:
             break
+        answered = answered or answer_follow_up(app, windows)
         time.sleep(0.3)
+    # 直播模式 on the first time opens 直播模式说明 after the save (as v1.0.1 does): read, then closed.
     time.sleep(0.5)
+    answered = answered or answer_follow_up(app, windows)
+    if answered:
+        time.sleep(0.5)
+        notes.append(f"{key_name} -> {label}: answered {answered}")
     shown = differs(before, grab(app.hwnd))
     ok = saved == wanted and shown
     record(f"{key_name} -> {label}", ok, f"settings.json {key_name}={saved!r} (want {wanted!r}); "

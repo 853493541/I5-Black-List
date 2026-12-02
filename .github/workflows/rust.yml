@@ -200,18 +200,15 @@ jobs:
   # builds and passes v1.0.1's updater rules. It is signed with a key made here and thrown away, so no installed app
   # would take it: the real signing is done with the release key on the owner's PC. Nothing here publishes; the zips
   # are an artifact kept one day.
-  package:
-    needs: test
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
+  # The three OCR models for the package, converted on Linux (paddle2onnx's Windows wheel does not load), as
+  # rust-preview.yml makes them.
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       PADDLE2ONNX_VERSION: "2.1.0"
       MODEL_URL: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0
     steps:
-      - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -237,6 +234,28 @@ jobs:
               "$program" "$src/inference.pdiparams" "models/$model/inference.onnx"
             cp "$src/inference.yml" "models/$model/"
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocr-models
+          path: ${{ runner.temp }}/models
+          retention-days: 1
+
+  package:
+    needs: [test, models]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ocr-models
+          path: ${{ runner.temp }}/models
       - uses: actions/download-artifact@v4
         with:
           name: app-windows-release

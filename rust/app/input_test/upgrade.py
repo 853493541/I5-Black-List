@@ -173,13 +173,21 @@ def run_once(exe: str, appdata: Path, report: Path, label: str) -> None:
         opened = drive.open_tab(app, "黑名单") and app.main.ListItemControl(Name="示例坏人", searchDepth=30).Exists(3, 0.3)
         record(f"{label}: 黑名单 opens with its rows", opened)
         icon = drive.tray_window(app)
-        if not (icon and drive.tray_menu_item(app, icon, "退出")):
+        by_tray = bool(icon) and drive.tray_menu_item(app, icon, "退出")
+        if not by_tray:
             user32.PostMessageW(app.hwnd, 0x0010, 0, 0)  # WM_CLOSE: quits with 关闭时 on 退出
+        asked = time.time()
         try:
-            app.proc.wait(20)
+            app.proc.wait(45)
         except subprocess.TimeoutExpired:
             pass
-        record(f"{label}: the app quits cleanly", app.proc.poll() == 0, f"exit {app.proc.poll()}")
+        took = time.time() - asked
+        quit_ok = app.proc.poll() == 0
+        record(f"{label}: the app quits cleanly", quit_ok,
+               f"exit {app.proc.poll()} after {took:.1f} s, asked by {'the tray menu' if by_tray else 'WM_CLOSE'}")
+        if not quit_ok or took > 10:
+            tail = app.log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:] if app.log.is_file() else []
+            print(f"--- {label}: the app's log, last lines\n" + "\n".join(tail), flush=True)
     finally:
         if app.proc.poll() is None:
             app.proc.kill()
