@@ -5,9 +5,10 @@
 //!
 //! REC_GOLDEN replaces the strips.json here (tools/rust_golden_ipp.py writes one, with its crops, from made-up names).
 //!
-//! The plain line is checked against the reads Python makes with Intel IPP off. opencv-python 4.10 resizes
-//! INTER_CUBIC through IPP, and an OpenCV built without it (Ubuntu's libopencv 4.6.0) gives other pixels at
-//! non-integer scales; the `*_with_ipp` test, ignored, compares against the app's own reads and shows that gap.
+//! opencv-python 4.10 resizes INTER_CUBIC through Intel IPP, and an OpenCV without it gives other pixels at
+//! non-integer scales. The app's OpenCV has no IPP (the user's choice, 2026-12-01), so the images are checked against
+//! what Python makes with IPP off (the golden's `noipp` values) whenever the linked OpenCV has none, and against
+//! Python's IPP reads when it has: each pair of tests runs the half that fits the OpenCV it is linked to.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -77,25 +78,37 @@ fn shape(mat: &Mat) -> Value {
     serde_json::json!([mat.rows(), mat.cols(), mat.channels()])
 }
 
-/// The golden value of `key` for the plain line: as the app reads it (IPP), or with IPP off.
+/// The golden value of `key`: as Python reads it with IPP, or with IPP off (the plain line's always has its own; a
+/// golden without the prepared image's IPP-off value falls back to the IPP one).
 fn plain<'a>(strip: &'a Value, key: &str, ipp: bool) -> &'a Value {
-    if ipp {
+    if ipp || strip["noipp"][key].is_null() {
         &strip[key]
     } else {
         &strip["noipp"][key]
     }
 }
 
-#[test]
-#[cfg_attr(windows, ignore = "the official Windows OpenCV 4.10 resizes with Intel IPP: the *_with_ipp twin runs there")]
-fn prepared_images_match_python_byte_for_byte() {
-    check_prepared(false);
+/// Whether the linked OpenCV resizes through Intel IPP: the test of the other kind says so and passes.
+fn linked_ipp_is(ipp: bool) -> bool {
+    let linked = opencv::core::use_ipp().unwrap_or(false);
+    if linked != ipp {
+        eprintln!("skipped: the linked OpenCV {} IPP", if linked { "uses" } else { "has no" });
+    }
+    linked == ipp
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "opencv-python 4.10 resizes INTER_CUBIC with Intel IPP; the system OpenCV here has none")]
+fn prepared_images_match_python_byte_for_byte() {
+    if linked_ipp_is(false) {
+        check_prepared(false);
+    }
+}
+
+#[test]
 fn prepared_images_match_python_byte_for_byte_with_ipp() {
-    check_prepared(true);
+    if linked_ipp_is(true) {
+        check_prepared(true);
+    }
 }
 
 fn check_prepared(ipp: bool) {
@@ -108,7 +121,7 @@ fn check_prepared(ipp: bool) {
             let rgb = load_rgb(&dir, name);
             assert_eq!(sha(&rgb), strip["crop_sha"], "{name}: the crop on disk is not the golden one");
             let line = prepare::prepare_name_line(&rgb).unwrap();
-            if shape(&line) != strip["prepared_shape"] || sha(&line) != strip["prepared_sha"] {
+            if shape(&line) != strip["prepared_shape"] || sha(&line) != *plain(strip, "prepared_sha", ipp) {
                 failures.push(format!("{name} prepared"));
             }
             let line_plain = prepare::prepare_name_line_plain(&rgb).unwrap();
@@ -133,15 +146,17 @@ fn compare(label: &str, got: &[Read], want: &[&Value], failures: &mut Vec<String
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "the official Windows OpenCV 4.10 resizes with Intel IPP: the *_with_ipp twin runs there")]
 fn reads_match_python_texts_and_scores() {
-    check_reads(false);
+    if linked_ipp_is(false) {
+        check_reads(false);
+    }
 }
 
 #[test]
-#[cfg_attr(not(windows), ignore = "opencv-python 4.10 resizes INTER_CUBIC with Intel IPP; the system OpenCV here has none")]
 fn reads_match_python_texts_and_scores_with_ipp() {
-    check_reads(true);
+    if linked_ipp_is(true) {
+        check_reads(true);
+    }
 }
 
 fn check_reads(ipp: bool) {

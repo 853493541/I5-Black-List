@@ -153,7 +153,7 @@ jobs:
         working-directory: .
         run: python -m pip install -q uiautomation==2.0.20 pillow
 
-      # OpenCV 4.10 static with IPP and /MT, as in rust.yml, under a key of its own: rust.yml runs on windows-latest
+      # OpenCV 4.10 static without IPP and with /MT, as in rust.yml, under a key of its own: rust.yml runs on windows-latest
       # (MSVC 14.52), and a lib built there needs STL symbols windows-2022's MSVC 14.44 lacks (LNK2019
       # __std_find_first_not_of_trivial_pos_1, run 44483172666).
       - name: Cache OpenCV
@@ -161,7 +161,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: C:\opencv-static
-          key: opencv-${{ env.OPENCV_VERSION }}-static-ipp-mt-vs2022-v1
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-vs2022-v1
       - name: Build OpenCV static
         if: steps.opencv-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
@@ -173,7 +173,7 @@ jobs:
           tar xzf opencv.tar.gz || exit /b 1
           cmake -S "opencv-%OPENCV_VERSION%" -B cvbuild -G Ninja -DCMAKE_BUILD_TYPE=Release ^
             -DCMAKE_INSTALL_PREFIX=C:/opencv-static -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=ON ^
-            -DBUILD_LIST=core,imgproc,imgcodecs -DWITH_IPP=ON -DBUILD_IPP_IW=ON ^
+            -DBUILD_LIST=core,imgproc,imgcodecs -DWITH_IPP=OFF -DBUILD_IPP_IW=OFF ^
             -DWITH_ITT=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF -DWITH_LAPACK=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF ^
             -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF ^
             -DWITH_FFMPEG=OFF -DWITH_DSHOW=OFF -DWITH_MSMF=OFF -DWITH_DIRECTX=OFF -DWITH_WIN32UI=OFF ^
@@ -185,7 +185,7 @@ jobs:
         if: steps.opencv-cache.outputs.cache-hit != 'true'
         with:
           path: C:\opencv-static
-          key: opencv-${{ env.OPENCV_VERSION }}-static-ipp-mt-vs2022-v1
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-vs2022-v1
       - name: Point the opencv crate at it
         run: |
           libdir=$(dirname "$(find /c/opencv-static -name 'opencv_core*.lib' | head -1)")

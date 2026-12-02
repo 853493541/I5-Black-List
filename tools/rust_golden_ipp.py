@@ -91,6 +91,7 @@ def main() -> None:
         prepared = [ocr_engine.prepare_name_line(image) for image in images]
         plain = [ocr_engine.prepare_name_line_plain(image) for image in images]
         cv2.ipp.setUseIPP(False)
+        prepared_noipp = [ocr_engine.prepare_name_line(image) for image in images]
         plain_noipp = [ocr_engine.prepare_name_line_plain(image) for image in images]
         cv2.ipp.setUseIPP(True)
         strips = []
@@ -101,7 +102,7 @@ def main() -> None:
                 "crop": name, "crop_sha": checksum(image),
                 "prepared_shape": list(prepared[slot].shape), "prepared_sha": checksum(prepared[slot]),
                 "plain_shape": list(plain[slot].shape), "plain_sha": checksum(plain[slot]),
-                "noipp": {"plain_sha": checksum(plain_noipp[slot])},
+                "noipp": {"prepared_sha": checksum(prepared_noipp[slot]), "plain_sha": checksum(plain_noipp[slot])},
             })
         frames.append({"frame": f"made_{index:02d}", "strips": strips})
     differ = sum(s["plain_sha"] != s["noipp"]["plain_sha"] for f in frames for s in f["strips"])

@@ -2,11 +2,12 @@ name: rust
 
 # The Rust rewrite (rust/): build, test and lint the whole workspace. The Windows job is where the
 # Windows-only code (rust/win: capture, hotkeys, single instance, autostart) actually runs, and where the OCR is
-# linked statically to OpenCV 4.10 built with Intel IPP (the same pixels as the Python app's opencv wheel): the
-# IPP tests of rust/ocr run there on golden data that tools/rust_golden_ipp.py makes from made-up names.
+# linked statically to OpenCV 4.10 built without Intel IPP (the user's choice, 2026-12-01: about 10 MB less to
+# download, every name in the 85 test lobbies read the same): the golden tests of rust/ocr run there against the
+# Python app's opencv wheel with IPP off, on data that tools/rust_golden_ipp.py makes from made-up names.
 on:
   push:
-    branches: ["feature/rust*", "fix/rust-scenes-real"]
+    branches: ["feature/rust*", "fix/rust-scenes-real", "claude/project-thread-693ovr"]
   pull_request:
     paths: ["rust/**", ".github/workflows/rust.yml", "tools/rust_golden_ipp.py"]
 
@@ -50,7 +51,7 @@ jobs:
           sudo apt-get install -y -q libopencv-dev clang libclang-dev mesa-vulkan-drivers libvulkan1 \
             libfontconfig1-dev libxkbcommon-dev
 
-      # OpenCV 4.10 built static, with Intel IPP (ippicv + ippiw, the same IPP opencv-python 4.10 uses) and the static C
+      # OpenCV 4.10 built static, without Intel IPP (ippicv was 25.7 MB of the exe) and with the static C
       # runtime (/MT), so the exe linked with +crt-static imports only system DLLs (build/make_rust_release.py checks).
       # The official Windows pack ships only opencv_world4100.dll and its import library, so it is built here, cached.
       - name: Cache OpenCV (Windows)
@@ -59,7 +60,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: C:\opencv-static
-          key: opencv-${{ env.OPENCV_VERSION }}-static-ipp-mt-v1
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-v1
       # vcvars64 only inside this cmd step: a dev-cmd environment left for later steps (VCINSTALLDIR) makes rustc take
       # link.exe from PATH, where bash finds Git's /usr/bin/link first.
       - name: Build OpenCV static (Windows)
@@ -73,7 +74,7 @@ jobs:
           tar xzf opencv.tar.gz || exit /b 1
           cmake -S "opencv-%OPENCV_VERSION%" -B cvbuild -G Ninja -DCMAKE_BUILD_TYPE=Release ^
             -DCMAKE_INSTALL_PREFIX=C:/opencv-static -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=ON ^
-            -DBUILD_LIST=core,imgproc,imgcodecs -DWITH_IPP=ON -DBUILD_IPP_IW=ON ^
+            -DBUILD_LIST=core,imgproc,imgcodecs -DWITH_IPP=OFF -DBUILD_IPP_IW=OFF ^
             -DWITH_ITT=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF -DWITH_LAPACK=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF ^
             -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF ^
             -DWITH_FFMPEG=OFF -DWITH_DSHOW=OFF -DWITH_MSMF=OFF -DWITH_DIRECTX=OFF -DWITH_WIN32UI=OFF ^
@@ -87,7 +88,7 @@ jobs:
         if: runner.os == 'Windows' && steps.opencv-cache.outputs.cache-hit != 'true'
         with:
           path: C:\opencv-static
-          key: opencv-${{ env.OPENCV_VERSION }}-static-ipp-mt-v1
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-v1
       - name: Point the opencv crate at it (Windows)
         if: runner.os == 'Windows'
         run: |
@@ -101,7 +102,7 @@ jobs:
             echo 'RUSTFLAGS=-C target-feature=+crt-static'
           } | tee -a "$GITHUB_ENV"
 
-      # Golden data from the Python side (opencv-python 4.10 with IPP), and onnxruntime.dll for ort's load-dynamic.
+      # Golden data from the Python side (opencv-python 4.10, with IPP and with it off), and onnxruntime.dll for ort's load-dynamic.
       - name: Python reference and golden data
         working-directory: .
         run: |
