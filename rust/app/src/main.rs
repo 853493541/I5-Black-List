@@ -234,11 +234,17 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
 
     let ui = Rc::new(ui_app::MainUi::new(store.clone(), &app::preview::shown_version(VERSION, app::preview::ON))?);
     let window = ui.window.clone_strong();
+    // Where and how big it was left (ui.py restoreGeometry), set before it is first shown.
+    let place = shell::first_place(&store.borrow().settings);
+    shell::place_window(window.window(), &place);
     let quiet = life::start_quiet(options.background, tray_visible, first_run, &store.borrow().settings, VERSION);
     if quiet {
         runner.borrow().log.info("Started with Windows; staying in the tray.");
     } else {
         window.show()?;
+        if place.maximized {
+            window.window().set_maximized(true);
+        }
         // 使用声明 first, on a data folder that has not agreed: until then no check starts. Asked once the event loop
         // runs: shown before it, its window was made first and the main window covered it exactly (real-input test).
         let asking = ui.clone();
@@ -259,9 +265,12 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             runner.borrow().log.warn(&format!("After start: not run: {error}"));
         }
     }
-    let on_close = runner.clone();
+    let (on_close, closing) = (runner.clone(), window.as_weak());
     window.window().on_close_requested(move || {
         if on_close.borrow_mut().close(true) == Close::Quit {
+            if let Some(window) = closing.upgrade() {
+                remember_place(&on_close.borrow(), &window);
+            }
             let _ = slint::quit_event_loop();
         }
         slint::CloseRequestResponse::HideWindow
@@ -280,6 +289,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let (pumped, shown) = (runner.clone(), window.as_weak());
     let pages = ui.clone();
     let mut updates = update_port::UpdatePort::default();
+    let (mut settle, started) = (shell::Settle::default(), std::time::Instant::now());
     let mut hotkeys = {
         let settings = &store.borrow().settings;
         (settings.hotkey.clone(), settings.effect_hotkey.clone())
@@ -317,6 +327,13 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         pages.set_hotkey_note(&pumped.borrow().hotkey_note());
         pages.set_export_note(&ui_wiring::export_note());
         updates.pump(&mut pumped.borrow_mut());
+        // A move or a resize is saved once the window stands still (ui.py _geometry_timer).
+        if let Some(window) = shown.upgrade() {
+            let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            if let Some(native) = settle.see(window_place(&window), elapsed) {
+                save_place(&pumped.borrow(), &native);
+            }
+        }
         let mut asks = pumped.borrow_mut().pump();
         for message in launches.try_iter() {
             let ask = life::on_instance_message(&message);
@@ -339,6 +356,9 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
                     }
                 }
                 Do::Quit => {
+                    if let Some(window) = shown.upgrade() {
+                        remember_place(&pumped.borrow(), &window);
+                    }
                     let _ = slint::quit_event_loop();
                 }
                 Do::CheckNow => {}
@@ -383,6 +403,38 @@ fn second_launches(log: &startup::AppLog) -> std::sync::mpsc::Receiver<Vec<u8>> 
         log.info("Start-up: no second-launch pipe off Windows");
     }
     rx
+}
+
+/// The window's place saved now, at quit (ui.py closeEvent's _remember_size); nothing while hidden or minimised.
+fn remember_place(runner: &Runner, window: &MainWindow) {
+    if let Some(native) = window_place(window) {
+        save_place(runner, &native);
+    }
+}
+
+/// window_size and window_geometry in settings.json, as v1.0.1 writes them.
+fn save_place(runner: &Runner, native: &win::placement::Native) {
+    let Some(record) = win::placement::record(&win::placement::screens(), native) else { return };
+    let mut store = runner.store.borrow_mut();
+    if shell::remember(&mut store.settings, &record) {
+        if let Err(error) = store.save_settings() {
+            runner.log.warn(&format!("Window place: not saved: {error}"));
+        }
+    }
+}
+
+/// The main window's place as Windows has it; None while it is hidden or minimised.
+#[cfg(windows)]
+fn window_place(window: &MainWindow) -> Option<win::placement::Native> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let slint_handle = window.window().window_handle();
+    let RawWindowHandle::Win32(handle) = slint_handle.window_handle().ok()?.as_raw() else { return None };
+    win::placement::window_now(handle.hwnd.get())
+}
+
+#[cfg(not(windows))]
+fn window_place(_window: &MainWindow) -> Option<win::placement::Native> {
+    None
 }
 
 /// The main window restored when minimised and in front (win::float::bring_back); says what it found.

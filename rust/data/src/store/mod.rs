@@ -3,6 +3,7 @@
 //! byte (CRLF on Windows, as Python's write_text gives). Nothing is encrypted or locked: storage.py does neither.
 
 pub mod files;
+pub mod geometry;
 mod ops;
 mod scene_ops;
 pub mod share;

@@ -163,3 +163,75 @@ fn a_check_problem_turns_the_pill_red_and_clearing_it_brings_back_the_idle_words
     model.show_problem(None);
     assert_eq!((model.status_text.as_str(), model.tone), ("自动检查中", Tone::WatchOn));
 }
+
+/// A v1.0.1 record (Qt 6.7 saveGeometry) of a 1000 x 600 window whose frame corner is at (300, 200).
+fn qt_record(maximized: bool) -> String {
+    let record = Geometry {
+        frame: QRect::new(300, 200, 1016, 640),
+        normal: QRect::new(308, 231, 1000, 600),
+        screen: 0,
+        maximized,
+        full_screen: false,
+        screen_width: 1280,
+        client: QRect::new(308, 231, 1000, 600),
+    };
+    geometry::encode(&record)
+}
+
+#[test]
+fn first_place_reads_what_v101_saved() {
+    let mut settings = Settings { window_size: Some((1000, 600)), window_geometry: qt_record(false), ..Default::default() };
+    assert_eq!(first_place(&settings), Place { size: (1000, 600), corner: Some((300, 200)), maximized: false });
+    settings.window_geometry = qt_record(true);
+    assert!(first_place(&settings).maximized);
+    // Only the size (or a record that does not read): Windows places it.
+    settings.window_geometry = "broken".into();
+    assert_eq!(first_place(&settings), Place { size: (1000, 600), corner: None, maximized: false });
+    assert_eq!(first_place(&Settings::default()).size, MIN_SIZE);
+}
+
+#[test]
+fn remember_writes_what_v101_reads() {
+    use win::placement::{Rect, Record};
+    let mut settings = Settings::default();
+    let moved = Record {
+        frame: Rect::new(92, 49, 1216, 740),
+        client: Rect::new(100, 80, 1200, 700),
+        screen: 0,
+        screen_width: 1280,
+        maximized: false,
+    };
+    assert!(remember(&mut settings, &moved));
+    assert_eq!(settings.window_size, Some((1200, 700)));
+    let saved = geometry::decode(&settings.window_geometry).unwrap();
+    assert_eq!((saved.frame, saved.normal), (QRect::new(92, 49, 1216, 740), QRect::new(100, 80, 1200, 700)));
+    assert_eq!(first_place(&settings), Place { size: (1200, 700), corner: Some((92, 49)), maximized: false });
+    assert!(!remember(&mut settings, &moved), "the same place saves nothing");
+    // Maximised: the record keeps where it goes back to, and window_size stays.
+    let big = Record { frame: Rect::new(-8, -8, 1296, 712), client: Rect::new(0, 0, 1280, 688), maximized: true, ..moved };
+    assert!(remember(&mut settings, &big));
+    assert_eq!(settings.window_size, Some((1200, 700)));
+    assert_eq!(first_place(&settings), Place { size: (1200, 700), corner: Some((92, 49)), maximized: true });
+    // Under the minimum the size is not kept (ui.py: width >= 900 and height >= 560).
+    let small = Record { client: Rect::new(0, 0, 800, 500), maximized: false, ..moved };
+    remember(&mut settings, &small);
+    assert_eq!(settings.window_size, Some((1200, 700)));
+}
+
+#[test]
+fn settle_saves_once_the_window_stops() {
+    let mut settle = Settle::default();
+    assert_eq!(settle.see(Some(1), 0), None, "where it opened is not saved again");
+    assert_eq!(settle.see(Some(1), 5000), None);
+    // A drag: every step restarts the wait.
+    assert_eq!(settle.see(Some(2), 5050), None);
+    assert_eq!(settle.see(Some(3), 5400), None);
+    assert_eq!(settle.see(Some(3), 5900), None);
+    assert_eq!(settle.see(None, 6000), None, "hidden or minimised saves nothing");
+    assert_eq!(settle.see(Some(3), 6000), Some(3));
+    assert_eq!(settle.see(Some(3), 9000), None, "saved once");
+    // Moved away and back before it settled: nothing new to save.
+    assert_eq!(settle.see(Some(4), 9050), None);
+    assert_eq!(settle.see(Some(3), 9100), None);
+    assert_eq!(settle.see(Some(3), 9800), None);
+}
