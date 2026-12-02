@@ -19,7 +19,7 @@ use crate::list::{bind, ops, ListAction};
 use crate::settings::rows::SettingsState;
 use crate::shell::{ShellAction, ShellModel};
 use crate::ui_dialogs::{self, About, Opened};
-use crate::ui_events::{dialog_for, Bus, Dialog, UiEvent, Yes};
+use crate::ui_events::{dialog_for, Bus, Dialog, NameSave, UiEvent, Yes};
 use crate::{ConfirmDialog, DisclaimerDialog, MainWindow};
 
 pub type Shared = Rc<RefCell<Store>>;
@@ -288,6 +288,9 @@ impl MainUi {
 
     /// The store's part of an event: Some(changed) when done here, None for the runner.
     fn apply(&self, event: &UiEvent) -> Option<bool> {
+        if let UiEvent::SaveMoved(save) = event {
+            return Some(self.save_name(save));
+        }
         let mut store = self.store.borrow_mut();
         match event {
             UiEvent::History(HistoryAction::Pick(scan)) => self.history.borrow_mut().picked = *scan,
@@ -304,8 +307,11 @@ impl MainUi {
             }
             UiEvent::List(action @ (ListAction::Clear | ListAction::RemoveTag(_) | ListAction::Delete(_))) => {
                 let outcome = self.list.apply(&mut store, &mut self.undo.borrow_mut(), action).ok()?;
-                if let Some(outcome) = outcome {
-                    bind::Page::say(&self.window, &outcome);
+                match outcome {
+                    Some(outcome) if !outcome.say.is_empty() => self.list.say(&self.window, &outcome),
+                    // A tag removed: an older 撤销 would put back too much.
+                    _ if !self.undo.borrow().can_undo() => self.list.drop_toast(&self.window),
+                    _ => {}
                 }
             }
             UiEvent::Settings(action) => match crate::settings::apply(&mut store, action.clone()).ok()? {
@@ -377,6 +383,7 @@ impl MainUi {
                 ask.set_heading(heading.into());
                 ask.set_body(body.into());
                 ask.set_confirm(confirm.into());
+                ask.set_danger(yes.danger());
                 *self.asking.borrow_mut() = Some(yes);
                 let (bus, asking, weak) = (self.bus.clone(), self.asking.clone(), ask.as_weak());
                 ask.on_answered(move |yes| {
@@ -529,11 +536,16 @@ impl MainUi {
         };
         match (event, about) {
             (UiEvent::Dialog(D::SaveName { name, tags, detail }), About::Name(edit)) => {
-                let mut store = self.store.borrow_mut();
-                saved(match edit {
-                    None => store.add(name, detail, tags).map(drop),
-                    Some(index) => store.update_at(index, name, tags, detail).map(drop),
-                });
+                self.close_current();
+                let save = NameSave { name: name.clone(), tags: tags.clone(), detail: detail.clone(), edit };
+                if self.store.borrow().like_index(name).is_some() {
+                    // A player is on one list: the 嘉宾 moves over only when asked (ui._take_from_likes).
+                    let yes = Yes::MoveToList(save);
+                    let body = question(&self.store.borrow(), &yes);
+                    self.open(Dialog::Confirm { heading: "移到黑名单".into(), body, confirm: "移到黑名单".into(), yes });
+                    return Some(false);
+                }
+                return Some(self.save_name(&save));
             }
             (UiEvent::Dialog(D::DeleteName), About::Name(Some(index))) => {
                 self.close_current();
@@ -585,6 +597,40 @@ impl MainUi {
         Some(true)
     }
 
+    /// 添加 / 编辑's save (ui._add_by_dialog, _edit_entry), once a 嘉宾 of that name may move over: 添加 says so with
+    /// 撤销 (which puts the 嘉宾 back too); 编辑 says nothing and drops an older 撤销, which would put this edit back too.
+    fn save_name(&self, save: &NameSave) -> bool {
+        let mut store = self.store.borrow_mut();
+        let mut kept = ops::Undo::default();
+        kept.keep(&store);
+        kept.keep_likes(&store);
+        if let Some(at) = store.like_index(&save.name) {
+            if let Err(error) = store.remove_like(at) {
+                eprintln!("save: {error}");
+                return false;
+            }
+        }
+        match save.edit {
+            None => match store.add(&save.name, &save.detail, &save.tags) {
+                Ok(Some(entry)) => {
+                    *self.undo.borrow_mut() = kept;
+                    let say = format!("已添加「{}」", ops::listed(&store, &entry.name));
+                    self.list.say(&self.window, &ops::Outcome { say, undo: true, pick_tag: None });
+                }
+                Ok(None) => {}
+                Err(error) => eprintln!("save: {error}"),
+            },
+            Some(index) => {
+                if let Err(error) = store.update_at(index, &save.name, &save.tags, &save.detail) {
+                    eprintln!("save: {error}");
+                }
+                self.undo.borrow_mut().drop_it();
+                self.list.drop_toast(&self.window);
+            }
+        }
+        true
+    }
+
     fn import(&self, records: &[data::import::Record]) {
         let rows: Vec<(String, Vec<String>, String, Option<usize>)> = records
             .iter()
@@ -592,7 +638,7 @@ impl MainUi {
             .collect();
         let outcome = ops::import(&mut self.store.borrow_mut(), &mut self.undo.borrow_mut(), &rows);
         match outcome {
-            Ok(outcome) => bind::Page::say(&self.window, &outcome),
+            Ok(outcome) => self.list.say(&self.window, &outcome),
             Err(error) => eprintln!("import: {error}"),
         }
     }
@@ -606,6 +652,10 @@ pub fn question(store: &Store, yes: &Yes) -> String {
         Yes::ClearRecords => format!("将删除 {} 条记录，确定清空吗？", store.scans.len()),
         Yes::ClearGuests => format!("将删除 {} 位嘉宾，确定清空吗？", store.likes.len()),
         Yes::Reset => crate::settings::rows::RESET_CONFIRM.0.to_string(),
+        Yes::MoveToList(save) => {
+            let like = store.like_index(&save.name).map(|at| store.likes[at].name.clone()).unwrap_or_else(|| save.name.clone());
+            format!("「{}」在嘉宾列表中，要移到黑名单吗？", ops::listed(store, &like))
+        }
     }
 }
 

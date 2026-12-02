@@ -38,6 +38,17 @@ pub enum UiEvent {
     Combo(ComboAction),
     Scenes(SceneAction),
     Update(Effect),
+    /// 移到黑名单's yes: the 添加 / 编辑 that waited on it is saved, its 嘉宾 moved over.
+    SaveMoved(NameSave),
+}
+
+/// A 添加 (edit None) or 编辑 (the entry's index) of a 黑名单 name, as its dialog saved it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameSave {
+    pub name: String,
+    pub tags: Vec<String>,
+    pub detail: String,
+    pub edit: Option<usize>,
 }
 
 /// A dialog an event opens. The ones that ask carry what the yes does.
@@ -70,9 +81,16 @@ pub enum Yes {
     ClearRecords,
     ClearGuests,
     Reset,
+    /// 移到黑名单: the name saved in 添加 / 编辑 is a 嘉宾 (ui._take_from_likes); a player is on one list only.
+    MoveToList(NameSave),
 }
 
 impl Yes {
+    /// Whether the yes button is red: the questions that throw something away.
+    pub fn danger(&self) -> bool {
+        !matches!(self, Yes::MoveToList(_))
+    }
+
     /// The event the yes sends.
     pub fn event(&self) -> Option<UiEvent> {
         match self {
@@ -81,6 +99,7 @@ impl Yes {
             Yes::ClearRecords => Some(UiEvent::History(HistoryAction::Clear)),
             Yes::ClearGuests => Some(UiEvent::Guests(GuestAction::Clear)),
             Yes::Reset => Some(UiEvent::Settings(SettingsAction::Reset)),
+            Yes::MoveToList(save) => Some(UiEvent::SaveMoved(save.clone())),
         }
     }
 }
