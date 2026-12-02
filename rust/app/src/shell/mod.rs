@@ -10,6 +10,7 @@
 
 pub mod render;
 
+use data::store::geometry::{self, Geometry, QRect};
 use data::store::settings::Settings;
 use data::store::text::parse_hotkey;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -171,6 +172,110 @@ pub fn window_size(settings: &Settings) -> (u32, u32) {
 
 fn clamp(value: i64, least: u32) -> u32 {
     u32::try_from(value).unwrap_or(0).max(least)
+}
+
+/// Where and how big the window opens (ui.py: resize(window_size), then restoreGeometry(window_geometry)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// The client size, in logical pixels.
+    pub size: (u32, u32),
+    /// The frame's corner from v1.0.1's record, in device-independent pixels; None: Windows places the window.
+    pub corner: Option<(i32, i32)>,
+    pub maximized: bool,
+}
+
+/// The window's first place: v1.0.1's record when it reads (its normal size and frame corner), else the saved size.
+pub fn first_place(settings: &Settings) -> Place {
+    match geometry::decode(&settings.window_geometry) {
+        Some(record) => Place {
+            size: (clamp(record.normal.width().into(), MIN_SIZE.0), clamp(record.normal.height().into(), MIN_SIZE.1)),
+            corner: Some((record.frame.left, record.frame.top)),
+            maximized: record.maximized,
+        },
+        None => Place { size: window_size(settings), corner: None, maximized: false },
+    }
+}
+
+/// The window's size and place set before it is shown; a place off every screen opens centred on the primary one
+/// (win::placement::restore). Off Windows there are no screens to place it on and only the size is set.
+pub fn place_window(window: &slint::Window, place: &Place) {
+    window.set_size(slint::LogicalSize::new(place.size.0 as f32, place.size.1 as f32));
+    let screens = win::placement::screens();
+    if let Some((x, y)) = place.corner.and_then(|corner| win::placement::restore(&screens, corner, place.size)) {
+        window.set_position(slint::PhysicalPosition::new(x, y));
+    }
+}
+
+/// The window's place saved as v1.0.1 saves it (ui.py _remember_size): `window_size`, the client size when it is at
+/// least the minimum, and `window_geometry`, Qt's record. While maximised the record keeps the place and size the
+/// window goes back to, and `window_size` stays. Whether anything changed.
+pub fn remember(settings: &mut Settings, now: &win::placement::Record) -> bool {
+    let rect = |r: win::placement::Rect| QRect::new(r.x, r.y, r.width, r.height);
+    let (screen, client) = (i32::try_from(now.screen).unwrap_or(0), rect(now.client));
+    let record = match geometry::decode(&settings.window_geometry).filter(|_| now.maximized) {
+        Some(before) => Geometry { screen, screen_width: now.screen_width, maximized: true, client, ..before },
+        None => Geometry {
+            frame: rect(now.frame),
+            normal: client,
+            screen,
+            maximized: now.maximized,
+            full_screen: false,
+            screen_width: now.screen_width,
+            client,
+        },
+    };
+    let mut changed = false;
+    let size = (i64::from(now.client.width), i64::from(now.client.height));
+    let min = (i64::from(MIN_SIZE.0), i64::from(MIN_SIZE.1));
+    if !now.maximized && size.0 >= min.0 && size.1 >= min.1 && settings.window_size != Some(size) {
+        settings.window_size = Some(size);
+        changed = true;
+    }
+    let text = geometry::encode(&record);
+    if settings.window_geometry != text {
+        settings.window_geometry = text;
+        changed = true;
+    }
+    changed
+}
+
+/// How long the window stands still before its place is saved (ui.py _geometry_timer).
+pub const SETTLE_MS: u64 = 600;
+
+/// Moving or resizing saves once the window stops, not on every step of a drag: the place is looked at often, and
+/// handed back once it has not changed for [`SETTLE_MS`] and differs from the one last handed back.
+#[derive(Debug)]
+pub struct Settle<T> {
+    seen: Option<(T, u64)>,
+    saved: Option<T>,
+}
+
+impl<T> Default for Settle<T> {
+    fn default() -> Self {
+        Settle { seen: None, saved: None }
+    }
+}
+
+impl<T: Clone + PartialEq> Settle<T> {
+    /// The place now at `ms` (None while hidden or minimised, which saves nothing); the first one seen is where the
+    /// window opened, already saved.
+    pub fn see(&mut self, now: Option<T>, ms: u64) -> Option<T> {
+        let now = now?;
+        match &self.seen {
+            Some((seen, _)) if *seen == now => {}
+            _ => {
+                self.saved.get_or_insert_with(|| now.clone());
+                self.seen = Some((now, ms));
+                return None;
+            }
+        }
+        let (seen, since) = self.seen.as_ref()?;
+        if ms.saturating_sub(*since) < SETTLE_MS || self.saved.as_ref() == Some(seen) {
+            return None;
+        }
+        self.saved = Some(seen.clone());
+        self.saved.clone()
+    }
 }
 
 /// What the window's X does.
