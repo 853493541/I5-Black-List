@@ -2,7 +2,7 @@ name: rust-ipp
 
 # Does the app read the same names without OpenCV's Intel IPP add-on? The app exe built twice from this commit, with
 # OpenCV 4.10 static as rust.yml builds it (IPP on) and with IPP off, then every frame of the 85-frame lobby corpus
-# (branch data/lobby-corpus) and the reference lobby read by both with `check`, every seat's name and confidence
+# (branch data/lobby-corpus) and every picture committed on this branch read by both with `check`, every seat's name and confidence
 # compared, and the exe and zip sizes and check times printed in the log and the job summary. Nothing here signs,
 # releases or ships: the exes are artifacts kept one day.
 on:
@@ -164,7 +164,8 @@ jobs:
           unset BLACKLIST_DETECT_SOUND
           frames="$RUNNER_TEMP/frames"; mkdir -p "$frames"
           cp corpus/tests/lobby_corpus/*.jpg "$frames/"
-          cp tests/fixtures/reference-lobby.png "$frames/"
+          # Every other picture committed on this branch too (the user's rule: every screenshot in the repo reads the same).
+          git -c core.quotePath=false ls-files '*.png' '*.jpg' '*.jpeg' | while read -r p; do cp "$p" "$frames/$(echo "$p" | tr '/' '~')"; done
           echo "frames: $(ls "$frames" | wc -l)"
           cd "$RUNNER_TEMP/exes"
           for v in ippON ippOFF; do ./$v.exe --quit-after-start || true; done
@@ -201,7 +202,8 @@ jobs:
                   same += 1
               else:
                   differ.append((n, a, b))
-          out += ["", f"Frames read the same, every line (names and confidences): {same} of {len(names)}"]
+          out += ["", f"Pictures read the same, every line (names and confidences): {same} of {len(names)}; "
+                  f"{'PASS' if not differ else 'FAIL'} (the rule: every one the same)"]
           for n, a, b in differ:
               out += ["", f"#### {n}", "| IPP on | IPP off |", "|---|---|"]
               left, right = a.splitlines(), b.splitlines()
