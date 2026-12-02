@@ -1,0 +1,218 @@
+name: rust-ipp
+
+# Does the app read the same names without OpenCV's Intel IPP add-on? The app exe built twice from this commit, with
+# OpenCV 4.10 static as rust.yml builds it (IPP on) and with IPP off, then every frame of the 85-frame lobby corpus
+# (branch data/lobby-corpus) and the reference lobby read by both with `check`, every seat's name and confidence
+# compared, and the exe and zip sizes and check times printed in the log and the job summary. Nothing here signs,
+# releases or ships: the exes are artifacts kept one day.
+on:
+  push:
+    branches: ["claude/project-thread-693ovr"]
+    paths: [".github/workflows/rust-ipp.yml"]
+
+concurrency:
+  group: rust-ipp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The three OCR models, as rust-size.yml makes them.
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PADDLE2ONNX_VERSION: "2.1.0"
+      MODEL_URL: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache OCR models
+        id: models-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/models
+          key: ocr-models-v5det-v5rec-v6rec-pd3.2.2-paddle3.0.0-p2o${{ env.PADDLE2ONNX_VERSION }}-op11-v1
+      - name: Convert OCR models
+        if: steps.models-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install -q setuptools packaging paddlepaddle==3.2.2 paddle2onnx==$PADDLE2ONNX_VERSION
+          mkdir -p tarballs models
+          for model in PP-OCRv5_mobile_det PP-OCRv5_mobile_rec PP-OCRv6_medium_rec; do
+            curl -sSfL --retry 3 -o "tarballs/$model.tar" "$MODEL_URL/${model}_infer.tar"
+            tar xf "tarballs/$model.tar" -C tarballs
+            src="tarballs/${model}_infer"
+            program="$src/inference.json"; [ -f "$program" ] || program="$src/inference.pdmodel"
+            mkdir -p "models/$model"
+            python -I -c "import sys, paddle2onnx; paddle2onnx.export(*sys.argv[1:4], opset_version=11)" \
+              "$program" "$src/inference.pdiparams" "models/$model/inference.onnx"
+            cp "$src/inference.yml" "models/$model/"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocr-models
+          path: ${{ runner.temp }}/models
+          retention-days: 1
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        ipp: ["ON", "OFF"]
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      OPENCV_VERSION: "4.10.0"
+      OPENCV_CLANG_ARGS: -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache OpenCV
+        id: opencv-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\opencv-static
+          key: opencv-${{ env.OPENCV_VERSION }}-static-ipp${{ matrix.ipp }}-mt-v1
+      - name: Build OpenCV static
+        if: steps.opencv-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          python -m pip install -q ninja || exit /b 1
+          curl -sSfL -o opencv.tar.gz "https://github.com/opencv/opencv/archive/refs/tags/%OPENCV_VERSION%.tar.gz" || exit /b 1
+          tar xzf opencv.tar.gz || exit /b 1
+          cmake -S "opencv-%OPENCV_VERSION%" -B cvbuild -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_INSTALL_PREFIX=C:/opencv-static -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=ON ^
+            -DBUILD_LIST=core,imgproc,imgcodecs -DWITH_IPP=${{ matrix.ipp }} -DBUILD_IPP_IW=${{ matrix.ipp }} ^
+            -DWITH_ITT=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF -DWITH_LAPACK=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF ^
+            -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF ^
+            -DWITH_FFMPEG=OFF -DWITH_DSHOW=OFF -DWITH_MSMF=OFF -DWITH_DIRECTX=OFF -DWITH_WIN32UI=OFF ^
+            -DBUILD_PNG=ON -DBUILD_JPEG=ON -DBUILD_ZLIB=ON ^
+            -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF ^
+            -DBUILD_JAVA=OFF -DBUILD_opencv_python3=OFF -DBUILD_opencv_python2=OFF > cmake.log || (type cmake.log & exit /b 1)
+          findstr /i /c:"IPP" /c:"CPU/HW" cmake.log
+          cmake --build cvbuild --target install || exit /b 1
+      - name: Point the opencv crate at it
+        run: |
+          libdir=$(dirname "$(find /c/opencv-static -name 'opencv_core*.lib' | head -1)")
+          libs=$(ls "$libdir" | sed -n 's/\.lib$//p' | paste -sd, -)
+          echo "OpenCV libs (IPP ${{ matrix.ipp }}): $libs"
+          {
+            echo "OPENCV_LINK_LIBS=$libs"
+            echo "OPENCV_LINK_PATHS=$(cygpath -w "$libdir")"
+            echo 'OPENCV_INCLUDE_PATHS=C:\opencv-static\include'
+            echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin'
+            echo 'RUSTFLAGS=-C target-feature=+crt-static'
+          } | tee -a "$GITHUB_ENV"
+      - name: Build the app
+        working-directory: rust
+        run: |
+          cargo build --release -p app --bin blacklist-detect
+          mkdir -p "$RUNNER_TEMP/out"
+          cp target/release/blacklist-detect.exe "$RUNNER_TEMP/out/ipp${{ matrix.ipp }}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe-ipp${{ matrix.ipp }}
+          path: ${{ runner.temp }}/out
+          retention-days: 1
+
+  # Both exes on one runner, each frame read by both, the timings interleaved so the runners' CPUs do not count.
+  compare:
+    needs: [models, build]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: data/lobby-corpus
+          path: corpus
+          sparse-checkout: tests/lobby_corpus
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: exe-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/exes
+      - uses: actions/download-artifact@v4
+        with:
+          name: ocr-models
+          path: ${{ runner.temp }}/models
+      - name: Read every frame with both
+        run: |
+          python -m pip install -q onnxruntime==1.32.0
+          ort=$(python -c "import onnxruntime, os; print(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'onnxruntime.dll'))")
+          cp "$ort" "$RUNNER_TEMP/exes/onnxruntime.dll"
+          home="$RUNNER_TEMP/home"; mkdir -p "$home"
+          export APPDATA="$home" LOCALAPPDATA="$home" USERPROFILE="$home" HOME="$home" BLACKLIST_DETECT_MODEL_DIR="$RUNNER_TEMP/models"
+          unset BLACKLIST_DETECT_SOUND
+          frames="$RUNNER_TEMP/frames"; mkdir -p "$frames"
+          cp corpus/tests/lobby_corpus/*.jpg "$frames/"
+          cp tests/fixtures/reference-lobby.png "$frames/"
+          echo "frames: $(ls "$frames" | wc -l)"
+          cd "$RUNNER_TEMP/exes"
+          for v in ippON ippOFF; do ./$v.exe --quit-after-start || true; done
+          mkdir -p reads
+          for f in "$frames"/*; do
+            n=$(basename "$f")
+            for v in ippON ippOFF; do
+              s=$(date +%s%N)
+              ./$v.exe check "$f" > "reads/$v-$n.txt" 2>&1 || true
+              echo "$v $(( ($(date +%s%N) - s) / 1000000 ))" >> times.txt
+            done
+          done
+          python - "$GITHUB_STEP_SUMMARY" <<'PY'
+          import collections, os, statistics, sys, zipfile
+          from pathlib import Path
+          sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+          out = []
+          mib = lambda p: os.path.getsize(p) / 1048576
+          out += ["### OpenCV with and without Intel IPP", "", "| build | exe MiB | zipped MiB | check ms (median) |", "|---|---|---|---|"]
+          t = collections.defaultdict(list)
+          for line in open("times.txt"):
+              v, ms = line.split()
+              t[v].append(int(ms))
+          for v in ("ippON", "ippOFF"):
+              with zipfile.ZipFile(f"{v}.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+                  z.write(f"{v}.exe", "blacklist-detect.exe")
+              out.append(f"| {v} | {mib(v + '.exe'):.2f} | {mib(v + '.zip'):.2f} | {statistics.median(t[v])} |")
+          names = sorted({p.name[len('ippON-'):] for p in Path('reads').glob('ippON-*')})
+          same, differ = 0, []
+          for n in names:
+              a = Path(f"reads/ippON-{n}").read_text(encoding="utf-8", errors="replace")
+              b = Path(f"reads/ippOFF-{n}").read_text(encoding="utf-8", errors="replace")
+              if a == b:
+                  same += 1
+              else:
+                  differ.append((n, a, b))
+          out += ["", f"Frames read the same, every line (names and confidences): {same} of {len(names)}"]
+          for n, a, b in differ:
+              out += ["", f"#### {n}", "| IPP on | IPP off |", "|---|---|"]
+              left, right = a.splitlines(), b.splitlines()
+              for i in range(max(len(left), len(right))):
+                  x = left[i] if i < len(left) else ""
+                  y = right[i] if i < len(right) else ""
+                  mark = "" if x == y else " **≠**"
+                  out.append(f"| {x.replace('|', '/')} | {y.replace('|', '/')}{mark} |")
+          print("\n".join(out))
+          print("== first frame, IPP on, as printed:")
+          print(Path(f"reads/ippON-{names[0]}").read_text(encoding="utf-8", errors="replace"))
+          with open(sys.argv[1], "a", encoding="utf-8") as f:
+              f.write("\n".join(out) + "\n")
+          PY

@@ -7,6 +7,7 @@ name: rust-input
 on:
   push:
     branches: ["feature/rust", "fix/rust-input-dead", "claude/project-thread-693ovr"]
+    paths-ignore: [".github/workflows/rust-ipp.yml"]
   workflow_dispatch:
     inputs:
       app_ref:
