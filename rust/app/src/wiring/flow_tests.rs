@@ -129,6 +129,7 @@ fn lobby(names: &[&str], hits: &[usize]) -> CheckResult {
         hits: hits.iter().map(|&index| Hit { index, name: names[index].into(), line: String::new() }).collect(),
         button_box: Some(Rect { x: 100, y: 100, w: 800, h: 450 }),
         game_box: Some(Rect { x: 0, y: 0, w: 1920, h: 1080 }),
+        game_area: None,
         message: String::new(),
         seats: Vec::new(),
         // The pipeline matches the 嘉宾: here, 心动小鹿 at a seat that is no 黑名单 player's.
@@ -395,11 +396,13 @@ fn checking_shows_on_the_button_once_the_lobby_is_placed_and_on_marks_already_up
 fn the_scene_hotkey_plays_over_the_last_lobby_and_ends_on_its_own() {
     let mut rig = Rig::new(Mode { disclaimer: false, ..full() }, Vec::new());
     let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };
-    assert!(!rig.flow.quick_play("stars", screen, 0.0), "not before 使用声明");
+    let place = || (screen, "the screen under the pointer".to_string());
+    assert!(!rig.flow.quick_play("stars", place, 0.0), "not before 使用声明");
     rig.flow.set_mode(full());
     rig.calls();
-    assert!(rig.flow.quick_play("stars", screen, 0.0));
+    assert!(rig.flow.quick_play("stars", place, 0.0));
     assert_eq!(rig.calls(), ["tune stars", "overlay Liked Screen 0", "scene stars Screen"]);
+    assert!(rig.flow.log.iter().any(|line| line == "场景 hotkey: stars plays over the screen under the pointer."));
     rig.flow.tick(stage::clock::duration("stars") + 0.1);
     assert_eq!(rig.calls(), ["overlay hide"]);
 }
@@ -526,4 +529,33 @@ fn a_history_that_cannot_be_written_says_so_in_the_pill() {
     rig.press(0.0);
     assert_eq!(label(&rig).map(|(label, _)| label), Some("检查失败：记录没存上"));
     assert!(rig.flow.log.iter().any(|line| line == "Check 1: 记录 unsaved."), "{:?}", rig.flow.log);
+}
+
+#[test]
+fn a_same_minute_recheck_keeps_the_mark_of_a_seat_it_could_not_read() {
+    // The first press reads 示例坏人 and not seat 2; the second, in the same minute, reads seat 2 but not seat 1.
+    let checks = vec![Ok(lobby(&["示例坏人", ""], &[0])), Ok(lobby(&["", "心动星星"], &[]))];
+    let mut rig = Rig::new(full(), checks);
+    rig.store.borrow_mut().clock = Clock { fixed: chrono::DateTime::parse_from_rfc3339("2026-12-02T10:00:05+08:00").ok() };
+    rig.press(0.0);
+    rig.calls();
+    rig.press(10.0);
+    // 记录 fills seat 1 from the first press (_apply_filled), so its 黑名单 mark stays.
+    let calls = rig.calls();
+    assert!(calls.contains(&"overlay Hit Screen 1".to_string()), "{calls:?}");
+    assert!(rig.flow.log.iter().any(|line| line.ends_with("记录 filled.")), "{:?}", rig.flow.log);
+}
+
+#[test]
+fn the_scenes_play_over_the_games_window_not_the_lobbys_estimate() {
+    // MuMu in a window: the game is drawn in its window, a few pixels off where the lobby puts it.
+    let window = Rect { x: 40, y: 30, w: 1840, h: 1035 };
+    let checked = CheckResult { game_area: Some(window), ..lobby(&["心动小鹿"], &[]) };
+    let mut rig = Rig::new(full(), vec![Ok(checked)]);
+    rig.press(0.0);
+    let button = Rect { x: 100, y: 100, w: 800, h: 450 };
+    assert_eq!(rig.flow.last_game, Some((window, button)));
+    // The 场景 hotkey then plays over that window too, without looking for another.
+    rig.flow.hide_marks();
+    assert!(rig.flow.quick_play("stars", || panic!("the last lobby's game is known"), 10.0));
 }

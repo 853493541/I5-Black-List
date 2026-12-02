@@ -4,6 +4,7 @@ use super::flow::{Done, Job};
 use super::stubs::{CheckError, CheckResult, Checker};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use win::frame::Frame;
 
 /// Where the pictures come from: the real screens, or a fixed frame in tests.
@@ -12,6 +13,15 @@ pub trait Screen: Send {
     fn displays(&mut self) -> Result<Vec<Frame>, CheckError>;
     /// The top band of the screens, where 推演成功 shows (capture.capture_top_band).
     fn top_band(&mut self) -> Result<Frame, CheckError>;
+    /// The windows front to back, noted just before the copy (game_area.window_order); none in tests.
+    fn window_order(&mut self) -> Vec<isize> {
+        Vec::new()
+    }
+    /// Where the game is drawn for a check's result (ui._game_area), with the windows as they were at the copy;
+    /// None leaves the lobby's own estimate.
+    fn game_area(&mut self, _result: &CheckResult, _order: &[isize]) -> Option<super::stubs::Rect> {
+        None
+    }
 }
 
 /// The screens of this PC. Off Windows there is nothing to copy.
@@ -24,6 +34,16 @@ impl Screen for RealScreen {
     }
     fn top_band(&mut self) -> Result<Frame, CheckError> {
         win::capture::capture_top_band().map_err(capture_failed)
+    }
+    fn window_order(&mut self) -> Vec<isize> {
+        pipeline::game_area::window_order()
+    }
+    fn game_area(&mut self, result: &CheckResult, order: &[isize]) -> Option<super::stubs::Rect> {
+        use pipeline::game_area::{monitor_at, window_rect_at};
+        let button = result.button_box?;
+        let (x, y) = super::area::middle(button);
+        let screen = super::area::from_ltrb(monitor_at(x, y)?);
+        Some(super::area::game_area(window_rect_at(x, y, order, true), result.game_box, button, screen))
     }
 }
 
@@ -67,7 +87,14 @@ pub fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
 fn run_job(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done {
     match job {
         Job::Glance => Done::Glanced(screen.top_band().and_then(|band| checker.glance(&band))),
-        Job::Check => Done::Checked(screen.displays().and_then(|frames| check_frames(&frames, checker))),
+        Job::Check => {
+            let order = screen.window_order();
+            let checked = screen.displays().and_then(|frames| check_frames(&frames, checker));
+            Done::Checked(checked.map(|mut result| {
+                result.game_area = screen.game_area(&result, &order).or(result.game_area);
+                result
+            }))
+        }
     }
 }
 
@@ -118,17 +145,78 @@ impl Worker {
         }
     }
 
-    /// Stop taking jobs and wait for the one running: ending the thread under a check crashes on exit.
-    pub fn stop(&mut self) {
+    /// Stop taking jobs and wait for the one running, 20 s at most (worker.wait(20_000)): ending the thread under a
+    /// check crashes on exit, and a hung check must not keep 退出 from quitting. False when it was still running.
+    pub fn stop(&mut self) -> bool {
+        self.stop_within(STOP_WAIT)
+    }
+
+    pub fn stop_within(&mut self, limit: Duration) -> bool {
         self.jobs = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        let Some(thread) = self.thread.take() else { return true };
+        let until = Instant::now() + limit;
+        while !thread.is_finished() {
+            if Instant::now() >= until {
+                // Left to end with the process.
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
+        let _ = thread.join();
+        true
     }
 }
+
+/// How long 退出 waits for a check that runs.
+pub const STOP_WAIT: Duration = Duration::from_secs(20);
 
 impl Drop for Worker {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A screen copy that takes far longer than the wait.
+    struct Hung;
+
+    impl Screen for Hung {
+        fn displays(&mut self) -> Result<Vec<Frame>, CheckError> {
+            std::thread::sleep(Duration::from_secs(3));
+            Ok(Vec::new())
+        }
+        fn top_band(&mut self) -> Result<Frame, CheckError> {
+            self.displays().map(|_| Frame { width: 0, height: 0, rgb: Vec::new() })
+        }
+    }
+
+    struct Nothing;
+
+    impl Checker for Nothing {
+        fn check(&mut self, _frame: &Frame) -> Result<CheckResult, CheckError> {
+            Ok(CheckResult::default())
+        }
+        fn glance(&mut self, _band: &Frame) -> Result<bool, CheckError> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn quitting_waits_for_a_hung_check_only_so_long() {
+        let mut worker = Worker::start(Box::new(Hung), Box::new(Nothing));
+        worker.request(Job::Glance);
+        std::thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        assert!(!worker.stop_within(Duration::from_millis(200)), "the check was still running");
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn an_idle_worker_stops_at_once() {
+        let mut worker = Worker::start(Box::new(Hung), Box::new(Nothing));
+        assert!(worker.stop_within(Duration::from_secs(2)));
     }
 }

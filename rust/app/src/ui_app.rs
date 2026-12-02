@@ -71,6 +71,10 @@ pub struct MainUi {
     /// The scene in the open dialog's preview, its frames on `preview_timer`, and what happened for the log.
     preview: Rc<RefCell<ScenePreview>>,
     preview_timer: slint::Timer,
+    /// 场景管理's ▶ 播放 / ⏸ 暂停, on the seconds since the window opened, and the sounds it asks of the runner.
+    play_button: RefCell<preview_play::PlayButton>,
+    tunes: RefCell<Vec<preview_play::TuneAsk>>,
+    opened_at: std::time::Instant,
     notes: RefCell<Vec<String>>,
 }
 
@@ -121,6 +125,9 @@ impl MainUi {
                 &app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref()).join("sample-lobby.jpg"),
             )))),
             preview_timer: slint::Timer::default(),
+            play_button: RefCell::default(),
+            tunes: RefCell::default(),
+            opened_at: std::time::Instant::now(),
             notes: RefCell::default(),
         };
         ui.refresh();
@@ -555,6 +562,7 @@ impl MainUi {
     fn close_current(&self) {
         self.preview_timer.stop();
         self.preview.borrow_mut().stop();
+        self.settle_tune();
         if let Some(opened) = self.current.borrow_mut().take() {
             (opened.close)();
         }
@@ -563,6 +571,33 @@ impl MainUi {
     /// What the open dialog is about, if any.
     pub fn about(&self) -> Option<About> {
         self.current.borrow().as_ref().map(|opened| opened.about.clone())
+    }
+
+    /// The sounds ▶ 播放 asked for since the last look, for the runner's player, taken once. ⏸ 暂停 turns back to ▶ at
+    /// the scene's end here too.
+    pub fn tunes(&self) -> Vec<preview_play::TuneAsk> {
+        let sounding = self.play_button.borrow().sounding(self.seconds());
+        self.show_sounding(sounding);
+        std::mem::take(&mut *self.tunes.borrow_mut())
+    }
+
+    fn seconds(&self) -> f64 {
+        self.opened_at.elapsed().as_secs_f64()
+    }
+
+    /// 场景管理's button as ⏸ 暂停 or ▶ 播放.
+    fn show_sounding(&self, on: bool) {
+        let label = self.current.borrow().as_ref().and_then(|opened| opened.sounding.clone());
+        if let Some(label) = label {
+            label(on);
+        }
+    }
+
+    /// Anything but ▶ 播放 in the preview: ▶'s music stops, the button reads ▶ again (ui_effects._settle).
+    fn settle_tune(&self) {
+        let stop = self.play_button.borrow_mut().settle(self.seconds());
+        self.tunes.borrow_mut().extend(stop);
+        self.show_sounding(false);
     }
 
     /// What happened that the log should keep (each preview click's outcome), taken once.
@@ -578,12 +613,39 @@ impl MainUi {
         let mut preview = self.preview.borrow_mut();
         let (what, played) = match event {
             UiEvent::GuestEdit(G::Play(key)) | UiEvent::Combo(C::Play(key)) | UiEvent::Scenes(S::Show(key)) => {
+                // A click plays its scene quietly: ▶'s music stops.
+                self.settle_tune();
                 (key.clone(), preview.start(crate::guestedit::shown(key)))
             }
             UiEvent::GuestEdit(G::Replay) | UiEvent::Combo(C::Replay) => ("replay".into(), preview.restart()),
             UiEvent::Scenes(S::Play) => {
                 let key = preview.key().map(str::to_string).unwrap_or_else(|| self.store.borrow().settings.quick_scene.clone());
-                (format!("{key} (▶ 播放, silent: its 配乐 is not wired yet)"), preview.start(crate::guestedit::shown(&key)))
+                let shown = crate::guestedit::shown(&key).to_string();
+                let now = self.seconds();
+                let (press, tune) = self.play_button.borrow_mut().press(&shown, now, stage::clock::duration(&shown));
+                match press {
+                    preview_play::Press::Pause(at) | preview_play::Press::GoOn(at) => {
+                        if matches!(press, preview_play::Press::Pause(_)) {
+                            preview.hold();
+                        } else {
+                            preview.go();
+                        }
+                        self.tunes.borrow_mut().push(tune);
+                        self.show_sounding(matches!(press, preview_play::Press::GoOn(_)));
+                        return Some(format!("Preview {key}: {press:?} at {at:.1} s, with its 配乐"));
+                    }
+                    preview_play::Press::Start => {
+                        let played = preview.start(&shown);
+                        if played.is_ok() {
+                            // The scene's 配乐 with it, at that 场景's 音量 (ui_effects._scene_started).
+                            self.tunes.borrow_mut().push(tune);
+                            self.show_sounding(true);
+                        } else {
+                            self.play_button.borrow_mut().settle(now);
+                        }
+                        (format!("{key} (▶ 播放, with its 配乐)"), played)
+                    }
+                }
             }
             _ => return None,
         };

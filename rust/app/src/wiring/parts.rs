@@ -47,6 +47,12 @@ impl Player for Sound {
     fn set_muted(&mut self, muted: bool) {
         self.0.set_muted(muted);
     }
+    fn preview_tune(&mut self, scene_key: &str, at: f64) {
+        self.0.music().preview(scene_key, at);
+    }
+    fn stop_tune(&mut self) {
+        self.0.stop();
+    }
 }
 
 /// The tray's words in the app's: a click on the icon or 显示主窗口 brings the window back, 退出 quits.

@@ -75,13 +75,15 @@ pub struct PipelineChecker {
     /// Hears the button's box as soon as a check finds the lobby, before it reads the names.
     pub placed: Option<std::sync::mpsc::Sender<Rect>>,
     loaded: Option<pipeline::Checker>,
+    /// The last glance's band and what it saw: an unchanged screen keeps that answer without reading it again.
+    last_glance: Option<(BandSignature, bool)>,
     /// No models because the zip was not unpacked (startup::unzip_first): checks say 请先把压缩包全部解压，再运行.
     pub unzip: bool,
 }
 
 impl PipelineChecker {
     pub fn new(library: PathBuf, models: Option<pipeline::ModelDirs>, threads: usize, lists: SharedLists) -> Self {
-        PipelineChecker { library, models, threads, lists, origin: desktop_origin, placed: None, loaded: None, unzip: false }
+        PipelineChecker { library, models, threads, lists, origin: desktop_origin, placed: None, loaded: None, last_glance: None, unzip: false }
     }
 
     fn checker(&mut self) -> Result<&mut pipeline::Checker, CheckError> {
@@ -200,7 +202,22 @@ impl Checker for PipelineChecker {
         Ok(convert(&found, &lists, origin))
     }
 
+    /// _glance_job: an unchanged top band keeps the last answer, so 自动检查 does not read the screen every 400 ms.
     fn glance(&mut self, band: &Frame) -> Result<bool, CheckError> {
+        let signature = band_signature(band);
+        if let Some((last, seen)) = &self.last_glance {
+            if same_band(last, &signature) {
+                return Ok(*seen);
+            }
+        }
+        let seen = self.read_title(band)?;
+        self.last_glance = Some((signature, seen));
+        Ok(seen)
+    }
+}
+
+impl PipelineChecker {
+    fn read_title(&mut self, band: &Frame) -> Result<bool, CheckError> {
         let rgb = mat(band)?;
         let engine = &mut self.checker()?.engine;
         let (small, _) = pipeline::image::downscale(&rgb, 960).map_err(failed)?;
@@ -208,6 +225,42 @@ impl Checker for PipelineChecker {
         let lines = engine.read_tallest_lines(&bgr, pipeline::engine::TITLE_CANDIDATES).map_err(failed)?;
         Ok(lobby::contains_title(&lines))
     }
+}
+
+/// A tiny gray copy of a band (pipeline.band_signature): every (height / 36)th row and (width / 160)th column, each
+/// cell the mean of its three colours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BandSignature {
+    pub rows: usize,
+    pub cols: usize,
+    pub cells: Vec<f32>,
+}
+
+pub fn band_signature(band: &Frame) -> BandSignature {
+    let (step_y, step_x) = ((band.height / 36).max(1), (band.width / 160).max(1));
+    let mut cells = Vec::new();
+    let (mut rows, mut cols) = (0, 0);
+    for y in (0..band.height).step_by(step_y) {
+        rows += 1;
+        cols = 0;
+        for x in (0..band.width).step_by(step_x) {
+            let at = (y * band.width + x) * 3;
+            let Some(px) = band.rgb.get(at..at + 3) else { continue };
+            cells.push(px.iter().map(|&v| f32::from(v)).sum::<f32>() / 3.0);
+            cols += 1;
+        }
+    }
+    BandSignature { rows, cols, cells }
+}
+
+/// pipeline.same_band: the band is unchanged (a mean difference under one gray level), so the last glance still
+/// holds. A title appearing changes it a lot.
+pub fn same_band(previous: &BandSignature, current: &BandSignature) -> bool {
+    if (previous.rows, previous.cols) != (current.rows, current.cols) || current.cells.is_empty() || previous.cells.len() != current.cells.len() {
+        return false;
+    }
+    let total: f32 = previous.cells.iter().zip(&current.cells).map(|(a, b)| (a - b).abs()).sum();
+    total / (current.cells.len() as f32) < 1.0
 }
 
 /// A (left, top, right, bottom) box in the copy's pixels, on the virtual desktop.
@@ -267,6 +320,7 @@ pub fn convert(found: &pipeline::CheckResult, lists: &Lists, origin: (i32, i32))
         hits,
         button_box: found.button_box.map(|bbox| desktop_rect(px(bbox), origin)),
         game_box: found.game_box.map(|bbox| desktop_rect(bbox, origin)),
+        game_area: None,
         message: found.message.clone(),
         seats,
         likes,

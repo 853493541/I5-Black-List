@@ -59,7 +59,7 @@ pub fn assemble(store: &Rc<RefCell<Store>>, install: Option<&Path>, log: &AppLog
     player.0.set_muted(store.borrow().settings.sound_muted);
     let (sender, tray_actions) = channel::<TrayAction>();
     let ports = Ports {
-        overlay: overlay(),
+        overlay: overlay(log),
         notice: Box::new(Quiet),
         scenes: scenes(),
         player: Box::new(player),
@@ -69,12 +69,12 @@ pub fn assemble(store: &Rc<RefCell<Store>>, install: Option<&Path>, log: &AppLog
 }
 
 #[cfg(windows)]
-fn overlay() -> Box<dyn Overlay> {
-    Box::new(super::marks::ScreenMarks::default())
+fn overlay(log: &AppLog) -> Box<dyn Overlay> {
+    Box::new(super::marks::ScreenMarks::new(log.copy()))
 }
 
 #[cfg(not(windows))]
-fn overlay() -> Box<dyn Overlay> {
+fn overlay(_log: &AppLog) -> Box<dyn Overlay> {
     Box::new(Quiet)
 }
 

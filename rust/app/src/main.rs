@@ -297,6 +297,9 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
                 pumped.borrow().log.info(&ui_events::log_line(&event));
             }
         }
+        for ask in pages.tunes() {
+            pumped.borrow_mut().preview_tune(&ask);
+        }
         for note in pages.notes() {
             pumped.borrow().log.info(&note);
         }

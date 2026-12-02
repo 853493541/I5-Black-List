@@ -40,6 +40,9 @@ pub struct CheckResult {
     pub button_box: Option<Rect>,
     /// The game's picture on the screen.
     pub game_box: Option<Rect>,
+    /// Where the game is drawn, for the border and the scenes (ui._game_area): the window under the button, cut to its
+    /// screen; None where no window was asked (off Windows, tests), and the lobby's `game_box` places them.
+    pub game_area: Option<Rect>,
     pub message: String,
     /// Every seat as the marks show it, on the virtual desktop.
     pub seats: Vec<SeatMark>,
@@ -161,6 +164,10 @@ pub trait Player {
     fn play_tune(&mut self, scene_key: &str);
     fn play_alert(&mut self);
     fn set_muted(&mut self, muted: bool);
+    /// 场景管理's ▶ 播放: a scene's sound from `at` seconds in, at its 音量 (ui_music.preview).
+    fn preview_tune(&mut self, _scene_key: &str, _at: f64) {}
+    /// ⏸ 暂停, or the dialog closed: the music stops.
+    fn stop_tune(&mut self) {}
 }
 
 /// The corner message (ui_notice): 基础模式's whole answer, and a manual check's 没有找到大厅 / 检查失败.

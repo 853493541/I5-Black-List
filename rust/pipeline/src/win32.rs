@@ -3,11 +3,13 @@
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, GetMonitorInfoW, MonitorFromPoint, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{
-    ChildWindowFromPointEx, GetClientRect, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
+    ChildWindowFromPointEx, GetClientRect, GetCursorPos, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT,
     GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
@@ -124,4 +126,20 @@ pub fn inner_rect_of(hwnd: isize, x: i32, y: i32) -> Option<ScreenRect> {
 pub fn exclusive_fullscreen() -> bool {
     // SAFETY: a state query with no arguments.
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// The whole screen (monitor) at (x, y), or the nearest one, in desktop pixels: what Qt's screenAt().geometry() is.
+pub fn monitor_at(x: i32, y: i32) -> Option<ScreenRect> {
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: looks a monitor up by a point and reads its rect into a local.
+    let found = unsafe { GetMonitorInfoW(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), &mut info) };
+    let r = info.rcMonitor;
+    (found.as_bool() && r.right > r.left && r.bottom > r.top).then_some([r.left as i64, r.top as i64, r.right as i64, r.bottom as i64])
+}
+
+/// Where the pointer is, in desktop pixels (QCursor.pos()).
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    // SAFETY: fills a local point.
+    unsafe { GetCursorPos(&mut point) }.ok().map(|()| (point.x, point.y))
 }
