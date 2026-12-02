@@ -67,6 +67,19 @@ pub const FOLLOW_MS: u64 = 3_000;
 pub const WATCH_MS: u64 = 2_000;
 
 impl LivehimeState {
+    /// win::livehime's answer (`livehime.status`); None, not known yet, says nothing.
+    pub fn from_status(status: Option<win::livehime::Status>) -> LivehimeState {
+        use win::livehime::Status;
+        match status {
+            None => Self::Found(SceneIssue::Unknown),
+            Some(Status::Ok) => Self::Capturing,
+            Some(Status::Closed) => Self::NotFound,
+            Some(Status::Missing) => Self::Found(SceneIssue::Missing),
+            Some(Status::Hidden) => Self::Found(SceneIssue::Hidden),
+            Some(Status::Behind) => Self::Found(SceneIssue::Behind),
+        }
+    }
+
     /// The Python key of this state (`livehime.OK` …), "" where Python has none.
     pub fn key(&self) -> &'static str {
         match self {

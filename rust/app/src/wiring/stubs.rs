@@ -196,6 +196,11 @@ pub enum TrayAction {
 /// The tray (win::tray). Whether the icon is up; a real tray sends `TrayAction`s on the channel it was given.
 pub trait Tray {
     fn visible(&self) -> bool;
+    /// Whether there is a tray icon to stay in, shown now or once the taskbar is up (at 开机启动 it may not be yet):
+    /// run_app's `window.tray is not None`.
+    fn exists(&self) -> bool {
+        self.visible()
+    }
 }
 
 /// 直播姬's state for 直播模式 (livehime.status).

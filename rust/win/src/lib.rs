@@ -11,6 +11,7 @@ pub mod hotkey;
 pub mod instance;
 pub mod livehime;
 pub mod settle;
+pub mod theme;
 pub mod tray;
 pub mod wgc;
 

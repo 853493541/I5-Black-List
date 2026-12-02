@@ -73,6 +73,13 @@ pub struct StreamState {
     pub ok: bool,
 }
 
+/// The 直播模式 row's state from 直播姬's (stream::row_status): its words before the comma, green only when it shows
+/// 直播画面; None while 直播模式 is off or nothing is known.
+pub fn stream_state(stream_on: bool, livehime: Option<&crate::stream::LivehimeState>) -> Option<StreamState> {
+    let (words, tone) = crate::stream::row_status(stream_on, livehime?)?;
+    Some(StreamState { words, ok: tone == crate::stream::Tone::Ok })
+}
+
 /// Everything the frame shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShellModel {
@@ -125,7 +132,7 @@ impl ShellModel {
             hotkey_note: String::new(),
             stream_on: !settings.stream_mode.is_empty(),
             stream: None,
-            dark: settings.appearance == "dark",
+            dark: win::theme::wants_dark(&settings.appearance, win::theme::system_is_dark),
             version: String::new(),
         }
     }

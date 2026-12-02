@@ -63,6 +63,8 @@ pub struct MainUi {
     key_note: RefCell<String>,
     /// A check's problem, over the pill until checks work again (Flow::problem).
     problem: RefCell<Option<app::wiring::flow::Problem>>,
+    /// 直播姬's state beside 直播模式 (_check_stream_setup), as last looked at.
+    livehime: RefCell<Option<crate::stream::LivehimeState>>,
     /// The scene in the open dialog's preview, its frames on `preview_timer`, and what happened for the log.
     preview: Rc<RefCell<ScenePreview>>,
     preview_timer: slint::Timer,
@@ -109,6 +111,7 @@ impl MainUi {
             hotkey_waiting: std::cell::Cell::new(false),
             key_note: RefCell::default(),
             problem: RefCell::default(),
+            livehime: RefCell::default(),
             preview: Rc::new(RefCell::new(ScenePreview::new(preview_play::lobby(
                 &app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref()).join("sample-lobby.jpg"),
             )))),
@@ -131,6 +134,7 @@ impl MainUi {
         model.guests_count = store.likes.len();
         model.page = crate::shell::Page::from_index(self.window.get_page()).unwrap_or(model.page);
         model.show_problem(self.problem.borrow().as_ref());
+        model.stream = crate::shell::stream_state(model.stream_on, self.livehime.borrow().as_ref());
         crate::shell::apply(&self.window, &model);
         history::fill(&self.window, &store, &self.history.borrow(), now());
         self.list.refresh(&self.window, &store);
@@ -151,6 +155,22 @@ impl MainUi {
         model.show_problem(problem);
         crate::shell::apply_status(&self.window, &model);
         Some(model.status_text)
+    }
+
+    /// 直播姬's state, looked at every 2 s while 直播模式 is on (None: off, or no 直播姬 log): the row's words change
+    /// only when it does. Returns the new state's key for the log ("" says nothing).
+    pub fn show_livehime(&self, state: Option<crate::stream::LivehimeState>) -> Option<&'static str> {
+        if *self.livehime.borrow() == state {
+            return None;
+        }
+        let key = state.as_ref().map(|s| s.key()).unwrap_or_default();
+        let on = !self.store.borrow().settings.stream_mode.is_empty();
+        let shown = crate::shell::stream_state(on, state.as_ref());
+        *self.livehime.borrow_mut() = state;
+        let (words, ok) = shown.as_ref().map(|s| (s.words.as_str(), s.ok)).unwrap_or(("", false));
+        self.window.set_stream_state(words.into());
+        self.window.set_stream_ok(ok);
+        Some(key)
     }
 
     /// 使用声明 to agree to, over the window, when this data folder has not agreed yet (show_first_run_guide): no

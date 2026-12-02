@@ -181,7 +181,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     parts.ports.notice = Box::new(corner_port::CornerPort::new());
     let screen_marks = std::mem::replace(&mut parts.ports.overlay, Box::new(app::wiring::stubs::Quiet));
     parts.ports.overlay = Box::new(stream_marks::WithStream::new(screen_marks, store.clone()));
-    let tray_visible = parts.tray.visible();
+    // Whether there is a tray, not whether its icon is up yet: at 开机启动 the taskbar may come after the app.
+    let tray_visible = parts.tray.exists();
     // The real app's run is the only one that makes a sound (ui_music.allow_sound); BLACKLIST_DETECT_SILENT=1 keeps a
     // test run of the exe quiet.
     if std::env::var("BLACKLIST_DETECT_SILENT").as_deref() != Ok("1") {
@@ -246,6 +247,15 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         slint::CloseRequestResponse::HideWindow
     });
     let launches = second_launches(&runner.borrow().log);
+    // 直播模式: 直播姬's state in its row, looked at every 2 s while it is on (ui.py _stream_watch, _check_stream_setup).
+    let stream_watch = slint::Timer::default();
+    let (watched, stream_pages, mut look) = (runner.clone(), ui.clone(), livehime_look());
+    stream_watch.start(slint::TimerMode::Repeated, Duration::from_millis(stream::WATCH_MS), move || {
+        let on = !watched.borrow().store.borrow().settings.stream_mode.is_empty();
+        if let Some(key) = stream_pages.show_livehime(if on { look() } else { None }).filter(|key| !key.is_empty()) {
+            watched.borrow().log.info(&format!("直播模式 in 直播姬: {key}."));
+        }
+    });
     let timer = slint::Timer::default();
     let (pumped, shown) = (runner.clone(), window.as_weak());
     let pages = ui.clone();
@@ -317,6 +327,21 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     timer.stop();
     runner.borrow_mut().quit(0);
     Ok(())
+}
+
+/// One look at 直播姬 (_check_stream_setup): nothing while it has no log (never set up on this PC).
+#[cfg(windows)]
+fn livehime_look() -> impl FnMut() -> Option<stream::LivehimeState> {
+    let mut watch = win::livehime::SceneWatch::new(None);
+    move || {
+        let found = win::livehime::log_path().is_file();
+        found.then(|| stream::LivehimeState::from_status(win::livehime::desktop::header_status(stream::TITLE, &mut watch, None)))
+    }
+}
+
+#[cfg(not(windows))]
+fn livehime_look() -> impl FnMut() -> Option<stream::LivehimeState> {
+    || None
 }
 
 /// What each second launch says on the pipe (listen_for_instances): without it a second launch found no answer, waited
