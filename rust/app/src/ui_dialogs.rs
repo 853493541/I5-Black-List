@@ -134,6 +134,15 @@ fn taken(store: &Store, except: Option<usize>) -> Vec<String> {
     names.map(|(_, entry)| common::text::fold(&entry.name)).collect()
 }
 
+/// 编辑's name field: what it shows, and the real name kept behind a masked one (`masked` is 直播模式 or the eye).
+pub fn name_field(name: Option<&str>, masked: bool) -> (String, Option<String>) {
+    match name {
+        Some(name) if masked && !name.is_empty() => (crate::stream::masked_name(name), Some(name.to_string())),
+        Some(name) => (name.to_string(), None),
+        None => (String::new(), None),
+    }
+}
+
 /// 添加 (with `tag` ticked) or 编辑 entry `edit`.
 pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Result<Opened, PlatformError> {
     let ui = AddNameDialog::new()?;
@@ -147,9 +156,20 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
     if let Some(entry) = entry {
         ui.set_heading("编辑".into());
         ui.set_allow_delete(true);
-        ui.set_name(entry.name.as_str().into());
         ui.set_detail(entry.reason.as_str().into());
     }
+    // 直播模式 (or the eye): the name shows masked and read-only until the eye at its end shows it (ui_dialogs.py).
+    let (shown, hidden) = name_field(entry.map(|entry| entry.name.as_str()), crate::list::ops::names_hidden(store));
+    ui.set_name(shown.into());
+    ui.set_masked(hidden.is_some());
+    let hidden = Rc::new(RefCell::new(hidden));
+    let (weak, held) = (ui.as_weak(), hidden.clone());
+    ui.on_reveal(move || {
+        if let (Some(ui), Some(name)) = (weak.upgrade(), held.borrow_mut().take()) {
+            ui.set_name(name.into());
+            ui.set_masked(false);
+        }
+    });
     ui.set_tag_lines(models::tag_lines(&models::name_chips(&catalog, &ticked.borrow()), NAME_TAG_ROOM));
     let (weak, held, chips) = (ui.as_weak(), ticked.clone(), catalog.clone());
     ui.on_toggled(move |tag| {
@@ -171,11 +191,13 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
     let (weak, names, bus_save) = (ui.as_weak(), taken(store, edit), bus.clone());
     ui.on_save(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let problem = models::name_problem(&ui.get_name(), &names);
+        // Still masked: the real name is kept (ui_dialogs.py name()).
+        let name = hidden.borrow().clone().unwrap_or_else(|| ui.get_name().to_string());
+        let problem = models::name_problem(&name, &names);
         ui.set_name_error(problem.into());
         if problem.is_empty() {
             let tags = data::store::text::order_tags(&ticked.borrow(), &catalog);
-            let action = DialogAction::SaveName { name: ui.get_name().to_string(), tags, detail: ui.get_detail().to_string() };
+            let action = DialogAction::SaveName { name, tags, detail: ui.get_detail().to_string() };
             bus_save.send(UiEvent::Dialog(action));
         }
     });
@@ -379,4 +401,17 @@ pub fn stream_guide(bus: &Bus) -> Result<Opened, PlatformError> {
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     opened(ui, About::Info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_masks_the_name_on_stream_and_keeps_the_real_one() {
+        // 编辑 in 直播模式 showed the 黑名单 name in full, on stream.
+        assert_eq!(name_field(Some("示例坏人"), true), ("示***".to_string(), Some("示例坏人".to_string())));
+        assert_eq!(name_field(Some("示例坏人"), false), ("示例坏人".to_string(), None));
+        assert_eq!(name_field(None, true), (String::new(), None), "添加 starts empty");
+    }
 }
