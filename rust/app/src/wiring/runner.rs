@@ -370,7 +370,9 @@ impl Runner {
     pub fn quit(&mut self, code: i32) {
         self.flow.hide_marks();
         self.flow.ports.scenes.stop();
-        self.worker.stop();
+        if !self.worker.stop() {
+            self.log.warn("The check thread was still running at exit.");
+        }
         self.flush_log();
         self.log.info(&format!("Exit {code}"));
         data::logs::mark_closed(&self.root);
