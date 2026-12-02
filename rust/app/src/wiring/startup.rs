@@ -5,7 +5,9 @@ use data::logs::{format_line, log_dir, mark_closed, mark_running, RotatingLog};
 use data::store::{files, Clock, Store};
 use std::path::{Path, PathBuf};
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The app's version as v1.0.1 writes it ("v1.0.1"), from blacklist_detect/__init__.py (build.rs): the update check,
+/// 关于 and env_checked compare with it.
+pub const VERSION: &str = env!("APP_VERSION");
 /// Started with Windows (autostart.BACKGROUND): stay in the tray.
 pub const BACKGROUND: &str = "--background";
 /// Run the start-up steps, then quit before any window opens (the CI start-up test).
@@ -312,6 +314,20 @@ fn find_model_dir(root: &Path, kind: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_reports_the_version_the_release_carries() {
+        // It once said 0.1.0 (the crate's version): every start offered its own release as 发现新版本, and the restart
+        // count never went (confirm_started clears it only once the running version reaches the counted one).
+        let init = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blacklist_detect/__init__.py"));
+        assert!(init.unwrap().contains(&format!("__version__ = \"{VERSION}\"")), "{VERSION}");
+        let parsed = data::update::parse_version(VERSION);
+        assert!(VERSION.starts_with('v') && parsed >= vec![1, 0, 1], "{VERSION}");
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(data::update::stage::TRIES), r#"{"version": "v1.0.1", "count": 2, "at": 0}"#).unwrap();
+        data::update::stage::confirm_started(Some(dir.path()), VERSION);
+        assert!(!dir.path().join(data::update::stage::TRIES).exists(), "update.tries goes once the update is in");
+    }
 
     #[test]
     fn an_exe_run_from_inside_the_zip_asks_to_unpack_it_first() {

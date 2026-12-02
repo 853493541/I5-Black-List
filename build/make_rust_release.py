@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
-from blacklist_detect import updater  # noqa: E402
+from blacklist_detect import __version__, updater  # noqa: E402
 
 FOLDER = updater.FOLDER
 LAUNCHER = "模仿者小工具.exe"
@@ -101,6 +101,11 @@ def foreign_imports(exe: Path) -> list[str] | None:
     if names is None:
         return None
     return sorted(name for name in names if name not in SYSTEM_DLLS and not name.startswith(("api-ms-win-", "ext-ms-")))
+
+
+def reports_version(exe: Path, version: str) -> bool:
+    """The exe carries version as its own (rust/app/build.rs bakes blacklist_detect.__version__ into it)."""
+    return version.encode("utf-8") in exe.read_bytes()
 
 
 def lay_out(stage: Path, args: argparse.Namespace) -> list[str]:
@@ -182,7 +187,8 @@ def sign(update: Path, args: argparse.Namespace) -> tuple[bytes, str]:
 
 def parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--version", required=True, help="the Rust app's version, e.g. v2.0.0")
+    parser.add_argument("--version", default=__version__, help="the Rust app's version; default blacklist_detect.__version__, "
+                        "which the exe reports (rust/app/build.rs)")
     parser.add_argument("--app-exe", type=Path, required=True)
     parser.add_argument("--onnxruntime", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True, help="one folder per model, each with inference.onnx")
@@ -194,6 +200,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--public-key", default=updater.PUBLIC_KEY, help="for tests only: a throwaway key's public half")
     parser.add_argument("--out", type=Path, default=REPO / "dist" / "release")
     parser.add_argument("--allow-non-pe", action="store_true", help="for tests on Linux: the app exe may be an ELF stand-in")
+    parser.add_argument("--any-version", action="store_true", help="for tests: the app exe is a stand-in that reports no version")
     args = parser.parse_args(argv)
     if args.notes is None:
         notes = REPO / "build" / "notes" / f"{args.version}.txt"
@@ -208,6 +215,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"{args.app_exe} is not a Windows exe.")
     if foreign:
         raise SystemExit(f"The app exe imports DLLs a clean Windows 10 lacks: {foreign}")
+    if not (args.allow_non_pe or args.any_version) and not reports_version(args.app_exe, args.version):
+        raise SystemExit(f"{args.app_exe} does not report {args.version}: it would offer itself as an update. Build it from the "
+                         f"commit whose blacklist_detect/__init__.py says {args.version}.")
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         files = lay_out(Path(temp), args)

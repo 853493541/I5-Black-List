@@ -108,7 +108,7 @@ def make_release(work: Path, probe: Path, launcher: Path | None) -> str:
     out = work / "release"
     command = [sys.executable, str(REPO / "build" / "make_rust_release.py"), "--version", VERSION, "--app-exe", str(probe),
                "--onnxruntime", str(inputs / "onnxruntime.dll"), "--models", str(inputs / "models"), "--key", str(pem),
-               "--public-key", public, "--out", str(out), "--notes", "换成新版程序，更快更小"]
+               "--public-key", public, "--out", str(out), "--notes", "换成新版程序，更快更小", "--any-version"]
     if launcher is not None:
         command += ["--launcher", str(launcher)]
     if os.name != "nt":
