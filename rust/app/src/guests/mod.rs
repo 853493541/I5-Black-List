@@ -49,6 +49,8 @@ pub enum GuestAction {
     Move { index: usize, to: usize },
     CopyList,
     ClearList,
+    /// 清空嘉宾's 确定: every 嘉宾 goes (the 组合 and 我 stay).
+    Clear,
 }
 
 /// What a 嘉宾 action did to the store (ui_likes.py): whether the lists changed, the toast, and text for the clipboard.
@@ -92,6 +94,13 @@ pub fn effect(store: &mut data::store::Store, action: &GuestAction) -> Option<st
                 return None;
             }
             Ok(Done { changed: false, say: format!("已复制 {count} 人"), copy: Some(model::share_likes(&store.likes)) })
+        }
+        GuestAction::Clear => {
+            let count = store.likes.len();
+            if count == 0 {
+                return None;
+            }
+            store.clear_likes().map(|()| Done { changed: true, say: format!("已清空 {count} 人"), copy: None })
         }
         _ => return None,
     })

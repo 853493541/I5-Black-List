@@ -43,6 +43,8 @@ pub enum Action {
     ShowDisclaimer,
     /// 清空数据 › 清空: ask [`rows::RESET_CONFIRM`] first, then `Store::reset` and start over.
     AskReset,
+    /// 清空数据's 确定: `Store::reset` (backups/ stays), then the app starts over (sound, 开机启动, hotkeys).
+    Reset,
 }
 
 /// The action for a dropdown choice (`value` set) or a button press (`value` None).
@@ -85,6 +87,10 @@ pub fn apply(store: &mut Store, action: Action) -> std::io::Result<Applied> {
             store.settings.appearance = appearance.clone();
         }
         Action::SetAppearance(_) => return Ok(Applied::Saved),
+        Action::Reset => {
+            store.reset()?;
+            return Ok(Applied::ForApp(Action::Reset));
+        }
         other => return Ok(Applied::ForApp(other)),
     }
     store.save_settings()?;

@@ -298,6 +298,10 @@ impl MainUi {
                 }
             }
             UiEvent::History(HistoryAction::Delete(scan)) => store.remove_scan(*scan),
+            UiEvent::History(HistoryAction::Clear) => {
+                store.clear_scans();
+                self.history.borrow_mut().picked = 0;
+            }
             UiEvent::List(action @ (ListAction::Clear | ListAction::RemoveTag(_) | ListAction::Delete(_))) => {
                 let outcome = self.list.apply(&mut store, &mut self.undo.borrow_mut(), action).ok()?;
                 if let Some(outcome) = outcome {
@@ -306,6 +310,12 @@ impl MainUi {
             }
             UiEvent::Settings(action) => match crate::settings::apply(&mut store, action.clone()).ok()? {
                 crate::settings::Applied::Saved => {}
+                crate::settings::Applied::ForApp(crate::settings::Action::Reset) => {
+                    // 清空数据: the store is new; nothing older can be put back. The runner does the app's side.
+                    self.undo.borrow_mut().drop_it();
+                    *self.history.borrow_mut() = history::View::default();
+                    return None;
+                }
                 crate::settings::Applied::ForApp(_) => return None,
             },
             UiEvent::Shell(ShellAction::RenamePlayer(name)) => {
@@ -602,3 +612,7 @@ pub fn question(store: &Store, yes: &Yes) -> String {
 #[cfg(test)]
 #[path = "ui_app_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ui_app_lists_tests.rs"]
+mod lists_tests;

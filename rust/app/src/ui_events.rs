@@ -78,8 +78,9 @@ impl Yes {
         match self {
             Yes::ClearList => Some(UiEvent::List(ListAction::Clear)),
             Yes::RemoveTag(tag) => Some(UiEvent::List(ListAction::RemoveTag(tag.clone()))),
-            // Done by the wiring itself (no area action for them).
-            Yes::ClearRecords | Yes::ClearGuests | Yes::Reset => None,
+            Yes::ClearRecords => Some(UiEvent::History(HistoryAction::Clear)),
+            Yes::ClearGuests => Some(UiEvent::Guests(GuestAction::Clear)),
+            Yes::Reset => Some(UiEvent::Settings(SettingsAction::Reset)),
         }
     }
 }
@@ -198,6 +199,10 @@ mod tests {
         assert_eq!((heading.as_str(), body.as_str()), ("删除标签", "RemoveTag(\"挂机\")?"));
         assert_eq!(yes.event(), Some(UiEvent::List(ListAction::RemoveTag("挂机".into()))));
         assert_eq!(Yes::ClearList.event(), Some(UiEvent::List(ListAction::Clear)));
+        // 清空记录, 清空嘉宾 and 清空数据 did nothing after 确定: each yes must reach an action.
+        assert_eq!(Yes::ClearRecords.event(), Some(UiEvent::History(HistoryAction::Clear)));
+        assert_eq!(Yes::ClearGuests.event(), Some(UiEvent::Guests(GuestAction::Clear)));
+        assert_eq!(Yes::Reset.event(), Some(UiEvent::Settings(SettingsAction::Reset)));
     }
 
     #[test]

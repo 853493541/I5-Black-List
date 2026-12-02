@@ -47,6 +47,8 @@ pub enum HistoryAction {
     Delete(usize),
     /// 更多 › 清空记录: ask first.
     AskClear,
+    /// 清空记录's 确定: every check goes.
+    Clear,
 }
 
 /// How a seat reads.
