@@ -48,6 +48,8 @@ export component StreamGuideDialog inherits Window {
     preferred-width: 717px;
     preferred-height: 446px;
     background: p.surface;
+    // Without it the Chinese fell back to a font that lacks some of these characters (观, 设).
+    default-font-family: "Microsoft YaHei";
     init => { StreamTones.dark = dark; }
     VerticalLayout {
         VerticalLayout {

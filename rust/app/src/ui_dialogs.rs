@@ -14,7 +14,7 @@ use slint::{ComponentHandle, PlatformError};
 use crate::dialogs::{models, DialogAction};
 use crate::guestedit::dialogs::{self as edit, GuestFields, ManagerState, Person};
 use crate::ui_events::{Bus, UiEvent};
-use crate::{AddNameDialog, BatchAddDialog, PictureGuideDialog, StreamGuideDialog, TagSuggestDialog};
+use crate::{AddNameDialog, BatchAddDialog, PictureGuideDialog, TagSuggestDialog};
 
 /// The width 添加's tag chips wrap in (as the dialogs' own pictures use).
 const NAME_TAG_ROOM: f32 = 392.0;
@@ -49,18 +49,6 @@ fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, P
     // (CI run 44490460111, style 0x16cf0000).
     ui.show()?;
     place(ui.window());
-    let weak = ui.as_weak();
-    let close = Box::new(move || {
-        if let Some(ui) = weak.upgrade() {
-            let _ = ui.hide();
-        }
-    });
-    Ok(Opened { about, close, frame: None, _keep: Box::new(ui) })
-}
-
-/// A dialog with a frame of its own, shown where the system puts it.
-fn opened_framed<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, PlatformError> {
-    ui.show()?;
     let weak = ui.as_weak();
     let close = Box::new(move || {
         if let Some(ui) = weak.upgrade() {
@@ -383,11 +371,13 @@ pub fn display_guide(bus: &Bus) -> Result<Opened, PlatformError> {
     opened(ui, About::Info)
 }
 
-/// 直播模式 › ⓘ.
-// Keeps its own frame and size (no backdrop of its own): shown as it is, not laid over the main window.
+/// 直播模式 › ⓘ: what viewers see and how to add the window in 直播姬, a card laid over the main window as v1.0.1's
+/// PictureGuideDialog is (its own framed window drew some characters in a font without them and cut the card off).
 pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
-    let ui = StreamGuideDialog::new()?;
+    let ui = PictureGuideDialog::new()?;
+    ui.set_which("stream".into());
     ui.set_dark(dark);
     ui.on_done(send(bus, DialogAction::Closed));
-    opened_framed(ui, About::Info)
+    ui.on_closed(send(bus, DialogAction::Closed));
+    opened(ui, About::Info)
 }
