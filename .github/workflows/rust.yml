@@ -261,6 +261,8 @@ jobs:
           name: app-windows-release
           path: ${{ runner.temp }}/app
       - name: Lay out the release with a throwaway key
+        env:
+          PYTHONUTF8: "1"
         run: |
           python -m pip install -q cryptography==50.0.2 onnxruntime==1.32.0
           python build/build_launcher.py

@@ -159,12 +159,16 @@ def run_once(exe: str, appdata: Path, report: Path, label: str) -> None:
     from drive import App, auto, center, click, own_windows, user32
 
     home = appdata.parent
-    env = dict(os.environ, APPDATA=str(appdata), LOCALAPPDATA=str(home), USERPROFILE=str(home), BLACKLIST_DETECT_SILENT="1")
+    env = dict(os.environ, APPDATA=str(appdata), LOCALAPPDATA=str(home), USERPROFILE=str(home), BLACKLIST_DETECT_SILENT="1",
+               RUST_BACKTRACE="1")
     env.pop("BLACKLIST_DETECT_SOUND", None)
     app = App.__new__(App)
     app.home, app.out, app.data = home, report, appdata / FOLDER
     app.log, app.main, app.hwnd = app.data / "logs" / "app.log", None, 0
-    app.proc = subprocess.Popen([exe], env=env, cwd=str(home))
+    report.mkdir(parents=True, exist_ok=True)
+    errors = report / f"{label}-stderr.txt"
+    with open(errors, "wb") as err:
+        app.proc = subprocess.Popen([exe], env=env, cwd=str(home), stderr=err)
     try:
         started = app.find_main()
         record(f"{label}: the app starts", started, f"notes {drive.notes[-3:]}")
@@ -200,6 +204,7 @@ def run_once(exe: str, appdata: Path, report: Path, label: str) -> None:
         if not quit_ok or took > 10:
             tail = app.log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:] if app.log.is_file() else []
             print(f"--- {label}: the app's log, last lines\n" + "\n".join(tail), flush=True)
+            print(f"--- {label}: what the app wrote to stderr\n" + errors.read_text(encoding="utf-8", errors="replace")[-3000:], flush=True)
     finally:
         if app.proc.poll() is None:
             app.proc.kill()

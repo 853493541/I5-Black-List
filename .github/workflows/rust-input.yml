@@ -311,8 +311,21 @@ jobs:
         if: always()
         working-directory: .
         run: |
+          # A crash of the app is kept as a dump by Windows Error Reporting and its stack printed below.
+          dumps="$RUNNER_TEMP/dumps"; mkdir -p "$dumps"
+          key='HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\blacklist-detect.exe'
+          MSYS2_ARG_CONV_EXCL='*' reg add "$key" /v DumpFolder /t REG_EXPAND_SZ /d "$(cygpath -w "$dumps")" /f
+          MSYS2_ARG_CONV_EXCL='*' reg add "$key" /v DumpType /t REG_DWORD /d 1 /f
+          status=0
           python -I rust/app/input_test/upgrade.py check "$GITHUB_WORKSPACE/rust/target/release/blacklist-detect.exe" \
-            "$RUNNER_TEMP/v1-shots/upgrade" "$RUNNER_TEMP/upgrade-work" "$RUNNER_TEMP/input-report/upgrade"
+            "$RUNNER_TEMP/v1-shots/upgrade" "$RUNNER_TEMP/upgrade-work" "$RUNNER_TEMP/input-report/upgrade" || status=$?
+          cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
+          for dump in $(ls "$dumps"/*.dmp 2>/dev/null | head -1); do
+            echo "--- crash dump $(basename "$dump"): the faulting thread"
+            "$cdb" -z "$(cygpath -w "$dump")" -y "$(cygpath -w "$GITHUB_WORKSPACE/rust/target/release")" \
+              -c ".ecxr; kn 40; !analyze -v; q" 2>&1 | grep -vE '^\s*$|Symbol search path|Executable search path' | tail -120
+          done
+          exit $status
       - name: Failures (the last lines of the log)
         if: always()
         working-directory: .
