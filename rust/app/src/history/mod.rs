@@ -130,6 +130,16 @@ fn entries(names: impl Iterator<Item = String>) -> Vec<lobby::model::Entry> {
 
 /// The seats of check `scan`, as _set_history_seat shows them: the 嘉宾's 昵称, masked 黑名单 names in 直播模式.
 pub fn seats(store: &Store, scan: usize) -> Vec<(String, Tone)> {
+    read_seats(store, scan).into_iter().map(|(shown, tone, _)| (shown, tone)).collect()
+}
+
+/// Seat `seat` of check `scan`: its tone and, on a list, the entry's or 嘉宾's index in the store (what a click
+/// opens: the shown name can be masked or a 昵称, so it is never looked up by what shows).
+pub fn seat_at(store: &Store, scan: usize, seat: usize) -> Option<(Tone, Option<usize>)> {
+    read_seats(store, scan).into_iter().nth(seat).map(|(_, tone, index)| (tone, index))
+}
+
+fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>)> {
     let Some(scan) = store.scans.get(scan) else {
         return Vec::new();
     };
@@ -141,23 +151,23 @@ pub fn seats(store: &Store, scan: usize) -> Vec<(String, Tone)> {
         .iter()
         .map(|seat| {
             if seat.unclear || seat.name.trim().is_empty() {
-                return ("未识别".to_string(), Tone::Unclear);
+                return ("未识别".to_string(), Tone::Unclear, None);
             }
             let read = label(&seat.name);
             if let Some(hit) = match_label(&read, &listed).first() {
                 let shown = store.entries[hit.index].name.clone();
                 let shown = if streaming { crate::list::model::masked_name(&shown) } else { shown };
-                return (shown, Tone::Hit);
+                return (shown, Tone::Hit, Some(hit.index));
             }
-            if let Some(like) = match_label(&read, &likes).first() {
-                let like = &store.likes[like.index];
+            if let Some(found) = match_label(&read, &likes).first() {
+                let like = &store.likes[found.index];
                 let shown = if like.nickname.is_empty() { like.name.clone() } else { like.nickname.clone() };
-                return (shown, Tone::Like);
+                return (shown, Tone::Like, Some(found.index));
             }
             if !match_label(&read, &me).is_empty() {
-                return (seat.name.clone(), Tone::Me);
+                return (seat.name.clone(), Tone::Me, None);
             }
-            (seat.name.clone(), Tone::Plain)
+            (seat.name.clone(), Tone::Plain, None)
         })
         .collect()
 }

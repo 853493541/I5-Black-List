@@ -155,19 +155,16 @@ impl Bus {
     }
 }
 
-/// A seat clicked in 记录 (ui._on_history_cell): a 黑名单 player's opens its 编辑, a 嘉宾's the 嘉宾 dialog; a seat on
-/// neither list (or the player's own, or one too unclear to read) does nothing. `entries` and `likes` are the names.
-pub fn seat_dialog<'a>(
-    action: &HistoryAction,
-    entries: impl IntoIterator<Item = &'a str>,
-    likes: impl IntoIterator<Item = &'a str>,
-) -> Option<Dialog> {
+/// A seat clicked in 记录 (ui._on_history_cell): a 黑名单 player's opens its 编辑, a 嘉宾's the 嘉宾 dialog, found
+/// through the store by the seat's place (the name shown can be masked in 直播模式, or a 嘉宾's 昵称); a seat on
+/// neither list (or the player's own, or one too unclear to read) does nothing.
+pub fn seat_dialog(action: &HistoryAction, store: &data::store::Store) -> Option<Dialog> {
     use crate::history::Tone;
-    let HistoryAction::Seat { name, tone, .. } = action else { return None };
-    match tone {
-        Tone::Hit => entries.into_iter().position(|entry| entry == name).map(Dialog::EditName),
-        Tone::Like => likes.into_iter().position(|like| like == name).map(|index| Dialog::Guest(Some(index))),
-        Tone::Me | Tone::Unclear | Tone::Plain => None,
+    let HistoryAction::Seat { scan, seat, .. } = action else { return None };
+    match crate::history::seat_at(store, *scan, *seat)? {
+        (Tone::Hit, Some(index)) => Some(Dialog::EditName(index)),
+        (Tone::Like, Some(index)) => Some(Dialog::Guest(Some(index))),
+        _ => None,
     }
 }
 
@@ -177,12 +174,21 @@ mod tests {
     fn a_seat_in_the_records_opens_its_entry_or_guest() {
         use super::{seat_dialog, Dialog};
         use crate::history::{HistoryAction, Tone};
-        let seat = |name: &str, tone| HistoryAction::Seat { scan: 0, seat: 1, name: name.into(), tone };
-        let (entries, likes) = (["甲", "示例坏人"], ["心动小鹿"]);
-        assert_eq!(seat_dialog(&seat("示例坏人", Tone::Hit), entries, likes), Some(Dialog::EditName(1)));
-        assert_eq!(seat_dialog(&seat("心动小鹿", Tone::Like), entries, likes), Some(Dialog::Guest(Some(0))));
-        assert_eq!(seat_dialog(&seat("心动星星", Tone::Plain), entries, likes), None);
-        assert_eq!(seat_dialog(&seat("不在名单", Tone::Hit), entries, likes), None);
+        let mut store = crate::list::render::seeded("normal");
+        store.likes = crate::history::tests_seed_likes();
+        // Seats 6 心动小鹿 (shown by its 昵称 小鹿), 9 示例坏人, 10 心动星星; 1 小林同学 is on neither list.
+        let seat = |seat: usize, name: &str, tone| HistoryAction::Seat { scan: 0, seat, name: name.into(), tone };
+        let bad = store.entries.iter().position(|e| e.name == "示例坏人");
+        assert_eq!(seat_dialog(&seat(8, "示例坏人", Tone::Hit), &store), bad.map(Dialog::EditName));
+        assert_eq!(seat_dialog(&seat(5, "小鹿", Tone::Like), &store), Some(Dialog::Guest(Some(0))), "a 昵称 opens its 嘉宾");
+        assert_eq!(seat_dialog(&seat(9, "心动星星", Tone::Like), &store), Some(Dialog::Guest(Some(1))));
+        assert_eq!(seat_dialog(&seat(0, "小林同学", Tone::Plain), &store), None);
+        // 直播模式 masks the 黑名单 name the seat shows: the click still opens its 编辑.
+        store.settings.stream_mode = "on".into();
+        let shown = crate::history::seats(&store, 0)[8].0.clone();
+        assert_ne!(shown, "示例坏人");
+        assert_eq!(seat_dialog(&seat(8, &shown, Tone::Hit), &store), bad.map(Dialog::EditName));
+        let _ = std::fs::remove_dir_all(&store.root);
     }
 
     use super::*;
