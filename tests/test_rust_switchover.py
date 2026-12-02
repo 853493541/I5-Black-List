@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from blacklist_detect import updater
+from blacklist_detect import __version__, updater
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -73,6 +73,18 @@ def test_every_file_of_the_update_passes_v101s_updater(tmp_path: Path) -> None:
     assert listed == files
     with pytest.raises(SystemExit):
         release.check_update([*files, "blacklist_detect/models/x/inference.onnx"])
+
+
+def test_a_release_whose_exe_reports_another_version_is_refused(tmp_path: Path) -> None:
+    # An exe that said 0.1.0 offered its own release as 发现新版本 on every start.
+    exe = tmp_path / "app.exe"
+    exe.write_bytes(_pe(["kernel32.dll"]) + b"\0v1.0.1\0")
+    assert release.reports_version(exe, "v1.0.1")
+    assert not release.reports_version(exe, "v2.0.0")
+    assert release.parse(["--app-exe", str(exe), "--onnxruntime", str(exe), "--models", str(tmp_path)]).version == __version__
+    with pytest.raises(SystemExit, match="does not report v2.0.0"):
+        release.main(["--version", "v2.0.0", "--app-exe", str(exe), "--onnxruntime", str(exe), "--models", str(tmp_path),
+                      "--out", str(tmp_path / "out")])
 
 
 def _probe() -> Path | None:

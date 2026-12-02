@@ -1,6 +1,20 @@
 use super::*;
 use crate::list::ListAction;
 
+#[test]
+fn a_hotkey_another_program_holds_is_refused_and_the_old_one_kept() {
+    // v1.0.1 registers first: the refused key was once saved, the old one lost and 检查's hotkey dead across restarts.
+    let folder = tempfile::tempdir().unwrap();
+    let open = || Store::open(Some(folder.path().to_path_buf()), data::store::Clock::default());
+    let mut store = open();
+    store.settings.hotkey = "Alt+1".into();
+    assert_eq!(adopt_hotkey(&mut store, "Ctrl+F9".into(), |_| false), "这个键被别的程序占了，换一个");
+    assert_eq!(store.settings.hotkey, "Alt+1");
+    assert_ne!(open().settings.hotkey, "Ctrl+F9", "the refused key is not saved");
+    assert_eq!(adopt_hotkey(&mut store, "Ctrl+F9".into(), |key| key == "Ctrl+F9"), "");
+    assert_eq!(open().settings.hotkey, "Ctrl+F9");
+}
+
 /// Each tab shows its own page in the main window (pictures in $BLACKLIST_SHOTS/main), and an action that
 /// asks first opens its question; a yes comes back as the area's action.
 #[test]
