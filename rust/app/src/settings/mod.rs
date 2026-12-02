@@ -72,6 +72,8 @@ pub fn action(row: &str, value: Option<&str>) -> Option<Action> {
 pub enum Applied {
     /// The store has it, saved.
     Saved,
+    /// The store has it, saved, and the app acts on it too: 静音 silences the sound playing now (ui.py `_on_mute`).
+    SavedForApp(Action),
     /// Not the store's: the app performs it.
     ForApp(Action),
 }
@@ -80,7 +82,11 @@ pub enum Applied {
 pub fn apply(store: &mut Store, action: Action) -> std::io::Result<Applied> {
     match action {
         Action::SetCloseToTray(on) => store.settings.close_to_tray = on,
-        Action::SetMuted(on) => store.settings.sound_muted = on,
+        Action::SetMuted(on) => {
+            store.settings.sound_muted = on;
+            store.save_settings()?;
+            return Ok(Applied::SavedForApp(action));
+        }
         Action::SetAppearance(ref appearance) if ["light", "dark", "system"].contains(&appearance.as_str()) => {
             store.settings.appearance = appearance.clone();
         }

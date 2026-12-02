@@ -102,7 +102,8 @@ fn store_actions_are_saved_in_the_settings_file() {
     let folder = tempfile::tempdir().unwrap();
     let mut store = Store::open(Some(folder.path().to_path_buf()), Clock::default());
     assert_eq!(apply(&mut store, Action::SetCloseToTray(false)).unwrap(), Applied::Saved);
-    assert_eq!(apply(&mut store, Action::SetMuted(true)).unwrap(), Applied::Saved);
+    // 静音 is saved and handed on too: the player is muted at once, not only after a restart.
+    assert_eq!(apply(&mut store, Action::SetMuted(true)).unwrap(), Applied::SavedForApp(Action::SetMuted(true)));
     assert_eq!(apply(&mut store, Action::SetAppearance("dark".into())).unwrap(), Applied::Saved);
     assert_eq!(apply(&mut store, Action::AskReset).unwrap(), Applied::ForApp(Action::AskReset));
     let again = Store::open(Some(folder.path().to_path_buf()), Clock::default());
