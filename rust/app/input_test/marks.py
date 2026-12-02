@@ -31,6 +31,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_visible import FOLDER, ROOT, App, Lobby, press, record, results, tail, title, user32, windows_of  # noqa: E402
 
 import uiautomation as auto  # noqa: E402
+# A SendInput move, then the press: Slint presses where it last saw the cursor, and uiautomation's Click moves it
+# with SetCursorPos, whose move can reach the window after the press (the first 嘉宾 click went to 黑名单).
+from drive import click  # noqa: E402
 from PIL import Image, ImageChops, ImageGrab, ImageTk  # noqa: E402
 
 MARKS = "BlacklistDetectMarks"
@@ -255,7 +258,7 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
             point_under = user32.WindowFromPoint(wintypes.POINT(x, y))
             page = rect_of(main_hwnd)
             before = ImageGrab.grab(bbox=page, all_screens=True)
-            auto.Click(x, y)
+            click(x, y)
             root.pump(1.0)
             redrawn = ImageChops.difference(before, ImageGrab.grab(bbox=page, all_screens=True)).getbbox() is not None
             seen = [sign for sign in signs if window.Control(searchDepth=30, Name=sign).Exists(2, 0.3)]
@@ -269,8 +272,8 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
                 if not seen:  # one more click on the tab: does a second one switch the page?
                     again = fresh.TabItemControl(searchDepth=30, Name=tab)
                     if again.Exists(2, 0.3):
-                        auto.Click(*((again.BoundingRectangle.left + again.BoundingRectangle.right) // 2,
-                                     (again.BoundingRectangle.top + again.BoundingRectangle.bottom) // 2))
+                        click((again.BoundingRectangle.left + again.BoundingRectangle.right) // 2,
+                              (again.BoundingRectangle.top + again.BoundingRectangle.bottom) // 2)
                         root.pump(1.5)
                         second = [sign for sign in signs if auto.ControlFromHandle(main_hwnd).Control(
                             searchDepth=30, Name=sign).Exists(3, 0.3)]

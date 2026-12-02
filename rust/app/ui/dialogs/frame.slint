@@ -85,6 +85,8 @@ export component DialogButton inherits Rectangle {
     // UIAutomation (and screen readers) see it as a button named by its words.
     accessible-role: button;
     accessible-label: label;
+    // A greyed-out button (批量导入's 导入 with nothing pasted) is disabled to UIAutomation too, as v1.0.1's is.
+    accessible-enabled: enabled;
     in property <string> label;
     in property <string> kind: "plain";
     in property <string> glyph;
