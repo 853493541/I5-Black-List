@@ -42,6 +42,15 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
             autostart(runner, *on);
             true
         }
+        UiEvent::Settings(SettingsAction::Reset) => {
+            // 清空数据 (ui._ask_reset): the store was reset by the pages; the app starts over with it.
+            runner.log.info("清空数据: data reset.");
+            runner.flow.end_quick();
+            let muted = runner.store.borrow().settings.sound_muted;
+            runner.set_muted(muted);
+            autostart(runner, false);
+            true
+        }
         UiEvent::Settings(SettingsAction::RunEnvironmentTest) => {
             runner.start_env_test();
             true
@@ -83,6 +92,7 @@ pub fn changes_pages(event: &UiEvent) -> bool {
         )
             | UiEvent::Stream(StreamAction::SetStreamMode(_))
             | UiEvent::Settings(SettingsAction::SetMuted(_))
+            | UiEvent::Settings(SettingsAction::Reset)
     )
 }
 

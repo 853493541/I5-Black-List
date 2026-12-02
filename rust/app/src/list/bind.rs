@@ -57,6 +57,17 @@ pub struct Page {
     pub state: Rc<RefCell<State>>,
     rows: Rc<VecModel<ListRow>>,
     tags: Rc<VecModel<TagRow>>,
+    /// The toast goes when this runs out (ui_kit.Toast's timer): eight seconds with 撤销, four without.
+    toast: slint::Timer,
+}
+
+/// How long the toast stays (ui._say): long enough to press 撤销, shorter for plain words.
+pub fn toast_ms(undo: bool) -> u64 {
+    if undo {
+        8000
+    } else {
+        4000
+    }
 }
 
 impl Page {
@@ -68,6 +79,7 @@ impl Page {
             state: Rc::new(RefCell::new(State::default())),
             rows: Rc::new(VecModel::default()),
             tags: Rc::new(VecModel::default()),
+            toast: slint::Timer::default(),
         };
         ui.set_rows(ModelRc::from(page.rows.clone()));
         ui.set_tags(ModelRc::from(page.tags.clone()));
@@ -144,7 +156,7 @@ impl Page {
 
     /// Everything asked since the last call: redraw for a search, tag or sort; do what needs no dialog through
     /// [`Page::apply`] (then refresh and show the toast); hand back the rest (dialogs, questions, the clipboard).
-    pub fn handle(&self, window: &impl ListHost, store: &mut Store, undo: &mut ops::Undo) -> std::io::Result<Vec<ListAction>> {
+    pub fn handle<W: ListHost + 'static>(&self, window: &W, store: &mut Store, undo: &mut ops::Undo) -> std::io::Result<Vec<ListAction>> {
         let redraw = self.state.borrow().asked.iter().any(|asked| matches!(asked, Asked::Redraw));
         let mut rest = Vec::new();
         let mut changed = false;
@@ -153,7 +165,10 @@ impl Page {
                 Some(outcome) => {
                     changed = true;
                     if !outcome.say.is_empty() {
-                        Page::say(window, &outcome);
+                        self.say(window, &outcome);
+                    } else if !undo.can_undo() {
+                        // A tag renamed or removed: an older 撤销 would put back too much (toast.drop).
+                        self.drop_toast(window);
                     }
                 }
                 None => rest.push(action),
@@ -228,11 +243,29 @@ impl Page {
         }
     }
 
-    /// The toast after an action (ui._say).
-    pub fn say(window: &impl ListHost, outcome: &ops::Outcome) {
+    /// The toast after an action (ui._say): it goes by itself after [`toast_ms`].
+    pub fn say<W: ListHost + 'static>(&self, window: &W, outcome: &ops::Outcome) {
         let ui = window.data();
         ui.set_notice(outcome.say.as_str().into());
         ui.set_notice_undo(outcome.undo);
+        let weak = window.as_weak();
+        self.toast.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(toast_ms(outcome.undo)), move || {
+            if let Some(window) = weak.upgrade() {
+                let ui = window.data();
+                ui.set_notice("".into());
+                ui.set_notice_undo(false);
+            }
+        });
+    }
+
+    /// toast.drop(): the list changed under a toast that offers 撤销, so it goes at once (its 撤销 would undo too much).
+    pub fn drop_toast(&self, window: &impl ListHost) {
+        let ui = window.data();
+        if ui.get_notice_undo() {
+            self.toast.stop();
+            ui.set_notice("".into());
+            ui.set_notice_undo(false);
+        }
     }
 }
 

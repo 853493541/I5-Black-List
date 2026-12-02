@@ -47,6 +47,11 @@ impl Undo {
     pub fn drop_it(&mut self) {
         *self = Undo::default();
     }
+
+    /// Whether 撤销 has something to put back.
+    pub fn can_undo(&self) -> bool {
+        self.entries.is_some()
+    }
 }
 
 /// 黑名单 names masked: by the eye, or always while 直播模式 is on (ui._names_hidden).

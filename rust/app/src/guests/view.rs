@@ -165,9 +165,10 @@ impl GuestsView {
         bridge.on_more_chosen(move |item| more(item, 0));
         let combo = send(|page, _, _| Some(on_add_combo(page)));
         bridge.on_add_combo(move || combo(0, 0));
-        let (guest, scenes) = (act.clone(), act);
+        let (guest, scenes, undo) = (act.clone(), act.clone(), act);
         bridge.on_add_guest(move || guest(GuestAction::AddGuest));
         bridge.on_manage_scenes(move || scenes(GuestAction::ManageScenes));
+        bridge.on_undo(move || undo(GuestAction::Undo));
         GuestsView { page }
     }
 
