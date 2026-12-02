@@ -151,9 +151,16 @@ def check_update(files: list[str]) -> None:
         raise SystemExit("The update lacks the marker or the app's exe.")
 
 
-def write_zip(top: Path, files: list[str], target: Path) -> None:
+def update_method(base: str) -> int:
+    """How the update zip is packed. One laid over a 1.x folder is unpacked by that version's Python updater, whose
+    runtime has _lzma.pyd: LZMA brings the models under its 100 MB (deflate left the 2.0.0 zip at 107 MB). The Rust
+    updater reads deflate only, and Explorer cannot open LZMA, so later update zips and every full zip are deflate."""
+    return zipfile.ZIP_LZMA if updater.parse_version(base) < (2,) else zipfile.ZIP_DEFLATED
+
+
+def write_zip(top: Path, files: list[str], target: Path, method: int = zipfile.ZIP_DEFLATED) -> None:
     target.unlink(missing_ok=True)
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    with zipfile.ZipFile(target, "w", method, compresslevel=9 if method == zipfile.ZIP_DEFLATED else None) as archive:
         for rel in files:
             archive.write(top / rel, f"{FOLDER}/{rel}")
 
@@ -224,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         check_update(files)
         top = Path(temp) / FOLDER
         update = args.out / f"{FOLDER}-{args.version}-update.zip"
-        write_zip(top, [rel for rel in files if rel != LAUNCHER], update)
+        write_zip(top, [rel for rel in files if rel != LAUNCHER], update, update_method(args.base))
         if args.launcher is not None:
             write_zip(top, files, args.out / f"{FOLDER}-{args.version}-full.zip")
     data, signature = sign(update, args)

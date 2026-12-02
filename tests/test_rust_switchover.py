@@ -160,3 +160,31 @@ def test_v101_offers_the_rust_release_as_an_update(tmp_path: Path, monkeypatch: 
     assert not offered.needs_full("v1.0.1")
     assert offered.url == f"{old.DOWNLOADS}v2.0.0/{update.name}" and offered.size <= old.MAX_SIZE
     assert old.fetch_release(Session(), current="v2.0.0") is None
+
+
+def test_v101_unpacks_the_lzma_update_zip(tmp_path: Path) -> None:
+    """The update laid over v1.0.1 is packed with LZMA, to fit its 100 MB; v1.0.1's own stage() unpacks every file
+    byte for byte. Later updates (base 2.x, read by the Rust updater) and full zips (opened in Explorer) stay deflate."""
+    import zipfile
+
+    old = _v101_updater(tmp_path)
+    models = tmp_path / "models" / "PP-OCRv6_medium_rec"
+    models.mkdir(parents=True)
+    (models / "inference.onnx").write_bytes(os.urandom(4096) + b"weights" * 4096)
+    (models / "inference.yml").write_text("名字: 示例坏人\n", encoding="utf-8")
+    for name in ("app.exe", "ort.dll"):
+        (tmp_path / name).write_bytes(b"MZ" + os.urandom(1024))
+    args = release.parse(["--version", "v2.0.0", "--app-exe", str(tmp_path / "app.exe"), "--onnxruntime", str(tmp_path / "ort.dll"),
+                          "--models", str(tmp_path / "models"), "--notes", "换新"])
+    files = release.lay_out(tmp_path / "stage", args)
+    top = tmp_path / "stage" / "BlackListDetect"
+    update = tmp_path / "update.zip"
+    release.write_zip(top, files, update, release.update_method(args.base))
+    with zipfile.ZipFile(update) as packed:
+        assert {item.compress_type for item in packed.infolist()} == {zipfile.ZIP_LZMA}
+    root = tmp_path / "install"
+    root.mkdir()
+    staged = old.stage(update, root, "v2.0.0")
+    for rel in files:
+        assert (staged / rel).read_bytes() == (top / rel).read_bytes(), rel
+    assert release.update_method("v2.0.0") == zipfile.ZIP_DEFLATED
