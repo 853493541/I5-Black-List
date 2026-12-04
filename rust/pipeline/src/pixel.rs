@@ -126,6 +126,11 @@ fn median(values: &[i64]) -> f64 {
     percentile(values, 50.0)
 }
 
+/// How far a snapped box's width and height may be from the guess's. On the lobby corpus a drawn button is within
+/// 1.1 % (width) and 1.3 % (height) of the guess; the smoke while it fades in is 9 % wider and 11 % taller or more.
+pub const SNAP_WIDTH_GATE: f64 = 0.06;
+pub const SNAP_HEIGHT_GATE: f64 = 0.08;
+
 /// snap_button_box: the guessed 准备案件还原 box moved onto the pale button in this capture.
 pub fn snap_button_box(px: &Pixels, predicted: Option<PxBox>) -> Option<PxBox> {
     let [left, top, right, bottom] = predicted?;
@@ -197,6 +202,12 @@ pub fn snap_button_box(px: &Pixels, predicted: Option<PxBox>) -> Option<PxBox> {
     let snapped_right = x0 + percentile(&spans.iter().map(|s| s.1).collect::<Vec<_>>(), 92.0) as i64 + 1;
     let (snapped_top, snapped_bottom) = (y0 + top_index as i64, y0 + bottom_index as i64 + 1);
     if snapped_right <= snapped_left || snapped_bottom <= snapped_top {
+        return predicted;
+    }
+    // A shape not the button's size is the pale smoke the button fades in from, which spreads up toward 准备就绪:
+    // keep the guess, which sits on the button, rather than center the ring on the smoke.
+    let off = |got: i64, want: i64| (got as f64 / want as f64 - 1.0).abs();
+    if off(snapped_right - snapped_left, width) > SNAP_WIDTH_GATE || off(snapped_bottom - snapped_top, height) > SNAP_HEIGHT_GATE {
         return predicted;
     }
     Some([snapped_left, snapped_top, snapped_right, snapped_bottom])

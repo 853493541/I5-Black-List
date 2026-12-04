@@ -104,7 +104,9 @@ fn every_check_matches_the_python_check() {
     let env = pipeline::runtime(&lib).unwrap();
     let mut checker = Checker::new(env, &ModelDirs::under(&models).unwrap(), 4).unwrap();
     let checks = golden["checks"].as_array().unwrap();
-    let fields = ["header_found", "message", "countdown", "ready", "button_box", "game_box", "spot", "seats", "made_up", "derived"];
+    // button_box is left out: 2.0.0 guesses 准备案件还原 where the button is (lobby BUTTON_BOX, tests/button_snap.rs),
+    // v1.0.1 above it, so the two differ wherever the button is still fading in.
+    let fields = ["header_found", "message", "countdown", "ready", "game_box", "spot", "seats", "made_up", "derived"];
     let mut differ = vec![0usize; fields.len()];
     let (mut seats, mut seats_same) = (0, 0);
     for (index, want) in checks.iter().enumerate() {
