@@ -287,8 +287,14 @@ impl MainUi {
     }
 
     /// A word in the toast that goes by itself (ui._say without 撤销), as 已更新到 after an update.
+    /// It shows on the page in view (v1.0.1's one toast was over the whole window), 记录 as the app opens.
     pub fn say(&self, text: &str) {
-        self.list.say(&self.window, &ops::Outcome { say: text.to_string(), undo: false, pick_tag: None });
+        match crate::shell::Page::from_index(self.window.get_page()) {
+            Some(crate::shell::Page::History) => self.say_history(text, None),
+            Some(crate::shell::Page::Guests) => self.say_guests(text),
+            Some(crate::shell::Page::Settings) => self.say_settings(text),
+            _ => self.list.say(&self.window, &ops::Outcome { say: text.to_string(), undo: false, pick_tag: None }),
+        }
     }
 
     /// 使用声明 to agree to, over the window, when this data folder has not agreed yet (show_first_run_guide): no

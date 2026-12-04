@@ -577,3 +577,21 @@ fn a_tag_typed_is_kept_when_a_click_goes_elsewhere() {
     let catalog = store.borrow().tag_catalog();
     assert!(catalog.iter().any(|tag| tag == "改个名") && !catalog.contains(&first), "{first} -> {catalog:?}");
 }
+
+/// 已更新到 2.0.x after an update is said where the player looks: the app opens on 记录, and v1.0.1's toast was over
+/// the whole window, not on 黑名单 only.
+#[test]
+fn a_word_for_the_whole_window_shows_on_the_page_in_view() {
+    use slint::Global;
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store, "2.0.0").unwrap();
+    ui.window.set_page(0);
+    ui.refresh();
+    ui.say("已更新到 2.0.0");
+    assert_eq!(crate::HistoryData::get(&ui.window).get_notice(), "已更新到 2.0.0", "on 记录");
+    ui.window.set_page(3);
+    ui.refresh();
+    ui.say("已更新到 2.0.1");
+    assert_eq!(ui.window.get_settings_notice(), "已更新到 2.0.1", "on 设置");
+}
