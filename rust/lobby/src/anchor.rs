@@ -19,8 +19,12 @@ pub const COUNTDOWN_BOX: Rect = [0.466, 0.253, 0.604, 0.296];
 pub const REF_READY_DY: f64 = 1238.0;
 /// How far the size measured to 准备就绪 may be from the countdown's.
 pub const READY_GATE: f64 = 0.06;
-/// The light 准备案件还原 control at the bottom of the reference shot.
-pub const BUTTON_BOX: Rect = [0.458, 0.896, 0.614, 0.980];
+/// The light 准备案件还原 control, in the reference shot's fractions as placed from the title the OCR reads. Fitted
+/// on the 44 lobby-corpus captures where the button is fully drawn (tests/button_fit.rs). The old
+/// [0.458, 0.896, 0.614, 0.980] was measured on the reference shot against TITLE_BOX, not against a title as read, and
+/// on every real capture put the box's middle about 7 % of the button's height too high and the box 6 % too short.
+/// While the button fades in the snap has nothing to hold on to and keeps this guess: the ring sat above the button.
+pub const BUTTON_BOX: Rect = [0.4587, 0.8997, 0.6164, 0.9885];
 
 const MEASURED_NAME_BOXES: [Rect; 12] = [
     [0.136, 0.487, 0.232, 0.527],
