@@ -126,6 +126,8 @@ export component Field inherits Rectangle {
     callback edited(string);
     callback accepted(string);
     callback cancelled();
+    // The box lost the keys: a click elsewhere (eventFilter's FocusOut → finish(), which keeps what was typed).
+    callback focus-lost(string);
     public function grab() { input.focus(); }
     public function select-all() { input.select-all(); }
     height: 32px;
@@ -150,6 +152,7 @@ export component Field inherits Rectangle {
         single-line: true;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
+        changed has-focus => { if !self.has-focus { root.focus-lost(self.text); } }
         key-pressed(event) => {
             if event.text == Key.Escape {
                 root.cancelled();

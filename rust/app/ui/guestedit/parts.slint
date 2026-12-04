@@ -254,6 +254,9 @@ export component Field inherits Rectangle {
     in property <bool> multiline;
     in property <Palette> p;
     in property <GuestTones> t;
+    // Enter in a one-line box (QLineEdit.returnPressed), and any typing.
+    callback accepted();
+    callback edited();
     border-radius: 6px;
     border-width: 1px;
     border-color: input.has-focus ? p.accent : touch.has-hover ? p.accent-line : t.field-line;
@@ -269,6 +272,8 @@ export component Field inherits Rectangle {
         color: p.text;
         single-line: !multiline;
         wrap: multiline ? word-wrap : no-wrap;
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
     }
     if text == "" && !input.has-focus: Text {
         x: 13px;

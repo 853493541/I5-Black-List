@@ -70,6 +70,8 @@ export component CheckCard inherits Rectangle {
     drop-shadow-color: #00000022;
     accessible-role: groupbox;
     accessible-label: "检查";
+    // A click on the card's own ground stays on the card: the window's close-on-click is under it.
+    TouchArea { }
     VerticalLayout {
         padding-left: 21px;
         padding-right: 21px;

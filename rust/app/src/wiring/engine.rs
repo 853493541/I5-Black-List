@@ -189,6 +189,10 @@ impl PipelineChecker {
 }
 
 impl Checker for PipelineChecker {
+    fn warm(&mut self) -> Result<(), CheckError> {
+        self.checker().map(drop)
+    }
+
     fn check(&mut self, frame: &Frame) -> Result<CheckResult, CheckError> {
         self.check_frames(std::slice::from_ref(frame))
     }

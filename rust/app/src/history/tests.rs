@@ -175,3 +175,21 @@ fn the_empty_page_says_how_a_check_starts_in_this_mode() {
     settings.auto_capture = true;
     assert_eq!(super::how_to_check(&settings), "进入「推演成功」大厅时自动检查");
 }
+
+#[test]
+fn a_near_match_says_the_lists_spelling_and_a_cut_name_shows_whole() {
+    let mut store = seeded();
+    store.scans[0].names[0].name = "一个名字特别…".into();
+    store.scans[0].names[1].name = "路过的捣乱".into();
+    let seats = seats(&store, 0);
+    let notes = listed_notes(&store, 0);
+    assert_eq!(seats[0], ("一个名字特别特别长的玩家".to_string(), Tone::Hit), "cut short: the list's name, once");
+    assert_eq!(notes[0], "");
+    assert_eq!(seats[1], ("路过的捣乱".to_string(), Tone::Hit), "the name as read");
+    assert_eq!(notes[1], "路过的捣蛋鬼", "黑名单：the list's spelling beside it");
+    let exact = seats.iter().position(|(shown, _)| shown == "示例坏人").unwrap();
+    assert_eq!(notes[exact], "", "an exact match needs no note");
+    store.settings.stream_mode = "on".into();
+    assert!(listed_notes(&store, 0).iter().all(String::is_empty), "直播模式 says no list name");
+    let _ = std::fs::remove_dir_all(&store.root);
+}

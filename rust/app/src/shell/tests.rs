@@ -164,6 +164,25 @@ fn a_check_problem_turns_the_pill_red_and_clearing_it_brings_back_the_idle_words
     assert_eq!((model.status_text.as_str(), model.tone), ("自动检查中", Tone::WatchOn));
 }
 
+#[test]
+fn the_pill_says_it_prepares_while_the_models_load_and_a_problem_wins() {
+    use app::wiring::flow::Problem;
+    use app::wiring::stubs::CheckError;
+    let settings = Settings { hotkey: "F8".into(), ..Settings::default() };
+    let mut model = ShellModel::from_settings(&settings);
+    model.show_warming(true);
+    model.show_problem(None);
+    assert_eq!((model.status_text.as_str(), model.tone, model.status_key.as_str()), ("正在准备识别", Tone::Idle, ""));
+    let mut model = ShellModel::from_settings(&settings);
+    model.show_warming(false);
+    assert_eq!((model.status_text.as_str(), model.tone), ("手动检查", Tone::WatchOff));
+    let failed = CheckError { message: "识别功能没装好".into(), models: true, plain: true, ..CheckError::default() };
+    let mut model = ShellModel::from_settings(&settings);
+    model.show_warming(true);
+    model.show_problem(Some(&Problem::of(&failed)));
+    assert_eq!((model.status_text.as_str(), model.tone), ("识别还没准备好", Tone::Hit));
+}
+
 /// A v1.0.1 record (Qt 6.7 saveGeometry) of a 1000 x 600 window whose frame corner is at (300, 200).
 fn qt_record(maximized: bool) -> String {
     let record = Geometry {

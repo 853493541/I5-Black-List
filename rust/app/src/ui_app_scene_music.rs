@@ -48,6 +48,8 @@ pub(super) struct SceneSound {
     /// and not by ⏸; `sight` says whether the dialog is in sight (tests give their own).
     rested: Cell<bool>,
     pub sight: RefCell<SightFn>,
+    /// The file 上传 picked, read at the next tick so 正在读取… is on screen while it is read (EffectsPage._upload).
+    reading: RefCell<Option<(String, PathBuf)>>,
 }
 
 /// What says whether a window is in sight.
@@ -91,6 +93,7 @@ impl SceneSound {
             key_note: RefCell::default(),
             rested: Cell::new(false),
             sight: RefCell::new(Box::new(sight_of)),
+            reading: RefCell::default(),
         }
     }
 
@@ -115,17 +118,20 @@ impl MainUi {
         self.sound.shown.borrow().clone()
     }
 
-    /// 场景管理 just opened, on the hotkey's 场景: what a note said before is old news.
+    /// 场景管理 just opened, on the 场景 it showed last (ui._show_scene_manager; the hotkey's the first time):
+    /// what a note said before is old news.
     pub(super) fn scenes_opened(&self) {
-        let quick = self.store.borrow().settings.quick_scene.clone();
-        *self.sound.shown.borrow_mut() = crate::guestedit::shown(&quick).to_string();
+        if self.sound.shown.borrow().is_empty() {
+            let quick = self.store.borrow().settings.quick_scene.clone();
+            *self.sound.shown.borrow_mut() = crate::guestedit::shown(&quick).to_string();
+        }
         *self.sound.note.borrow_mut() = Default::default();
         self.sound.muted.set(self.store.borrow().settings.sound_muted);
         self.refill_scenes();
     }
 
     /// 场景管理 as the store and its sound are now (_sync_marks, _sync_rows, sync_sound).
-    fn refill_scenes(&self) {
+    pub(super) fn refill_scenes(&self) {
         let current = self.current.borrow();
         let Some(ui) = current.as_ref().filter(|o| o.about == About::Scenes).and_then(|o| o.dialog::<SceneManagerDialog>()) else {
             return;
@@ -238,7 +244,7 @@ impl MainUi {
                 self.preview_does(todo);
             }
             S::RemoveSong(row) => self.remove_song(now, &key, *row),
-            S::Upload => self.upload(now, &key),
+            S::Upload => self.upload(&key),
             S::Trim(step) => self.trim_step(now, step),
             S::BeginHotkey => {
                 self.sound.key_waiting.set(true);
@@ -354,13 +360,19 @@ impl MainUi {
 
     /// 上传: a sound or video of the player's, one more song for the shown 场景 (up to three), the one it plays from
     /// then on. One longer than a 场景's sound may be is cut to the part picked in 选择片段.
-    fn upload(&self, now: f64, key: &str) {
+    fn upload(&self, key: &str) {
         if self.store.borrow().scene_songs(key).len() >= data::store::sounds::MAX_SONGS || self.sound.trim.borrow().is_some() {
             return;
         }
         let name = crate::guestedit::SCENES.iter().find(|(k, _, _)| *k == key).map_or(key, |(_, name, _)| *name);
         let Some(source) = pick_sound(&format!("给「{name}」上传配乐"), self.window.window()) else { return };
-        self.upload_from(now, key, &source);
+        self.read_soon(key, source);
+    }
+
+    /// 正在读取… under the 配乐 now, and the file read at the next tick, once that is drawn: a video can take seconds.
+    pub(super) fn read_soon(&self, key: &str, source: PathBuf) {
+        self.tell("正在读取…", false);
+        *self.sound.reading.borrow_mut() = Some((key.to_string(), source));
     }
 
     /// The file chosen for 上传 read: kept at once when short, else 选择片段 opened on it.
@@ -524,6 +536,11 @@ impl MainUi {
         }
         self.rest_out_of_sight();
         let now = self.sound.now();
+        let reading = self.sound.reading.borrow_mut().take();
+        if let Some((key, source)) = reading {
+            self.upload_from(now, &key, &source);
+            self.refill_scenes();
+        }
         let key = self.shown_scene();
         let mut changed = false;
         let starting = self.sound.play.borrow().starting();

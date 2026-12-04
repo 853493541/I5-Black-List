@@ -291,6 +291,20 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     opened(ui, About::Batch(rows, paste))
 }
 
+/// 批量导入 opened again on its own paste: the ticks as they were (a row per line, in order; extra ticks are left).
+pub fn tick(opened: &Opened, ticks: &[bool]) {
+    let (About::Batch(rows, _), Some(ui)) = (&opened.about, opened.dialog::<BatchAddDialog>()) else { return };
+    let mut rows = rows.borrow_mut();
+    if rows.len() != ticks.len() {
+        return;
+    }
+    for (row, on) in rows.iter_mut().zip(ticks) {
+        row.checked = *on;
+    }
+    ui.set_rows(models::preview_rows(&rows));
+    ui.set_count(models::checked_count(&rows));
+}
+
 /// The suggestions for `records`, or None when there are none (import at once).
 pub fn suggestions(store: &Store, records: &[Record]) -> Option<Vec<TagSuggestion>> {
     Some(suggest_tags_with(records, &store.tag_catalog(), &store.settings.game_words)).filter(|found| !found.is_empty())
@@ -371,6 +385,7 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             scenes: from_store(&store.me),
             editing: true,
             me: true,
+            ..GuestFields::default()
         },
         (false, Some(like)) => GuestFields {
             name: like.name.clone(),
@@ -379,8 +394,16 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             scenes: from_store(&like.scenes),
             editing: true,
             me: false,
+            ..GuestFields::default()
         },
         _ => GuestFields::default(),
+    };
+    let folded = |name: &String| common::text::fold(name);
+    let others = store.likes.iter().enumerate().filter(|(at, _)| Some(*at) != index);
+    let fields = GuestFields {
+        taken: others.map(|(_, like)| folded(&like.name)).collect(),
+        blacklisted: store.entries.iter().map(|entry| folded(&entry.name)).collect(),
+        ..fields
     };
     let ui = edit::guest(fields, bus.sender(UiEvent::GuestEdit))?;
     let weak = ui.as_weak();

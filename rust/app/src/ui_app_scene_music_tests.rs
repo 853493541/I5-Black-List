@@ -232,3 +232,26 @@ fn the_preview_rests_while_out_of_sight() {
     ui.pump();
     assert!(ui.preview.borrow().held(), "held by ⏸: it stays held");
 }
+
+#[test]
+fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
+    let (ui, store) = opened();
+    assert_eq!(ui.shown_scene(), crate::guestedit::shown(&store.borrow().settings.quick_scene), "first: the hotkey's");
+    step(&ui, UiEvent::Scenes(S::Show("ice".into())));
+    step(&ui, UiEvent::Scenes(S::Close));
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    assert_eq!(ui.shown_scene(), "ice", "reopened on the one shown last");
+
+    let files = tempfile::tempdir().unwrap();
+    ui.read_soon("ice", upload_file(files.path(), 3.0));
+    ui.refill_scenes();
+    let note = |ui: &MainUi| {
+        let current = ui.current.borrow();
+        current.as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).map(|d| d.get_sound_note().to_string()).unwrap()
+    };
+    assert_eq!(note(&ui), "正在读取…", "said before the file is read");
+    assert!(store.borrow().scene_songs("ice").is_empty());
+    ui.scenes_tick();
+    assert_eq!(store.borrow().scene_songs("ice").len(), 1, "read at the next tick");
+    assert_eq!(note(&ui), "");
+}

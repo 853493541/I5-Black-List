@@ -103,6 +103,36 @@ fn batch_import_goes_through_the_tag_question() {
     let _ = std::fs::remove_dir_all(&store.root);
 }
 
+/// 确认导入's 返回 brings back 批量导入 as it was left (ui._add_many_by_dialog shows the same dialog again): the whole
+/// paste, the row taken out still out, not only the rows that went on.
+#[test]
+fn back_from_the_tag_question_keeps_the_paste_and_its_ticks() {
+    use crate::dialogs::DialogAction as D;
+    let (ui, store) = ui_with_store();
+    step(&ui, UiEvent::List(ListAction::AddMany));
+    let paste = "甲乙丙丁：开局就退\n戊己庚辛：开局就退\n壬癸子丑：开局就退";
+    let count = || {
+        let current = ui.current.borrow();
+        let dialog = current.as_ref().and_then(|o| o.dialog::<crate::BatchAddDialog>()).expect("批量导入");
+        (dialog.get_text().to_string(), dialog.get_count())
+    };
+    {
+        let current = ui.current.borrow();
+        let dialog = current.as_ref().and_then(|o| o.dialog::<crate::BatchAddDialog>()).expect("批量导入");
+        dialog.set_text(paste.into());
+        dialog.invoke_edited(paste.into());
+        assert_eq!(dialog.get_count(), 3);
+        dialog.invoke_toggled(2);
+        dialog.invoke_import();
+    }
+    ui.pump();
+    assert!(matches!(ui.about(), Some(About::Suggest(..))), "确认导入 opens: {:?}", ui.about());
+    step(&ui, UiEvent::Dialog(D::BackToPaste));
+    assert!(matches!(ui.about(), Some(About::Batch(..))));
+    assert_eq!(count(), (paste.to_string(), 2), "the paste whole, the third row still out");
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
+
 /// 添加嘉宾, 添加组合, 场景管理 and the guides open; their answers save and close, sounds go to the runner.
 #[test]
 fn guest_combo_and_scene_dialogs_answer_through_the_bus() {
@@ -427,4 +457,123 @@ fn a_check_is_removed_by_its_cross_or_the_delete_key() {
     window.dispatch_event(WindowEvent::KeyReleased { text: Key::Delete.into() });
     ui.pump();
     assert_eq!(store.borrow().scans.len(), before - 2, "Delete");
+}
+
+#[test]
+fn enter_opens_the_seat_the_arrow_keys_reach_on_the_records() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    ui.window.set_page(0);
+    ui.refresh();
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    let window = ui.window.window();
+    // 小林同学, the first seat: on neither list, so the click itself opens nothing.
+    let position = LogicalPosition::new(370.0, 148.0);
+    window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    ui.pump();
+    assert_eq!(ui.about(), None);
+    let press = |key: Key| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    // Two to a row: four rows down is the ninth seat, 示例坏人 on 黑名单.
+    for _ in 0..4 {
+        press(Key::DownArrow);
+    }
+    press(Key::Return);
+    assert!(matches!(ui.about(), Some(About::Name(Some(_)))), "Enter opens its 编辑: {:?}", ui.about());
+}
+
+/// v1.0.1's 检查 panel was a menu: Esc closed it, and a click on its own ground left it open; a click elsewhere
+/// closed it.
+#[test]
+fn esc_closes_the_check_panel_and_a_click_on_it_keeps_it_open() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store, "1.2.0").unwrap();
+    ui.window.set_page(0);
+    ui.refresh();
+    let window = ui.window.window();
+    let click = |x: f32, y: f32| {
+        let position = LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    };
+    let esc = || {
+        window.dispatch_event(WindowEvent::KeyPressed { text: Key::Escape.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: Key::Escape.into() });
+    };
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    ui.window.set_panel_open(true);
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    esc();
+    assert!(!ui.window.get_panel_open(), "Esc closes the panel");
+    ui.window.set_panel_open(true);
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    click(700.0, 230.0);
+    assert!(ui.window.get_panel_open(), "a click on the card's own ground keeps it open");
+    click(100.0, 450.0);
+    assert!(!ui.window.get_panel_open(), "a click elsewhere closes it");
+    ui.window.set_update_open(true);
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    esc();
+    assert!(!ui.window.get_update_open(), "Esc closes 发现新版本");
+}
+
+/// v1.0.1 kept a new 标签 or a renamed one when the box lost the keys to a click elsewhere (eventFilter: FocusOut →
+/// _finish_tag_new / _finish_tag_edit), not only on Enter.
+#[test]
+fn a_tag_typed_is_kept_when_a_click_goes_elsewhere() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::{Global, LogicalPosition};
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(1);
+    ui.refresh();
+    let draw = || crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    draw();
+    let window = ui.window.window();
+    let click = |x: f32, y: f32| {
+        let position = LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        draw();
+    };
+    let type_in = |text: &str| {
+        for c in text.chars() {
+            window.dispatch_event(WindowEvent::KeyPressed { text: c.to_string().into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: c.to_string().into() });
+        }
+        draw();
+    };
+    // 标签's +, then the search box takes the keys.
+    click(176.0, 88.0);
+    type_in("迟到");
+    click(300.0, 88.0);
+    ui.pump();
+    assert!(store.borrow().tag_catalog().iter().any(|tag| tag == "迟到"), "{:?}", store.borrow().tag_catalog());
+    // F2 on the first tag under 全部, then the search box.
+    let list = crate::ListData::get(&ui.window);
+    let first = slint::Model::row_data(&list.get_tags(), 1).expect("a tag under 全部").tag.to_string();
+    let found = (110..300).step_by(4).find(|y| {
+        click(60.0, *y as f32);
+        list.get_picked_tag() == 1
+    });
+    assert!(found.is_some(), "a click picks the tag");
+    ui.pump();
+    window.dispatch_event(WindowEvent::KeyPressed { text: Key::F2.into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: Key::F2.into() });
+    draw();
+    type_in("改个名");
+    click(300.0, 88.0);
+    ui.pump();
+    let catalog = store.borrow().tag_catalog();
+    assert!(catalog.iter().any(|tag| tag == "改个名") && !catalog.contains(&first), "{first} -> {catalog:?}");
 }

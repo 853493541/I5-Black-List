@@ -60,12 +60,24 @@ pub fn run(window: &MainWindow, shortcut: Shortcut) {
     }
 }
 
-/// The shortcuts on the main window, ahead of whatever has the focus in it.
+thread_local! {
+    /// The main window came to the front since the last look (ui.changeEvent's ActivationChange).
+    static ACTIVATED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the main window came to the front since this was last asked: the look for an update on return
+/// (_check_updates_on_return) happens on any activation, not only from the tray.
+pub fn take_activated() -> bool {
+    ACTIVATED.with(Cell::take)
+}
+
+/// The shortcuts on the main window, ahead of whatever has the focus in it; and its coming to the front, noted.
 pub fn listen(window: &MainWindow) {
     let (weak, held) = (window.as_weak(), Rc::new(Cell::new(ModifiersState::empty())));
     window.window().on_winit_window_event(move |_, event| {
         match event {
             WindowEvent::ModifiersChanged(modifiers) => held.set(modifiers.state()),
+            WindowEvent::Focused(true) => ACTIVATED.with(|activated| activated.set(true)),
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() && !event.repeat => {
                 let PhysicalKey::Code(code) = event.physical_key else { return EventResult::Propagate };
                 if let (Some(found), Some(window)) = (shortcut(code, held.get()), weak.upgrade()) {

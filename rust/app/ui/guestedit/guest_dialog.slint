@@ -18,7 +18,7 @@ export component GuestDialog inherits Window {
     in-out property <string> name;
     in-out property <string> nickname;
     in-out property <string> reason;
-    in property <string> name-error;
+    in-out property <string> name-error;
     in property <[GuestSceneItem]> scenes;
     in property <string> selected;
     in property <bool> playing;
@@ -85,7 +85,15 @@ export component GuestDialog inherits Window {
                         horizontal-stretch: 3;
                         spacing: 6px;
                         FieldLabel { text: "名字"; p: p; }
-                        Field { height: 32px; text <=> root.name; p: p; t: t; }
+                        // LikeDialog: Enter saves; typing takes the error away (_clear_name_error).
+                        Field {
+                            height: 32px;
+                            text <=> root.name;
+                            p: p;
+                            t: t;
+                            accepted => { root.save(); }
+                            edited => { root.name-error = ""; }
+                        }
                         if name-error != "": Text {
                             text: name-error;
                             font-size: 12px;
@@ -97,7 +105,7 @@ export component GuestDialog inherits Window {
                         spacing: 6px;
                         alignment: start;
                         FieldLabel { text: "昵称"; p: p; }
-                        Field { height: 32px; text <=> root.nickname; placeholder: "遇到时显示的名字"; p: p; t: t; }
+                        Field { height: 32px; text <=> root.nickname; placeholder: "遇到时显示的名字"; p: p; t: t; accepted => { root.save(); } }
                     }
                 }
                 if !me: VerticalLayout {

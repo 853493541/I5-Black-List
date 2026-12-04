@@ -325,7 +325,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let (watched, stream_pages, mut look) = (runner.clone(), ui.clone(), livehime_look());
     stream_watch.start(slint::TimerMode::Repeated, Duration::from_millis(stream::WATCH_MS), move || {
         let on = !watched.borrow().store.borrow().settings.stream_mode.is_empty();
-        if let Some(key) = stream_pages.show_livehime(if on { look() } else { None }).filter(|key| !key.is_empty()) {
+        let point = watched.borrow().game_point();
+        if let Some(key) = stream_pages.show_livehime(if on { look(point) } else { None }).filter(|key| !key.is_empty()) {
             watched.borrow().log.info(&format!("直播模式 in 直播姬: {key}."));
         }
     });
@@ -385,8 +386,13 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         if pumped.borrow_mut().take_install_due() {
             updates.install(&mut pumped.borrow_mut());
         }
-        if pumped.borrow_mut().take_announce_due() && pages.announce_update() {
+        // Kept until the window is in view to show it (_announce_soon, told again on showEvent).
+        if pumped.borrow().announce_due() && pages.announce_update() {
+            pumped.borrow_mut().take_announce_due();
             pumped.borrow().log.info("Update: 发现新版本 shown.");
+        }
+        if shortcuts::take_activated() {
+            pumped.borrow_mut().window_returned();
         }
         pages.set_update(ui_app::UpdateShown::of(&pumped.borrow()));
         // 环境测试: its card, the report after a run from 设置, then 欢迎使用 on a new PC.
@@ -406,7 +412,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             pumped.borrow_mut().flow.problem = Some(app::wiring::uncaught::problem());
         }
         // Every check's problem in the pill (识别还没准备好 / 读不到屏幕 / 检查失败), never silent.
-        if let Some(words) = pages.show_problem(pumped.borrow().flow.problem.as_ref()) {
+        let warming = pumped.borrow().warming();
+        if let Some(words) = pages.show_problem(pumped.borrow().flow.problem.as_ref(), warming) {
             pumped.borrow().log.info(&format!("Header: {words}"));
         }
         for ask in asks {
@@ -441,18 +448,19 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
 }
 
 /// One look at 直播姬 (_check_stream_setup): nothing while it has no log (never set up on this PC).
+/// `point` is the game's button from the last check: 「直播画面」被游戏挡住了 when the game's window is over it there.
 #[cfg(windows)]
-fn livehime_look() -> impl FnMut() -> Option<stream::LivehimeState> {
+fn livehime_look() -> impl FnMut(Option<(i32, i32)>) -> Option<stream::LivehimeState> {
     let mut watch = win::livehime::SceneWatch::new(None);
-    move || {
+    move |point| {
         let found = win::livehime::log_path().is_file();
-        found.then(|| stream::LivehimeState::from_status(win::livehime::desktop::header_status(stream::TITLE, &mut watch, None)))
+        found.then(|| stream::LivehimeState::from_status(win::livehime::desktop::header_status(stream::TITLE, &mut watch, point)))
     }
 }
 
 #[cfg(not(windows))]
-fn livehime_look() -> impl FnMut() -> Option<stream::LivehimeState> {
-    || None
+fn livehime_look() -> impl FnMut(Option<(i32, i32)>) -> Option<stream::LivehimeState> {
+    |_| None
 }
 
 /// What each second launch says on the pipe (listen_for_instances): without it a second launch found no answer, waited
