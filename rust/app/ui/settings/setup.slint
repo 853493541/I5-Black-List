@@ -52,6 +52,8 @@ export component SetupWindow inherits Window {
     property <Palette> p: dark ? Dark.palette : Light.palette;
     property <color> green: dark ? #5fcb8c : #1c7a3e;
     title: "模仿者小工具";
+    // Laid over the main window's client area as the dialogs are (ui_dialogs::place).
+    no-frame: true;
     preferred-width: 900px;
     preferred-height: 560px;
     background: p.bg;

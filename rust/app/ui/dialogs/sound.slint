@@ -3,6 +3,7 @@
 
 import { Palette } from "../theme.slint";
 import { Stage, Tones, DialogCard, DialogBody, DialogFooter, DialogButton, Spread } from "frame.slint";
+import { Modal } from "modal.slint";
 
 // The whole sound as a 560 x 104 strip: the window over the part picked, the sound one bar per pixel, the
 // playhead. Times are in seconds; peaks are each column's loudest sample, 0 to 1.
@@ -115,7 +116,7 @@ export component SoundTrimDialog inherits Stage {
     card := DialogCard {
         width: 608px;
         height: self.preferred-height;
-        x: (root.width - self.width) / 2;
+        x: (root.width - self.width) / 2 + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: "选择片段";
         p: root.p;

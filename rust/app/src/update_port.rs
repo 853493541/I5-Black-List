@@ -15,12 +15,16 @@ enum Press {
     Close,
     Skip,
     Act,
+    /// A click on the dimming round the card.
+    Outside,
 }
 
 #[derive(Default)]
 pub struct UpdatePort {
     open: Option<(UpdateDialog, UpdateDialogWindow)>,
     presses: Rc<RefCell<Vec<Press>>>,
+    /// The card's shake when a click outside cannot close it (ui_update.UpdateDialog.click_outside).
+    shaker: Rc<slint::Timer>,
     /// The main window is hidden (in the tray): the update's restart keeps it there (main.rs sets it each turn).
     pub in_tray: bool,
     /// Downloading out of sight, in the tray: no dialog, and the new version starts in the tray.
@@ -52,13 +56,16 @@ impl UpdatePort {
             return;
         }
         let Ok(window) = UpdateDialogWindow::new() else { return };
-        for (press, hook) in [(Press::Close, 0), (Press::Skip, 1), (Press::Act, 2)] {
+        for (press, hook) in [(Press::Close, 0), (Press::Skip, 1), (Press::Act, 2), (Press::Outside, 3), (Press::Close, 4)] {
             let presses = self.presses.clone();
             let push = move || presses.borrow_mut().push(press);
             match hook {
                 0 => window.on_close_clicked(push),
                 1 => window.on_skip(push),
-                _ => window.on_act(push),
+                2 => window.on_act(push),
+                3 => window.on_click_outside(push),
+                // Esc is ×: only a copy run from source closes (ui_update.UpdateDialog.reject).
+                _ => crate::modal::on_escape(window.window(), Rc::new(push)),
             }
         }
         let from_source = app::wiring::startup::install_root().is_none();
@@ -98,6 +105,7 @@ impl UpdatePort {
                 Press::Close => dialog.reject(),
                 Press::Skip => dialog.skip(),
                 Press::Act => dialog.act(None),
+                Press::Outside => dialog.click_outside(),
             });
         }
         for event in &events {
@@ -144,7 +152,12 @@ impl UpdatePort {
                     let _ = window.hide();
                 }
             }
-            Effect::Nudge | Effect::None => {}
+            Effect::Nudge => {
+                if let Some((_, window)) = &self.open {
+                    crate::modal::shake(window, &self.shaker);
+                }
+            }
+            Effect::None => {}
         }
     }
 }

@@ -22,6 +22,8 @@ export struct ListRow {
 // What Rust fills the page with and what the page asks of Rust (src/list/bind.rs); the window that shows ListPage
 // carries it.
 export global ListData {
+    // Ctrl+F (ui._focus_search): the search box takes the focus, its words picked, as soon as it is there.
+    in-out property <bool> search-wanted;
     // The table's width, for the columns and the +N pills.
     in-out property <length> table-width;
     in-out property <[ListRow]> rows;
@@ -52,6 +54,11 @@ export global ListData {
     callback copy-name(int);
     callback delete(int);
     callback sort(int);
+    // A column's edge dragged until it is this wide (the app fits the others round it), then let go (saved).
+    callback column-resized(int, length);
+    callback column-resize-done();
+    // The header at this place dragged and let go this far from the header's left edge: the column moves there.
+    callback column-dropped(int, length);
     callback eye(bool);
     callback undo();
     callback new-tag-named(string);
@@ -147,7 +154,7 @@ export component ListPage inherits Rectangle {
                             p: p;
                             wash: side-wash;
                             dark: dark;
-                            picked => { picked-tag = i; ListData.tag-chosen(i); }
+                            picked => { picked-tag = i; tag-keys.focus(); ListData.tag-chosen(i); }
                             edit => { new-tag = false; editing-tag = row.tag; }
                             menu(x, y) => {
                                 if row.tag != "" {
@@ -166,8 +173,8 @@ export component ListPage inherits Rectangle {
                             text: row.tag;
                             p: p;
                             init => { self.grab(); self.select-all(); }
-                            accepted(text) => { editing-tag = ""; ListData.rename-tag(row.tag, text); }
-                            cancelled => { editing-tag = ""; }
+                            accepted(text) => { editing-tag = ""; tag-keys.focus(); ListData.rename-tag(row.tag, text); }
+                            cancelled => { editing-tag = ""; tag-keys.focus(); }
                         }
                     }
                 }
@@ -187,6 +194,16 @@ export component ListPage inherits Rectangle {
                     text <=> search;
                     edited(text) => { ListData.search-edited(text); }
                     cancelled => { search = ""; ListData.search-edited(""); }
+                    property <bool> wanted: ListData.search-wanted;
+                    init => { self.take-focus(); }
+                    changed wanted => { self.take-focus(); }
+                    function take-focus() {
+                        if ListData.search-wanted {
+                            ListData.search-wanted = false;
+                            self.grab();
+                            self.select-all();
+                        }
+                    }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if count > 0: Button { label: "批量导入"; p: p; clicked => { ListData.add-many(); } }
@@ -221,6 +238,9 @@ export component ListPage inherits Rectangle {
                             p: p;
                             clicked => { ListData.sort(column); }
                             eye-clicked => { ListData.eye(!names-hidden); }
+                            resized(width) => { ListData.column-resized(column, width); }
+                            resize-done => { ListData.column-resize-done(); }
+                            dropped(x) => { ListData.column-dropped(place, self.x + x); }
                         }
                     }
                     list := ListView {
@@ -291,6 +311,26 @@ export component ListPage inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // On the tag picked: Enter or F2 renames it, Delete removes it, after asking (ui._list_key's tag_list).
+    tag-keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if picked-tag >= 0 && picked-tag < tags.length && tags[picked-tag].tag != "" && editing-tag == "" {
+                if event.text == Key.Return || event.text == Key.F2 {
+                    new-tag = false;
+                    editing-tag = tags[picked-tag].tag;
+                    return accept;
+                }
+                if event.text == Key.Delete {
+                    ListData.remove-tag(tags[picked-tag].tag);
+                    return accept;
+                }
+            }
+            reject
         }
     }
 

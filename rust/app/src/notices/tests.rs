@@ -157,7 +157,7 @@ fn offer_shows_three_lines_and_notes_read_like_release_py() {
 fn glow_rings_match_python() {
     for (size, want) in golden()["rings"].as_object().unwrap() {
         let (w, h) = size.split_once('x').unwrap();
-        let rings = glow::rings(w.parse().unwrap(), h.parse().unwrap());
+        let rings = overlay::glow::rings(w.parse().unwrap(), h.parse().unwrap());
         let want = want.as_array().unwrap();
         assert_eq!(rings.len(), want.len(), "{size}");
         for (ring, want) in rings.iter().zip(want) {
@@ -166,9 +166,9 @@ fn glow_rings_match_python() {
             assert!((ring.inset - want[2].as_f64().unwrap()).abs() < 1e-9, "{size}");
         }
     }
-    assert!((glow::breath(0) - 1.0).abs() < 1e-9);
-    assert!((glow::breath(1400) - glow::LOW).abs() < 1e-9);
-    assert!((glow::fade(0.0, 1.0, glow::FADE_MS) - 1.0).abs() < 1e-9);
+    assert!((overlay::glow::breath(0) - 1.0).abs() < 1e-9);
+    assert!((overlay::glow::breath(1400) - overlay::glow::LOW).abs() < 1e-9);
+    assert!((overlay::glow::fade(0.0, 1.0, overlay::glow::FADE_MS) - 1.0).abs() < 1e-9);
     assert_eq!(glow::sample_screen(), ((1800, 1012), (28.0, 26.0)), "Python rounds 1012.5 to even");
 }
 

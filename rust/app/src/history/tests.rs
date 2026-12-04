@@ -164,3 +164,14 @@ fn a_heart_puts_a_stranger_on_the_guests_at_once() {
     assert_eq!(like_seat(&mut store, 0, bad).unwrap(), None, "a 黑名单 seat has no ♥");
     let _ = std::fs::remove_dir_all(&store.root);
 }
+
+#[test]
+fn the_empty_page_says_how_a_check_starts_in_this_mode() {
+    // ui._how_to_check: 2.0.0 always said 自动 under 还没有记录, while new players start in 手动.
+    let mut settings = data::store::settings::Settings { hotkey: "Alt+1".into(), auto_capture: false, ..Default::default() };
+    assert_eq!(super::how_to_check(&settings), "在「推演成功」大厅按 Alt+1 检查");
+    settings.hotkey.clear();
+    assert_eq!(super::how_to_check(&settings), "在「推演成功」大厅按 快捷键 检查");
+    settings.auto_capture = true;
+    assert_eq!(super::how_to_check(&settings), "进入「推演成功」大厅时自动检查");
+}

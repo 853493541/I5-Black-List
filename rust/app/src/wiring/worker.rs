@@ -65,7 +65,7 @@ impl Screen for RealScreen {
 /// One job, done here and now (the worker thread's body; the tests call it straight). A panic under it is an answer
 /// too, 检查失败: a worker thread that dies leaves every later press "busy" and the player sees nothing at all.
 pub fn run(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done {
-    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(job, &mut *screen, &mut *checker)));
+    let ran = super::uncaught::catching(std::panic::AssertUnwindSafe(|| run_job(job, &mut *screen, &mut *checker)));
     ran.unwrap_or_else(|panic| {
         let error = CheckError { message: "检查失败".into(), detail: format!("panic: {}", panic_text(&*panic)), step: "crash", ..CheckError::default() };
         match job {

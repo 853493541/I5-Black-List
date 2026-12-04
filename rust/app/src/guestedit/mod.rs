@@ -10,7 +10,7 @@
 //! - `ComboAction` for 添加组合 / 编辑组合: the same, `Save` carrying the 嘉宾 ticked (至少选两位嘉宾 and
 //!   已有这几位嘉宾的组合 are said through `ComboDialog::set_people_error`).
 //! - `SceneAction` for 场景管理: `Show` a scene, `GiveHotkey` (store.quick_scene, saved), `Play` (▶ 播放 with its
-//!   music), `Volume`, `ChooseSong`, `Listen`, `RemoveSong`, `Upload`, `Hotkey` (a new key for the 场景 hotkey),
+//!   music), `Volume`, `ChooseSong`, `Listen`, `RemoveSong`, `Upload`, `BeginHotkey` and `HotkeyKey` (the 场景 hotkey's box waits, and a key pressed in it),
 //!   `Close`, and `Trim` for 选择片段 over it.
 //!
 //! The 场景 ticks themselves are kept here (pane.rs, ScenePane's rules); `Save` carries their value.
@@ -123,7 +123,10 @@ pub enum SceneAction {
     /// ✕ on a song's row (its row, 1 for the first song).
     RemoveSong(usize),
     Upload,
-    Hotkey(String),
+    /// A click on the 场景 hotkey's box: it waits for a key (ui._begin_hotkey).
+    BeginHotkey,
+    /// A key pressed while it waits (ui._take_hotkey): its text and Ctrl, Alt, Shift, Win.
+    HotkeyKey { text: String, ctrl: bool, alt: bool, shift: bool, win: bool },
     Close,
     /// 选择片段, open over 场景管理 for a long song being uploaded.
     Trim(TrimAction),

@@ -2,6 +2,7 @@
 // box takes the height the 场景 beside it leave and its 嘉宾 scroll in it), the scene preview at the column's foot;
 // on the right the 场景 that greet them (ScenePane).
 
+import { Modal, Backdrop } from "../dialogs/modal.slint";
 import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, ComboPersonItem, ScenePane, ScenePreview, DialogCard,
     DialogFooter, DialogButton, FieldLabel, TickBox, ThinBar } from "parts.slint";
 
@@ -44,10 +45,12 @@ export component ComboDialog inherits Window {
     default-font-family: "Microsoft YaHei";
     // The card at its own size in the middle (ui_kit.Modal), with room round it for its shadow, as the other
     // dialogs (dialogs/frame.slint Stage) draw theirs; never stretched over the window.
+    // A click on the dimming, outside the card (ui_kit.Modal.mousePressEvent).
+    Backdrop { }
     card := DialogCard {
         width: self.preferred-width;
         height: self.preferred-height;
-        x: max(0px, (root.width - self.width) / 2);
+        x: max(0px, (root.width - self.width) / 2) + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: root.title;
         p: p;

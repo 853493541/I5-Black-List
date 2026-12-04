@@ -41,7 +41,7 @@ pub enum State {
     Failed,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupModel {
     pub state: State,
     pub steps: Vec<(Step, String)>,

@@ -4,6 +4,7 @@
 use super::engine::PipelineChecker;
 use super::stubs::Checker;
 use super::worker::Screen;
+use super::setup::Step;
 use data::diag::{FlowTest, LOBBY_SHARE, SAMPLE_NAMES};
 use opencv::core::{Mat, Rect as CvRect, Size};
 use opencv::prelude::*;
@@ -43,21 +44,69 @@ fn timings(found: &pipeline::CheckResult) -> Vec<(String, f64)> {
     vec![("find".into(), found.timings.find), ("read".into(), found.timings.read)]
 }
 
-/// Runs the test (on a thread of its own: it takes seconds).
-pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame, rounds: usize) -> FlowTest {
+/// What the card shows as the test goes (ui._env_capture, _env_models_ready, _on_env_sample, _on_flow_test): a step
+/// running or passed with its note, the sample read well enough (env_checked is then this version), or the step that
+/// failed and why.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EnvNews {
+    Step(usize, Step, String),
+    Passed(u32),
+    Failed(usize, String),
+}
+
+/// The steps (settings::setup::STEPS).
+pub const CAPTURE: usize = 0;
+pub const MODELS: usize = 1;
+pub const SAMPLE: usize = 2;
+pub const AUTO: usize = 3;
+pub const HOTKEY: usize = 4;
+/// The sample's names read right for the test to pass (ui._on_env_sample).
+pub const RIGHT_ENOUGH: u32 = 10;
+
+/// Runs the test (on a thread of its own: it takes seconds), saying each step to `say` as v1.0.1's card shows it:
+/// 屏幕截图, 识别功能 (the models load), 识别测试 (the full-size sample, 10 of 12 names right or it fails), then
+/// 自动检查 and 手动检查 timed on the sample laid in the screen. A failed step ends it.
+pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame, rounds: usize, say: &mut dyn FnMut(EnvNews)) -> FlowTest {
+    fn fail(say: &mut dyn FnMut(EnvNews), index: usize, test: FlowTest) -> FlowTest {
+        say(EnvNews::Failed(index, test.error.clone()));
+        test
+    }
     let mut test = FlowTest::default();
+    say(EnvNews::Step(CAPTURE, Step::Run, String::new()));
     let started = Instant::now();
     let frames = match screen.displays() {
         Ok(frames) if !frames.is_empty() => frames,
-        Ok(_) => return FlowTest { error: "无法截屏：没有屏幕".into(), ..test },
-        Err(error) => return FlowTest { error: format!("无法截屏：{}", error.message), ..test },
+        Ok(_) => return fail(say, CAPTURE, FlowTest { error: "无法截屏：没有屏幕".into(), ..test }),
+        Err(error) => return fail(say, CAPTURE, FlowTest { error: format!("无法截屏：{}", error.message), ..test }),
     };
     test.capture = started.elapsed().as_secs_f64();
     test.screens = frames.len() as u32;
     test.size = (frames[0].width as u32, frames[0].height as u32);
+    say(EnvNews::Step(CAPTURE, Step::Ok, String::new()));
+    say(EnvNews::Step(MODELS, Step::Run, String::new()));
+    if let Err(error) = checker.warm() {
+        return fail(say, MODELS, FlowTest { error: error.message, ..test });
+    }
+    say(EnvNews::Step(MODELS, Step::Ok, String::new()));
+    say(EnvNews::Step(SAMPLE, Step::Run, String::new()));
+    // How well names are read is the full-size sample's count: the timed runs use it shrunk to a window's size, and
+    // shrinking a picture blurs its letters as a game's own window does not.
+    checker.forget_spot();
+    let sample = match checker.read_plain(std::slice::from_ref(lobby)) {
+        Ok(sample) => sample,
+        Err(error) => return fail(say, SAMPLE, FlowTest { error: format!("无法识别：{}", error.message), ..test }),
+    };
+    test.right = right(&sample);
+    if !sample.header_found || test.right < RIGHT_ENOUGH {
+        let error = format!("示例图只读对 {} 个名字，可能不准", test.right);
+        return fail(say, SAMPLE, FlowTest { error, ..test });
+    }
+    say(EnvNews::Step(SAMPLE, Step::Ok, format!("{}/12", test.right)));
+    say(EnvNews::Passed(test.right));
+    say(EnvNews::Step(AUTO, Step::Run, String::new()));
     let laid = match lay_in(&frames[0], lobby) {
         Ok(laid) => laid,
-        Err(error) => return FlowTest { error: format!("无法识别：{error}"), ..test },
+        Err(error) => return fail(say, AUTO, FlowTest { error: format!("无法识别：{error}"), ..test }),
     };
     let band_height = ((laid.height as f64 * win::frame::TITLE_BAND_FRACTION) as usize).max(1);
     let band = Frame { width: laid.width, height: band_height, rgb: laid.rgb[..laid.width * band_height * 3].to_vec() };
@@ -65,7 +114,7 @@ pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame
     let started = Instant::now();
     match checker.glance(&band) {
         Ok(found) => test.glance_found = found,
-        Err(error) => return FlowTest { error: format!("无法识别：{}", error.message), ..test },
+        Err(error) => return fail(say, AUTO, FlowTest { error: format!("无法识别：{}", error.message), ..test }),
     }
     test.glance = started.elapsed().as_secs_f64();
     let frame = std::slice::from_ref(&laid);
@@ -80,20 +129,23 @@ pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame
             let mut run = vec![("capture".to_string(), copy)];
             run.extend(timings(&found));
             test.runs.push(run);
-            test.right = right(&found);
         }
         Ok::<(), super::stubs::CheckError>(())
     })();
+    checker.forget_spot();
     if let Err(error) = outcome {
         test.error = format!("无法识别：{}", error.message);
+        return fail(say, AUTO, test);
     }
-    checker.forget_spot();
+    say(EnvNews::Step(AUTO, Step::Ok, format!("{:.1} 秒", test.auto_total())));
+    say(EnvNews::Step(HOTKEY, Step::Ok, format!("{:.1} 秒", test.hotkey_total())));
     test
 }
 
-/// The sample's names read right, seat by seat.
+/// The sample's names read right, seat by seat (an unclear one is not).
 pub fn right(found: &pipeline::CheckResult) -> u32 {
-    found.names.iter().filter(|slot| SAMPLE_NAMES.get(slot.index).is_some_and(|name| slot.visible == *name)).count() as u32
+    let read = |slot: &&pipeline::NameSlot| !slot.unclear && SAMPLE_NAMES.get(slot.index).is_some_and(|name| slot.visible == *name);
+    found.names.iter().filter(read).count() as u32
 }
 
 #[cfg(test)]
@@ -124,7 +176,9 @@ mod tests {
         }
         let mut checker = PipelineChecker::new("missing.dll".into(), None, 1, Default::default());
         let lobby = Frame { width: 1, height: 1, rgb: vec![0; 3] };
-        let test = run(&mut checker, &mut Blind, &lobby, 3);
+        let mut said = Vec::new();
+        let test = run(&mut checker, &mut Blind, &lobby, 3, &mut |news| said.push(news));
         assert_eq!(test.error, "无法截屏：没有权限");
+        assert_eq!(said, [EnvNews::Step(CAPTURE, Step::Run, String::new()), EnvNews::Failed(CAPTURE, "无法截屏：没有权限".into())]);
     }
 }

@@ -3,6 +3,7 @@
 // With `me` it is 我的场景 (ui_likes.MeDialog): the player's own name, or 点右上角填写游戏名 while there is none, over the
 // preview on the left, no fields, and only 保存 at the foot.
 
+import { Modal, Backdrop } from "../dialogs/modal.slint";
 import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, ScenePane, ScenePreview, DialogCard, DialogFooter,
     DialogButton, FieldLabel, Field } from "parts.slint";
 
@@ -53,10 +54,12 @@ export component GuestDialog inherits Window {
     default-font-family: "Microsoft YaHei";
     // The card at its own size in the middle (ui_kit.Modal), with room round it for its shadow, as the other
     // dialogs (dialogs/frame.slint Stage) draw theirs; never stretched over the window.
+    // A click on the dimming, outside the card (ui_kit.Modal.mousePressEvent).
+    Backdrop { }
     card := DialogCard {
         width: self.preferred-width;
         height: self.preferred-height;
-        x: max(0px, (root.width - self.width) / 2);
+        x: max(0px, (root.width - self.width) / 2) + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: root.title;
         p: p;

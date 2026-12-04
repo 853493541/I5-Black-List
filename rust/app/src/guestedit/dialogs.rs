@@ -122,6 +122,13 @@ pub fn guest(fields: GuestFields, on: impl Fn(GuestAction) + 'static) -> Result<
     });
     let o = on.clone();
     ui.on_remove(move || o(GuestAction::Delete));
+    // ui_likes.LikeDialog / MeDialog.has_changes: a field or the 场景 not as they opened.
+    let (weak, before) = (ui.as_weak(), (ui.get_name(), ui.get_nickname(), ui.get_reason()));
+    let o = on.clone();
+    crate::modal::ways_out(&ui, move || o(GuestAction::Close), move || {
+        let typed = weak.upgrade().is_some_and(|ui| (ui.get_name(), ui.get_nickname(), ui.get_reason()) != before);
+        typed || pane.borrow().has_changes()
+    });
     ui.on_dismiss(move || on(GuestAction::Close));
     Ok(ui)
 }
@@ -161,6 +168,8 @@ pub fn combo_among(
     ui.set_selected(pane.borrow().selected.as_str().into());
     ui.set_frame(poster(&pane.borrow().selected));
     wire_pane!(ui, pane, rows, on, ComboAction);
+    let (ticks, pane_ways) = (people.clone(), pane.clone());
+    let first_ticks: Vec<bool> = people.borrow().iter().map(|(_, item)| item.ticked).collect();
     let (pp, weak) = (people.clone(), ui.as_weak());
     ui.on_person_toggled(move |index| {
         let mut people = pp.borrow_mut();
@@ -202,6 +211,12 @@ pub fn combo_among(
     });
     let o = on.clone();
     ui.on_remove(move || o(ComboAction::Delete));
+    // ui_guests.ComboDialog.has_changes: other 嘉宾 ticked, or the 场景 not as they opened.
+    let o = on.clone();
+    crate::modal::ways_out(&ui, move || o(ComboAction::Close), move || {
+        let ticked: Vec<bool> = ticks.borrow().iter().map(|(_, item)| item.ticked).collect();
+        ticked != first_ticks || pane_ways.borrow().has_changes()
+    });
     ui.on_dismiss(move || on(ComboAction::Close));
     Ok(ui)
 }
@@ -248,6 +263,10 @@ pub struct ManagerState {
     pub muted: bool,
     pub note: String,
     pub note_warn: bool,
+    /// Under the 场景 hotkey's box: what is wrong with a key pressed, or a key an earlier version took; and whether
+    /// the box waits for a key.
+    pub key_note: String,
+    pub hotkey_waiting: bool,
 }
 
 /// The rows of 配乐: 默认, then the player's songs (each with its ✕), one chosen, the one a ▶ started marked.
@@ -275,6 +294,8 @@ pub fn fill_manager(ui: &SceneManagerDialog, state: &ManagerState) {
     ui.set_scenes(ModelRc::from(Rc::new(VecModel::from(manager_rows(&state.hotkey_scene, &own)))));
     ui.set_selected(state.shown.as_str().into());
     ui.set_hotkey(state.hotkey.as_str().into());
+    ui.set_note(state.key_note.as_str().into());
+    ui.set_hotkey_waiting(state.hotkey_waiting);
     ui.set_volume(state.volume);
     ui.set_songs(ModelRc::from(Rc::new(VecModel::from(song_rows(state)))));
     ui.set_has_sound(!state.songs.is_empty() || state.has_default);
@@ -323,6 +344,24 @@ pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -
     ui.on_remove_song(move |index| o(SceneAction::RemoveSong(index as usize)));
     let o = on.clone();
     ui.on_upload(move || o(SceneAction::Upload));
+    let o = on.clone();
+    ui.on_begin_hotkey(move || o(SceneAction::BeginHotkey));
+    let o = on.clone();
+    ui.on_hotkey_key(move |text, ctrl, alt, shift, win| o(SceneAction::HotkeyKey { text: text.into(), ctrl, alt, shift, win }));
+    // 场景管理 keeps each change as it is made: nothing in it is lost by closing. Esc while the hotkey's box waits
+    // only ends the wait (ui._take_hotkey's clearFocus).
+    let o = on.clone();
+    crate::modal::ways_out(&ui, move || o(SceneAction::Close), || false);
+    let (o, weak) = (on.clone(), ui.as_weak());
+    crate::modal::on_escape(
+        ui.window(),
+        Rc::new(move || match weak.upgrade() {
+            Some(ui) if ui.get_hotkey_waiting() => {
+                o(SceneAction::HotkeyKey { text: "\u{1b}".into(), ctrl: false, alt: false, shift: false, win: false })
+            }
+            _ => o(SceneAction::Close),
+        }),
+    );
     ui.on_dismiss(move || on(SceneAction::Close));
     Ok(ui)
 }

@@ -19,7 +19,10 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
         | UiEvent::Stream(StreamAction::SetStreamMode(_)) => setting(runner, |s| choose(s, event)),
         UiEvent::Shell(ShellAction::AnswerDisclaimer(true)) => {
             runner.log.info("使用声明 agreed to.");
-            setting(runner, |s| replace(&mut s.disclaimer_accepted, true))
+            let saved = setting(runner, |s| replace(&mut s.disclaimer_accepted, true));
+            // Then 环境测试 when it is due, then the welcome guide (ui._accept_disclaimer, begin).
+            runner.begin();
+            saved
         }
         UiEvent::Shell(ShellAction::AnswerDisclaimer(false)) => {
             runner.log.info("使用声明 declined: closing.");
@@ -52,7 +55,20 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
             true
         }
         UiEvent::Settings(SettingsAction::RunEnvironmentTest) => {
-            runner.start_env_test();
+            runner.start_env_test(true);
+            true
+        }
+        UiEvent::Settings(SettingsAction::RetryEnvironmentTest) => {
+            runner.retry_env_test();
+            true
+        }
+        UiEvent::Settings(SettingsAction::CloseEnvironmentTest) => {
+            runner.env.dismissed();
+            true
+        }
+        // 环境测试's report: 导出日志 (FlowReportDialog's on_export).
+        UiEvent::Dialog(crate::dialogs::DialogAction::ExportLog) => {
+            export_logs(runner);
             true
         }
         UiEvent::Settings(SettingsAction::ExportLogs) => {
@@ -92,6 +108,7 @@ pub fn changes_pages(event: &UiEvent) -> bool {
         )
             | UiEvent::Stream(StreamAction::SetStreamMode(_))
             | UiEvent::Settings(SettingsAction::SetMuted(_))
+            | UiEvent::Settings(SettingsAction::SetAutostart(_))
             | UiEvent::Settings(SettingsAction::Reset)
     )
 }
@@ -147,9 +164,26 @@ fn autostart(runner: &mut Runner, on: bool) {
     let entry = win::autostart::RunEntry::app();
     if on && command.is_none() {
         runner.log.warn("开机启动没设上: no launcher (a build run from source).");
+        say(AUTOSTART_FAILED);
     } else if !entry.set(if on { command.as_deref() } else { None }) {
         runner.log.warn("开机启动没设上.");
+        say(AUTOSTART_FAILED);
     }
+}
+
+/// ui._set_autostart's toast when Windows did not take the change.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const AUTOSTART_FAILED: &str = "开机启动没设上";
+
+/// Whether 开机启动 is on, as Windows has it (autostart.is_enabled): 设置 shows this, not what was last chosen.
+#[cfg(windows)]
+pub fn autostart_on() -> bool {
+    win::autostart::RunEntry::app().is_enabled()
+}
+
+#[cfg(not(windows))]
+pub fn autostart_on() -> bool {
+    false
 }
 
 #[cfg(not(windows))]
@@ -159,12 +193,17 @@ fn autostart(runner: &mut Runner, on: bool) {
 
 thread_local! {
     /// 导出's last word for its row in 设置 (ui._say): "" until it was pressed.
-    static EXPORT_NOTE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static SAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// What 导出 said last, for 设置's 导出日志 row.
-pub fn export_note() -> String {
-    EXPORT_NOTE.with(|note| note.borrow().clone())
+/// What 设置 said since the last turn (导出日志's file, 开机启动没设上), for its toast.
+pub fn said() -> Vec<String> {
+    SAID.with(|said| std::mem::take(&mut *said.borrow_mut()))
+}
+
+/// A toast on 设置 (ui._say), shown by the window's next turn.
+fn say(words: &str) {
+    SAID.with(|said| said.borrow_mut().push(words.to_string()));
 }
 
 /// ui._export_logs's words: the file's name when it was written, else why not.
@@ -182,7 +221,7 @@ fn export_logs(runner: &mut Runner) {
     let report = runner.flow_report.clone().unwrap_or_default();
     let written =
         export::export_into(&runner.root, &runner.store.borrow(), app::wiring::startup::VERSION, &report, &export::desktop(&account), &account);
-    EXPORT_NOTE.with(|note| *note.borrow_mut() = export_words(&written));
+    say(&export_words(&written));
     match written {
         Ok(path) => {
             runner.log.info(&format!("Logs exported: {}", path.display()));
@@ -267,6 +306,15 @@ mod tests {
         assert!(may_restart(install.path(), "v9.0.0"));
         assert!(!may_restart(install.path(), "v9.0.0"), "the third restart into the same version is not made");
         assert!(may_restart(install.path(), "v9.0.1"), "a newer release tries again");
+    }
+
+    #[test]
+    fn what_settings_says_goes_to_its_toast_once() {
+        // v1.0.1 says 已存到桌面 / 开机启动没设上 in a toast; 2.0.0 put the first under the row and the second only in the log.
+        say(AUTOSTART_FAILED);
+        say("已存到桌面：日志.txt");
+        assert_eq!(said(), ["开机启动没设上", "已存到桌面：日志.txt"]);
+        assert!(said().is_empty());
     }
 
     #[test]

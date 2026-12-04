@@ -3,6 +3,7 @@
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { PlainButton } from "../kit.slint";
+import { Modal } from "../dialogs/modal.slint";
 
 // stub: ui-kit — the accent button (QPushButton#primary) until kit.slint has one.
 export component PrimaryButton inherits Rectangle {
@@ -63,6 +64,8 @@ export component UpdateDialogCard inherits Rectangle {
     drop-shadow-blur: 22px;
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000030;
+    // A click on the card itself is not a click outside it.
+    TouchArea { }
     column := VerticalLayout {
         spacing: 0px;
         VerticalLayout {
@@ -151,7 +154,7 @@ export component UpdateDialogWindow inherits Window {
     card := UpdateDialogCard {
         width: 460px;
         height: self.natural-height;
-        x: (root.width - self.width) / 2;
+        x: (root.width - self.width) / 2 + Modal.nudge;
         // Modal keeps more shadow below the card than above it: the card sits 6 px above the middle.
         y: (root.height - self.height) / 2 - 6px;
         p: p;

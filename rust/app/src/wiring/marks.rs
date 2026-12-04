@@ -26,6 +26,11 @@ pub fn overlay_result(result: &CheckResult) -> overlay::CheckResult {
     overlay::CheckResult { seats, button_box: result.button_box.map(ltrb), game_box: result.game_box.map(ltrb) }
 }
 
+/// Whether the check found 黑名单 players: the red glow goes round the game's screen while it is shown (ui._show_alert).
+pub fn glows(result: &CheckResult) -> bool {
+    result.seats.iter().any(|seat| matches!(seat.kind, MarkKind::Blacklist { .. }))
+}
+
 /// The look for the scene that greets the lobby: its own (LOOKS; 竖琴清风 and 演说家遇袭 draw their own marks), the
 /// rose for none.
 pub fn look_of(scene: &str) -> overlay::Look {
@@ -68,12 +73,14 @@ pub use self::windows::ScreenMarks;
 mod windows {
     use super::super::stubs::{CheckResult, Look, Overlay, Rect, Target};
     use super::super::startup::AppLog;
-    use super::{fade_opacity, look_of, ltrb, overlay_result, OnceEach};
+    use super::{fade_opacity, glows, look_of, ltrb, overlay_result, OnceEach};
     use std::time::Instant;
 
     /// The layered window of marks, made at the first check that shows any.
     pub struct ScreenMarks {
         window: Option<overlay::window::Overlay>,
+        /// The red glow round the game's screen while 黑名单 players are shown.
+        glow: Option<overlay::window::Glow>,
         look: overlay::Look,
         fading: Option<Instant>,
         /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
@@ -92,7 +99,7 @@ mod windows {
 
     impl ScreenMarks {
         pub fn new(log: AppLog) -> Self {
-            ScreenMarks { window: None, look: overlay::rose(), fading: None, tracked: None, log, said: OnceEach::default() }
+            ScreenMarks { window: None, glow: None, look: overlay::rose(), fading: None, tracked: None, log, said: OnceEach::default() }
         }
 
         /// An error of the marks, in the log once.
@@ -111,6 +118,26 @@ mod windows {
             }
             self.window.as_mut()
         }
+
+        /// The glow round `game` (ui._show_alert), or away with a fade (alert.leave) when `on` is false.
+        fn glow(&mut self, game: [i32; 4], on: bool) {
+            if !on {
+                if let Some(glow) = self.glow.as_mut() {
+                    glow.leave();
+                }
+                return;
+            }
+            if self.glow.is_none() {
+                match overlay::window::Glow::new() {
+                    Ok(glow) => self.glow = Some(glow),
+                    Err(error) => return self.failed(format!("Overlay: no glow: {error}")),
+                }
+            }
+            let shown = self.glow.as_mut().map(|glow| glow.show_on(game));
+            if let Some(Err(error)) = shown {
+                self.failed(format!("Overlay: glow not shown: {error}"));
+            }
+        }
     }
 
     impl Overlay for ScreenMarks {
@@ -127,6 +154,8 @@ mod windows {
             let button = result.button_box.unwrap_or(game_rect);
             let inside = (button.x + button.w / 2, button.y + button.h / 2);
             self.tracked = window_at(inside).map(|found| (game, inside, found));
+            // The glow first: the marks shown after it stay over it.
+            self.glow(game, glows(result));
             let dress = self.look.clone();
             let Some(window) = self.window() else { return };
             // 我's 场景 with nobody listed: the rose ring and badge alone.
@@ -138,6 +167,7 @@ mod windows {
         }
 
         fn checking(&mut self, button: Rect) {
+            self.glow([0; 4], false);
             let Some(window) = self.window() else { return };
             let at = ltrb(button);
             if let Err(error) = window.show_checking(at, at, "检查中") {
@@ -155,13 +185,18 @@ mod windows {
             }
             let moved = [game[0] + dx, game[1] + dy, game[2] + dx, game[3] + dy];
             self.tracked = Some((moved, (inside.0 + dx, inside.1 + dy), now));
+            let glow = self.glow.as_mut().map(|glow| glow.follow(moved));
             let moved = self.window.as_mut().map(|window| window.follow(moved));
-            if let Some(Err(error)) = moved {
+            for error in [glow, moved].into_iter().flatten().filter_map(Result::err) {
                 self.failed(format!("Overlay: not moved: {error}"));
             }
         }
 
         fn tick(&mut self) {
+            let breathed = self.glow.as_mut().map(overlay::window::Glow::tick);
+            if let Some(Err(error)) = breathed {
+                self.failed(format!("Overlay: glow: {error}"));
+            }
             let (Some(since), Some(window)) = (self.fading, self.window.as_mut()) else { return };
             let opacity = fade_opacity(since.elapsed().as_millis());
             if opacity.is_none() {
@@ -173,6 +208,7 @@ mod windows {
         }
 
         fn hide(&mut self) {
+            self.glow([0; 4], false);
             self.fading = None;
             self.tracked = None;
             if let Some(window) = self.window.as_mut() {
@@ -216,6 +252,15 @@ mod tests {
             said.first(&format!("Overlay: not shown: {at}"));
         }
         assert_eq!(said.0.len(), SAID_MAX);
+    }
+
+    #[test]
+    fn only_a_lobby_with_blacklist_players_glows() {
+        let seat = |kind| SeatMark { name: "示例坏人".into(), rect: Rect { x: 0, y: 0, w: 10, h: 10 }, kind };
+        let with = |kinds: Vec<MarkKind>| CheckResult { seats: kinds.into_iter().map(seat).collect(), ..CheckResult::default() };
+        assert!(glows(&with(vec![MarkKind::Guest, MarkKind::Blacklist { tags: vec![] }])));
+        assert!(!glows(&with(vec![MarkKind::Guest, MarkKind::None])), "嘉宾 alone: no red");
+        assert!(!glows(&with(vec![])));
     }
 
     #[test]

@@ -292,6 +292,8 @@ export component DialogCard inherits Rectangle {
     drop-shadow-blur: 22px;
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000040;
+    // A click on the card itself is not a click outside it.
+    TouchArea { }
     VerticalLayout {
         HorizontalLayout {
             padding-top: 18px;

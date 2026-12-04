@@ -210,3 +210,221 @@ fn game_words_from_settings_are_saved_and_kept_out_of_the_suggestions() {
     assert_eq!(ui.about(), None);
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
+
+#[test]
+fn the_welcome_guide_shows_once_on_a_new_pc() {
+    // 2.0.0 had the 欢迎使用 card but never opened it, and never set welcomed, so 开机启动 could not stay in the tray.
+    let (ui, store) = ui_with_store();
+    store.borrow_mut().settings.welcomed = false;
+    assert!(ui.welcome(), "a new PC is welcomed");
+    assert_eq!(ui.about(), Some(About::Info));
+    assert!(store.borrow().settings.welcomed, "saved first, so it never comes back");
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    assert_eq!(ui.about(), None, "开始使用 closes it");
+    assert!(!ui.welcome(), "once only");
+}
+
+#[test]
+fn the_setup_card_comes_and_goes_with_the_test() {
+    use crate::settings::setup::{SetupModel, Step};
+    let (ui, _store) = ui_with_store();
+    let mut card = SetupModel::default();
+    ui.show_setup(&card);
+    assert!(ui.setup.borrow().is_none(), "no card while no test runs");
+    card.start();
+    card.step(0, Step::Run, "");
+    ui.show_setup(&card);
+    assert!(ui.setup.borrow().is_some(), "the card over the window");
+    card.fail(2, "示例图只读对 7 个名字，可能不准");
+    ui.show_setup(&card);
+    let shown = ui.setup.borrow().as_ref().map(|(window, _)| (window.get_state().to_string(), window.get_message().to_string()));
+    assert_eq!(shown, Some(("failed".into(), "示例图只读对 7 个名字，可能不准".into())));
+    assert_eq!(step(&ui, UiEvent::Settings(crate::settings::Action::CloseEnvironmentTest)).len(), 1, "关闭 goes to the runner");
+    card.dismiss();
+    ui.show_setup(&card);
+    assert!(ui.setup.borrow().is_none());
+}
+
+#[test]
+fn the_report_opens_after_a_test_from_settings() {
+    let (ui, _store) = ui_with_store();
+    ui.flow_report(&data::diag::FlowTest { size: (1920, 1080), right: 12, ..Default::default() });
+    assert_eq!(ui.about(), Some(About::Info));
+    let out = step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::ExportLog));
+    assert_eq!(out, [UiEvent::Dialog(crate::dialogs::DialogAction::ExportLog)], "导出日志 goes to the runner");
+}
+
+#[test]
+fn settings_says_its_words_in_a_toast() {
+    let (ui, _store) = ui_with_store();
+    ui.say_settings("开机启动没设上");
+    assert_eq!(ui.window.get_settings_notice(), "开机启动没设上");
+}
+
+#[test]
+fn copying_takes_an_older_undo_off_the_toast() {
+    // ui._copy_text says 已复制 through ui._say: the toast's 撤销 goes, or pressing it would undo the delete before.
+    let (ui, _store) = ui_with_store();
+    step(&ui, UiEvent::List(crate::list::ListAction::Delete(0)));
+    let data = ui.window.global::<crate::ListData>();
+    assert!(data.get_notice_undo(), "删除 offers 撤销");
+    step(&ui, UiEvent::List(crate::list::ListAction::Copy { text: "甲".into(), say: "已复制「甲」".into() }));
+    assert_eq!(data.get_notice(), "已复制「甲」");
+    assert!(!data.get_notice_undo(), "撤销 would put back the name deleted before");
+}
+
+#[test]
+fn a_column_edge_dragged_and_a_header_moved_are_kept() {
+    // ui.py's header: sections resized (sectionResized → column_widths) and moved (sectionMoved → column_order).
+    let (ui, store) = ui_with_store();
+    let data = ui.window.global::<crate::ListData>();
+    let before = store.borrow().settings.column_widths.clone();
+    data.invoke_column_resized(0, before[0] as f32 + 40.0);
+    data.invoke_column_resize_done();
+    ui.pump();
+    assert_eq!(store.borrow().settings.column_widths[0], before[0] + 40, "名字 40 px wider, saved");
+    // 名字 dragged and let go over the 最近遇到 header: it goes last.
+    data.invoke_column_dropped(0, 9999.0);
+    ui.pump();
+    assert_eq!(store.borrow().settings.column_order, [1, 2, 3, 0]);
+}
+
+/// 跟随系统 (ui._follow_system, _restyle): as Windows turns dark the window does, and so does a dialog open then; one
+/// opened after is dark from the start.
+#[test]
+fn following_the_system_turns_the_window_and_its_dialogs_dark() {
+    use slint::Global;
+    let (ui, store) = ui_with_store();
+    store.borrow_mut().settings.appearance = "system".into();
+    ui.system_turned(false);
+    ui.refresh();
+    assert!(!ui.window.get_dark());
+    step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
+    let staged = |ui: &MainUi| {
+        let current = ui.current.borrow();
+        current.as_ref().and_then(|o| o.dialog::<crate::AddNameDialog>()).map(|d| crate::Modal::get(d).get_dark()).expect("添加")
+    };
+    assert!(!staged(&ui));
+    ui.system_turned(true);
+    assert!(ui.window.get_dark(), "Windows turned dark: so does the window");
+    assert!(staged(&ui), "and the dialog open then");
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    step(&ui, UiEvent::Guests(crate::guests::GuestAction::ManageScenes));
+    let current = ui.current.borrow();
+    assert!(current.as_ref().and_then(|o| o.dialog::<crate::SceneManagerDialog>()).expect("场景管理").get_dark(), "opened dark");
+    drop(current);
+    store.borrow_mut().settings.appearance = "light".into();
+    ui.system_turned(false);
+    ui.system_turned(true);
+    assert!(!ui.window.get_dark(), "浅色 chosen: Windows' dark does not matter");
+}
+
+/// Ctrl+1 to Ctrl+4, Ctrl+F, Ctrl+N and Ctrl+I (ui._add_shortcuts) do what their clicks do.
+#[test]
+fn the_window_shortcuts_show_pages_and_open_add_and_import() {
+    use crate::shortcuts::{run, Shortcut};
+    let (ui, _store) = ui_with_store();
+    run(&ui.window, Shortcut::Page(crate::shell::Page::Settings));
+    assert_eq!(ui.window.get_page(), 3);
+    ui.pump();
+    run(&ui.window, Shortcut::Search);
+    assert_eq!(ui.window.get_page(), 1, "Ctrl+F: 黑名单, its search box wanted");
+    ui.pump();
+    run(&ui.window, Shortcut::Add);
+    ui.pump();
+    assert_eq!(ui.about(), Some(About::Name(None)), "Ctrl+N: 添加");
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    run(&ui.window, Shortcut::AddMany);
+    ui.pump();
+    assert!(matches!(ui.about(), Some(About::Batch(..))), "Ctrl+I: 批量导入");
+}
+
+/// On the 标签 picked (ui._list_key's tag_list): F2 or Enter renames it in place, Delete asks to remove it.
+#[test]
+fn the_picked_tag_is_renamed_with_f2_and_removed_with_delete() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::{ComponentHandle, Global, LogicalPosition};
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(1);
+    ui.refresh();
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    let window = ui.window.window();
+    let list = crate::ListData::get(&ui.window);
+    let first = slint::Model::row_data(&list.get_tags(), 1).expect("a tag under 全部").tag.to_string();
+    let click = |x: f32, y: f32| {
+        let position = LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    };
+    let press = |text: slint::SharedString| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    // The second row of the 标签 column, wherever the page lays it out.
+    let found = (60..300).step_by(4).find(|y| {
+        click(60.0, *y as f32);
+        list.get_picked_tag() == 1
+    });
+    assert!(found.is_some(), "a click picks the tag");
+    ui.pump();
+    press(Key::F2.into());
+    for c in "改名".chars() {
+        press(c.to_string().into());
+    }
+    press(Key::Return.into());
+    ui.pump();
+    assert!(store.borrow().tag_catalog().iter().any(|tag| tag == "改名"), "F2: renamed from {first}");
+    assert!(!store.borrow().tag_catalog().contains(&first));
+    let asked = ui.dialogs.borrow().len();
+    press(Key::Delete.into());
+    ui.pump();
+    assert_eq!(ui.dialogs.borrow().len(), asked + 1, "Delete asks first");
+}
+
+/// 记录's list of checks (ui._build_history_row, _list_key): × on a time removes that check; Delete on the time
+/// clicked last does too.
+#[test]
+fn a_check_is_removed_by_its_cross_or_the_delete_key() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::{ComponentHandle, Global, LogicalPosition};
+    crate::shots::init();
+    let mut seeded = crate::list::render::seeded("normal");
+    let first = seeded.scans[0].clone();
+    let at = chrono::DateTime::parse_from_rfc3339(&first.at).unwrap();
+    for minutes in 1..4 {
+        let at = (at - chrono::Duration::minutes(minutes * 5)).format("%Y-%m-%dT%H:%M:%S%:z").to_string();
+        seeded.scans.push(data::store::scans::Scan { at, ..first.clone() });
+    }
+    let store = Rc::new(RefCell::new(seeded));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    let before = store.borrow().scans.len();
+    assert!(before >= 3, "seeded checks: {before}");
+    ui.window.set_page(0);
+    ui.refresh();
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    let data = crate::HistoryData::get(&ui.window);
+    data.invoke_delete_scan(0);
+    ui.pump();
+    assert_eq!(store.borrow().scans.len(), before - 1, "×");
+    ui.refresh();
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    let window = ui.window.window();
+    let click = |y: f32| {
+        let position = LogicalPosition::new(70.0, y);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        ui.pump();
+    };
+    // From the foot of the list up, so the day's row (which would fold them away) comes last: a click on a time
+    // picks its check.
+    let picked = data.get_picked();
+    let time = (60..400).rev().step_by(6).find(|y| {
+        click(*y as f32);
+        data.get_picked() != picked
+    });
+    assert!(time.is_some(), "a click on a time picks it");
+    window.dispatch_event(WindowEvent::KeyPressed { text: Key::Delete.into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: Key::Delete.into() });
+    ui.pump();
+    assert_eq!(store.borrow().scans.len(), before - 2, "Delete");
+}

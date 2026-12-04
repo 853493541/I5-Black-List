@@ -107,7 +107,8 @@ pub struct Runner {
     before_check: Option<BeforeCheck>,
     placed: Option<Receiver<super::stubs::Rect>>,
     tester: Option<(MakeChecker, std::path::PathBuf)>,
-    testing: Option<Receiver<data::diag::FlowTest>>,
+    /// 环境测试: its card, and what comes after it.
+    pub env: super::envrun::EnvRun,
     /// The last 环境测试's report, for 设置 and 导出日志.
     pub flow_report: Option<String>,
     tray: Box<dyn Tray>,
@@ -163,7 +164,7 @@ impl Runner {
             before_check: parts.before_check,
             placed: parts.placed,
             tester: parts.tester,
-            testing: None,
+            env: super::envrun::EnvRun::default(),
             flow_report: None,
             tray: parts.tray,
             tray_actions: parts.tray_actions,
@@ -244,10 +245,23 @@ impl Runner {
             }
             self.install_events.extend(said);
         }
-        if let Some(test) = self.testing.as_ref().and_then(|testing| testing.try_recv().ok()) {
-            self.testing = None;
+        let tested = self.env.pump(self.now_ms());
+        if tested.passed {
+            // The sample read right: no test at the next start, and 开机启动 may stay in the tray (ui._on_env_sample).
+            self.log.info("环境测试: the sample read right; env_checked is this version.");
+            self.change_settings(|settings| {
+                let changed = settings.env_checked != VERSION;
+                settings.env_checked = VERSION.to_string();
+                changed
+            });
+        }
+        if let Some(test) = tested.done {
             let report = test.text();
-            self.log.info(&format!("环境测试:\n{report}"));
+            if test.error.is_empty() {
+                self.log.info(&format!("环境测试:\n{report}"));
+            } else {
+                self.log.warn(&format!("环境测试 failed: {}", test.error));
+            }
             self.flow_report = Some(report);
         }
         if let Some(found) = self.update_check.poll() {
@@ -344,10 +358,34 @@ impl Runner {
         true
     }
 
-    /// 环境测试 › 开始: the test on a thread of its own; false while one runs or there is no checker.
-    pub fn start_env_test(&mut self) -> bool {
+    /// After the window opens (ui.begin), once 使用声明 is agreed to: 环境测试 when it is due, else the welcome guide.
+    pub fn begin(&mut self) {
+        if !self.start_env_test(false) {
+            self.env.skip();
+        }
+    }
+
+    /// 环境测试: on the first open and after an update, or from 设置 › 环境测试 (`force`, ending in the report). False
+    /// when it is not due, one runs, or there is no checker or sample.
+    pub fn start_env_test(&mut self, force: bool) -> bool {
+        if !super::envrun::EnvRun::due(&self.store.borrow().settings.env_checked, VERSION, force) {
+            return false;
+        }
+        if force {
+            self.log.info("环境测试 started from 设置.");
+        }
+        self.launch_env_test(force)
+    }
+
+    /// The card's 重试: the test again, ending as the first try would.
+    pub fn retry_env_test(&mut self) -> bool {
+        let forced = self.env.forced();
+        self.launch_env_test(forced)
+    }
+
+    fn launch_env_test(&mut self, forced: bool) -> bool {
         let Some((make, assets)) = &self.tester else { return false };
-        if self.testing.is_some() {
+        if self.env.running() {
             return false;
         }
         let Some(lobby) = super::envtest::sample(assets) else {
@@ -357,12 +395,16 @@ impl Runner {
         let mut checker = make();
         let (sender, answer) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("EnvironmentTest".into()).spawn(move || {
-            let _ = sender.send(super::envtest::run(&mut checker, &mut super::worker::RealScreen, &lobby, 3));
+            use super::envrun::Message;
+            let news = sender.clone();
+            let mut say = move |said| drop(news.send(Message::News(said)));
+            let test = super::envtest::run(&mut checker, &mut super::worker::RealScreen, &lobby, 3, &mut say);
+            let _ = sender.send(Message::Done(test));
         });
         if started.is_err() {
             return false;
         }
-        self.testing = Some(answer);
+        self.env.begin(answer, forced);
         self.log.info("环境测试: started.");
         true
     }

@@ -93,7 +93,7 @@ impl PipelineChecker {
             // that is 识别还没准备好 too, with the reason in the log.
             let library = self.library.clone();
             let (threads, dirs) = (self.threads, dirs.clone());
-            let loaded = std::panic::catch_unwind(move || -> Result<pipeline::Checker, String> {
+            let loaded = super::uncaught::catching(move || -> Result<pipeline::Checker, String> {
                 let env = pipeline::runtime(&library)
                     .map_err(|error| format!("ONNX Runtime from {}: {}", library.display(), source_text(&*error)))?;
                 pipeline::Checker::new(env, &dirs, threads).map_err(|error| format!("the OCR models: {error}"))
@@ -173,6 +173,11 @@ impl PipelineChecker {
     pub fn read_plain(&mut self, frames: &[Frame]) -> Result<pipeline::CheckResult, CheckError> {
         let mats = frames.iter().map(mat).collect::<Result<Vec<_>, _>>()?;
         self.checker()?.check(&mats, &[], &[], None).map_err(failed)
+    }
+
+    /// The models and the runtime loaded now (环境测试's 识别功能), or why they would not.
+    pub fn warm(&mut self) -> Result<(), CheckError> {
+        self.checker().map(drop)
     }
 
     /// The next check searches for the lobby again, as a first check does.

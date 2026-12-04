@@ -2,6 +2,7 @@
 // that 批量导入 suggests. A word is added from the box (Enter or 添加); a click on its pill takes it out.
 
 import { Stage, DialogCard, DialogBody, DialogFooter, Spread, DialogButton, Field, TextBox, TagPill } from "frame.slint";
+import { Modal } from "modal.slint";
 import { TagLine } from "names.slint";
 
 export component GameWordsDialog inherits Stage {
@@ -21,7 +22,7 @@ export component GameWordsDialog inherits Stage {
     card := DialogCard {
         width: 480px;
         height: self.preferred-height;
-        x: (root.width - self.width) / 2;
+        x: (root.width - self.width) / 2 + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: "游戏词";
         p: root.p;

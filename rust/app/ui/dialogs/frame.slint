@@ -2,6 +2,7 @@
 // the body, the footer band, the buttons, the boxes, the 标签 pill and the line icons.
 
 import { Palette, Palettes, Light, Dark } from "../theme.slint";
+import { Modal, Backdrop } from "modal.slint";
 
 // The colours of ui_theme.py the 设置 palette does not carry yet.
 export struct Tones {
@@ -24,7 +25,7 @@ export global DialogTones {
 
 // The window a dialog opens in: the dimmed app behind, the card in the middle.
 export component Stage inherits Window {
-    in property <bool> dark;
+    in property <bool> dark: Modal.dark;
     // ui_kit.Modal: frameless, laid over the main window's client area by the app (ui_dialogs::place).
     no-frame: true;
     out property <Palette> p: dark ? Dark.palette : Light.palette;
@@ -33,6 +34,8 @@ export component Stage inherits Window {
     preferred-height: 560px;
     background: t.backdrop;
     default-font-family: "Microsoft YaHei";
+    // A click on the dimming, outside the card (ui_kit.Modal.mousePressEvent).
+    Backdrop { }
 }
 
 // The line icons of ui_icons.py, on a 24 x 24 grid.
@@ -135,6 +138,8 @@ export component DialogCard inherits Rectangle {
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #0000002e;
+    // A click on the card itself is not a click outside it.
+    TouchArea { }
     VerticalLayout {
         spacing: 0px;
         HorizontalLayout {

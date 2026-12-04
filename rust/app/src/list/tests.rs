@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, FixedOffset};
 use data::store::Entry;
 
-use super::bind::{column_order, fit_columns, tag_row_layout};
+use super::bind::{column_order, fit_columns, moved_order, place_at, resize_column, tag_row_layout};
 use super::model::{self, Empty, SortColumn, View};
 use super::ops::{self, Undo};
 use super::render::{render, seeded};
@@ -176,4 +176,32 @@ fn every_state_renders() {
     for name in ["rust-normal.png", "rust-empty.png", "rust-stress.png", "rust-normal-dark.png"] {
         assert!(dir.join(name).metadata().unwrap().len() > 10_000, "{name}");
     }
+}
+
+#[test]
+fn a_column_dragged_wider_takes_from_reason_then_gives_way_itself() {
+    // ui._save_column_width → _fit_blacklist_columns(prefer): 原因 takes what is left; past that, the column being
+    // dragged gives way first, so the others keep their size.
+    let shown = [200, 176, 204, 120];
+    assert_eq!(resize_column(shown, &[0, 1, 2, 3], 700, 0, 260), [260, 176, 144, 120]);
+    assert_eq!(resize_column(shown, &[0, 1, 2, 3], 700, 0, 500), [332, 176, 72, 120]);
+    assert_eq!(resize_column(shown, &[0, 1, 2, 3], 700, 3, 40), [200, 176, 252, 72], "never under 72");
+    // 原因's own edge moves the boundary with the column on its right.
+    assert_eq!(resize_column(shown, &[0, 1, 2, 3], 700, 2, 300), [200, 176, 252, 72]);
+    assert_eq!(resize_column(shown, &[0, 2, 1, 3], 700, 2, 150), [200, 230, 150, 120]);
+    // 原因 last: nothing on its right gives way, so it stays as it was.
+    assert_eq!(resize_column(shown, &[0, 1, 3, 2], 700, 2, 300), [200, 176, 204, 120]);
+}
+
+#[test]
+fn a_header_dragged_and_let_go_moves_its_column_there() {
+    // Qt's movable sections (ui.py header.setSectionsMovable): the column goes to the place the pointer is let go over.
+    let widths = [200, 176, 204, 120];
+    assert_eq!(place_at(&widths, &[0, 1, 2, 3], 10), 0);
+    assert_eq!(place_at(&widths, &[0, 1, 2, 3], 390), 2);
+    assert_eq!(place_at(&widths, &[0, 1, 2, 3], 9999), 3);
+    assert_eq!(place_at(&widths, &[0, 1, 2, 3], -5), 0);
+    assert_eq!(moved_order(&[0, 1, 2, 3], 0, 2), [1, 2, 0, 3]);
+    assert_eq!(moved_order(&[1, 2, 0, 3], 3, 0), [3, 1, 2, 0]);
+    assert_eq!(moved_order(&[0, 1, 2, 3], 1, 1), [0, 1, 2, 3]);
 }

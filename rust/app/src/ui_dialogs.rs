@@ -14,7 +14,7 @@ use slint::{ComponentHandle, PlatformError};
 use crate::dialogs::{models, DialogAction};
 use crate::guestedit::dialogs::{self as edit, GuestFields, ManagerState, Person};
 use crate::ui_events::{Bus, UiEvent};
-use crate::{AddNameDialog, BatchAddDialog, GameWordsDialog, PictureGuideDialog, TagSuggestDialog};
+use crate::{AddNameDialog, BatchAddDialog, FlowReportDialog, GameWordsDialog, GuideDialog, PictureGuideDialog, TagSuggestDialog};
 
 /// The width 添加's tag chips wrap in (as the dialogs' own pictures use).
 const NAME_TAG_ROOM: f32 = 392.0;
@@ -50,6 +50,11 @@ impl Opened {
     /// The dialog itself, when it is a `C` (场景管理, filled again as its sound changes).
     pub fn dialog<C: 'static>(&self) -> Option<&C> {
         self._keep.downcast_ref()
+    }
+
+    /// 深色 or 浅色, as the main window is.
+    pub fn paint(&self, dark: bool) {
+        crate::modal::paint(&*self._keep, dark);
     }
 }
 
@@ -133,6 +138,15 @@ fn with_frame(made: Result<Opened, PlatformError>, set: impl Fn(slint::Image) + 
     made.map(|opened| Opened { frame: Some(Rc::new(set)), ..opened })
 }
 
+/// Esc and a click outside close the dialog as its × does: nothing typed or picked in it could be lost.
+fn plain_ways<C>(ui: &C, bus: &Bus)
+where
+    C: ComponentHandle + 'static,
+    for<'a> crate::Modal<'a>: slint::Global<'a, C>,
+{
+    crate::modal::ways_out(ui, send(bus, DialogAction::Closed), || false);
+}
+
 fn send(bus: &Bus, action: DialogAction) -> impl Fn() + 'static {
     let bus = bus.clone();
     move || bus.send(UiEvent::Dialog(action.clone()))
@@ -197,6 +211,8 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
             ui.set_name_error(models::name_problem(&typed, &names).into());
         }
     });
+    let before = (hidden.borrow().clone().unwrap_or_else(|| ui.get_name().to_string()), ticked.borrow().clone(), ui.get_detail().to_string());
+    let (weak_ways, held_ways, ticked_ways) = (ui.as_weak(), hidden.clone(), ticked.clone());
     let (weak, names, bus_save) = (ui.as_weak(), taken(store, edit), bus.clone());
     ui.on_save(move || {
         let Some(ui) = weak.upgrade() else { return };
@@ -212,6 +228,12 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
     });
     ui.on_delete(send(bus, DialogAction::DeleteName));
     ui.on_closed(send(bus, DialogAction::Closed));
+    // ui_dialogs.AddNameDialog.has_changes: the name, the 标签 ticked or the 原因 not as they opened.
+    crate::modal::ways_out(&ui, send(bus, DialogAction::Closed), move || {
+        let Some(ui) = weak_ways.upgrade() else { return false };
+        let name = held_ways.borrow().clone().unwrap_or_else(|| ui.get_name().to_string());
+        (name, ticked_ways.borrow().clone(), ui.get_detail().to_string()) != before
+    });
     opened(ui, About::Name(edit))
 }
 
@@ -263,6 +285,9 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     let (held, bus_import) = (rows.clone(), bus.clone());
     ui.on_import(move || bus_import.send(UiEvent::Dialog(DialogAction::ImportChecked(checked(&held.borrow())))));
     ui.on_closed(send(bus, DialogAction::Closed));
+    // ui_dialogs.BatchAddDialog.has_changes: anything pasted.
+    let pasted = paste.clone();
+    crate::modal::ways_out(&ui, send(bus, DialogAction::Closed), move || !pasted.borrow().trim().is_empty());
     opened(ui, About::Batch(rows, paste))
 }
 
@@ -317,6 +342,7 @@ pub fn suggest(bus: &Bus, records: Vec<Record>, found: Vec<TagSuggestion>) -> Re
     ui.on_import(move || bus_import.send(UiEvent::Dialog(DialogAction::ImportWithTags(with_tags(&rows, &tags, &on.borrow())))));
     ui.on_back(send(bus, DialogAction::BackToPaste));
     ui.on_closed(send(bus, DialogAction::Closed));
+    plain_ways(&ui, bus);
     opened(ui, About::Suggest(records, found))
 }
 
@@ -477,6 +503,7 @@ pub fn game_words(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
     });
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
+    plain_ways(&ui, bus);
     opened(ui, About::GameWords)
 }
 
@@ -487,6 +514,7 @@ pub fn display_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     ui.set_dark_theme(dark);
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
+    plain_ways(&ui, bus);
     opened(ui, About::Info)
 }
 
@@ -498,12 +526,78 @@ pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     ui.set_dark_theme(dark);
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
+    plain_ways(&ui, bus);
     opened(ui, About::Info)
+}
+
+/// 欢迎使用 (ui_dialogs.GuideDialog): shown once on a new PC, after 使用声明 and 环境测试; `how` is how a check starts
+/// in the mode the app is in.
+pub fn guide(bus: &Bus, how: &str) -> Result<Opened, PlatformError> {
+    let ui = GuideDialog::new()?;
+    ui.set_how(how.into());
+    ui.on_start(send(bus, DialogAction::Closed));
+    ui.on_closed(send(bus, DialogAction::Closed));
+    plain_ways(&ui, bus);
+    opened(ui, About::Info)
+}
+
+/// 环境测试's report, as FlowReportDialog fills it: how long a check takes here, two bars split by step, then why.
+pub fn flow_report(bus: &Bus, test: &data::diag::FlowTest) -> Result<Opened, PlatformError> {
+    let ui = FlowReportDialog::new()?;
+    let (headline, bars, facts, causes) = flow_words(test);
+    ui.set_headline(headline.into());
+    ui.set_bars(slint::ModelRc::new(slint::VecModel::from(bars)));
+    ui.set_facts(facts.into());
+    ui.set_causes(causes.into());
+    ui.on_export_log(send(bus, DialogAction::ExportLog));
+    ui.on_done(send(bus, DialogAction::Closed));
+    ui.on_closed(send(bus, DialogAction::Closed));
+    plain_ways(&ui, bus);
+    opened(ui, About::Info)
+}
+
+/// FlowReportDialog's headline, bars, facts (only with a cause or a name misread) and causes.
+pub fn flow_words(test: &data::diag::FlowTest) -> (String, Vec<crate::FlowBarData>, String, String) {
+    let words = |key: &str| data::diag::STEPS.iter().find(|(k, _)| *k == key).map_or(key, |(_, w)| w).to_string();
+    let step = |(key, seconds): &(String, f64)| (key.clone(), words(key), *seconds);
+    let hotkey: Vec<models::Step> = test.hotkey().iter().map(step).collect();
+    let mut auto = vec![("glance".to_string(), words("glance"), test.glance)];
+    auto.extend(test.auto.iter().map(step));
+    let scale = test.hotkey_total().max(test.auto_total());
+    let bars = vec![models::flow_bar("手动检查（快捷键）", &hotkey, scale), models::flow_bar("自动检查", &auto, scale)];
+    let causes = test.causes();
+    let mut facts = vec![format!("识别用 {}", if test.device.starts_with("gpu") { "显卡" } else { "CPU" }), format!("屏幕 {}×{}", test.size.0, test.size.1)];
+    if let Some(busy) = test.cpu_busy {
+        facts.push(format!("CPU {busy:.0}%（本工具 {:.0}%）", test.cpu_own.unwrap_or(0.0)));
+    }
+    facts.push(format!("示例名字读对 {}/12", test.right));
+    let facts = if !causes.is_empty() || test.right < 12 { facts.join(" · ") } else { String::new() };
+    let causes = causes.iter().map(|cause| format!("· {cause}")).collect::<Vec<_>>().join("\n");
+    (format!("检查一次约 {:.1} 秒，{}", test.hotkey_total(), test.verdict()), bars, facts, causes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_flow_report_says_what_v101_says() {
+        let run = |capture: f64| vec![("capture".to_string(), capture), ("find".to_string(), 0.05), ("read".to_string(), 0.07)];
+        let test = data::diag::FlowTest {
+            size: (1920, 1080),
+            glance: 0.12,
+            auto: vec![("find".into(), 0.05), ("read".into(), 0.07)],
+            runs: vec![run(0.5), run(0.08), run(0.08)],
+            right: 12,
+            ..Default::default()
+        };
+        let (headline, bars, facts, causes) = flow_words(&test);
+        assert_eq!(headline, "检查一次约 0.2 秒，正常");
+        assert_eq!((bars[0].title.as_str(), bars[1].title.as_str()), ("手动检查（快捷键）", "自动检查"));
+        assert_eq!((facts.as_str(), causes.as_str()), ("", ""), "nothing to explain: no facts, no causes");
+        let misread = data::diag::FlowTest { right: 11, ..test };
+        assert_eq!(flow_words(&misread).2, "识别用 CPU · 屏幕 1920×1080 · 示例名字读对 11/12");
+    }
 
     #[test]
     fn edit_masks_the_name_on_stream_and_keeps_the_real_one() {

@@ -25,6 +25,8 @@ mod corner_port;
 mod stream_marks;
 mod update_port;
 mod ui_wiring;
+mod modal;
+mod shortcuts;
 
 // The UI areas, each its own package's; the shell's MainWindow takes their pages.
 mod dialogs;
@@ -121,6 +123,8 @@ fn log_panics(root: std::path::PathBuf) {
         let thread = std::thread::current().name().unwrap_or("").to_string();
         let stack = std::backtrace::Backtrace::force_capture().to_string();
         data::logs::crashed(&root, &thread, &message, &stack);
+        // Not caught and answered where it happened: 出了点问题 in the pill (ui.py _show_uncaught).
+        app::wiring::uncaught::note();
         before(info);
     }));
 }
@@ -265,8 +269,13 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         }
         // 使用声明 first, on a data folder that has not agreed: until then no check starts. Asked once the event loop
         // runs: shown before it, its window was made first and the main window covered it exactly (real-input test).
-        let asking = ui.clone();
-        slint::Timer::single_shot(Duration::from_millis(300), move || asking.ask_disclaimer());
+        // Agreed already: 环境测试 when it is due (first open, after an update), then the welcome guide (ui.begin).
+        let (asking, beginning) = (ui.clone(), runner.clone());
+        slint::Timer::single_shot(Duration::from_millis(300), move || {
+            if !asking.ask_disclaimer() {
+                beginning.borrow_mut().begin();
+            }
+        });
     }
     // Never in the preview: install_root is None there, and the sweep must not touch anything outside its folder.
     if let Some(install) = install.filter(|_| !app::preview::ON) {
@@ -343,7 +352,9 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         }
         debug_frames.store(pumped.borrow().store.borrow().settings.save_debug_frames, Ordering::Relaxed);
         pages.set_hotkey_note(&pumped.borrow().hotkey_note());
-        pages.set_export_note(&ui_wiring::export_note());
+        for words in ui_wiring::said() {
+            pages.say_settings(&words);
+        }
         updates.pump(&mut pumped.borrow_mut());
         // A move or a resize is saved once the window stands still (ui.py _geometry_timer).
         if let Some(window) = shown.upgrade() {
@@ -361,10 +372,21 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             pumped.borrow().log.info("Update: 发现新版本 shown.");
         }
         pages.set_update(ui_app::UpdateShown::of(&pumped.borrow()));
+        // 环境测试: its card, the report after a run from 设置, then 欢迎使用 on a new PC.
+        pages.show_setup(&pumped.borrow().env.card);
+        if let Some(test) = pumped.borrow_mut().env.take_report() {
+            pages.flow_report(&test);
+        }
+        if pumped.borrow_mut().env.take_guide() && pages.welcome() {
+            pumped.borrow().log.info("欢迎使用 shown.");
+        }
         for message in launches.try_iter() {
             let ask = life::on_instance_message(&message);
             pumped.borrow().log.info(&format!("Second launch: {:?} -> {ask:?}.", String::from_utf8_lossy(&message)));
             asks.extend(ask);
+        }
+        if app::wiring::uncaught::take() {
+            pumped.borrow_mut().flow.problem = Some(app::wiring::uncaught::problem());
         }
         // Every check's problem in the pill (识别还没准备好 / 读不到屏幕 / 检查失败), never silent.
         if let Some(words) = pages.show_problem(pumped.borrow().flow.problem.as_ref()) {

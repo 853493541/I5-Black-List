@@ -16,7 +16,8 @@
 pub mod model;
 pub mod render;
 pub mod rows;
-pub mod setup;
+// The card's model lives with the test it shows (wiring::envrun).
+pub use app::wiring::setup;
 #[cfg(test)]
 mod tests;
 
@@ -37,6 +38,9 @@ pub enum Action {
     ManageGameWords,
     /// 环境测试 › 开始: the first open's test again (force).
     RunEnvironmentTest,
+    /// The 环境测试 card's 重试 and 关闭 (ui_setup.SetupCheck retry, dismissed).
+    RetryEnvironmentTest,
+    CloseEnvironmentTest,
     /// 导出日志 › 导出: the logs in one text file on the Desktop, shown in Explorer.
     ExportLogs,
     /// 检查更新 (or 有更新 while a version waits).

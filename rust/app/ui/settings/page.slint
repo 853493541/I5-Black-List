@@ -36,6 +36,8 @@ export component SettingsPage inherits Rectangle {
     in property <[RowData]> general-rows;
     in property <[RowData]> help-rows;
     in property <[RowData]> about-rows;
+    // The toast (ui._say): 已存到桌面：…, 开机启动没设上.
+    in property <string> notice;
     callback section-chosen(string);
     callback chosen(string, string);
     callback pressed(string);
@@ -70,6 +72,21 @@ export component SettingsPage inherits Rectangle {
         chosen(key, value) => { root.chosen(key, value); } pressed(key) => { root.pressed(key); } }
     a := SectionBody { visible: section == "about"; x: 228px; y: 13px; width: body-width; title: sections[2].title; rows: about-rows; p: p;
         chosen(key, value) => { root.chosen(key, value); } pressed(key) => { root.pressed(key); } }
+
+    // The toast, as the other pages show theirs.
+    if notice != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 24px;
+        height: 40px;
+        width: toast-row.preferred-width;
+        border-radius: 8px;
+        background: dark ? #2d323b : #172033;
+        toast-row := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            Text { vertical-alignment: center; text: notice; font-size: 14px; color: #ffffff; }
+        }
+    }
 }
 
 // The page alone in a window of the Python app's size, for the headless pictures and tests.

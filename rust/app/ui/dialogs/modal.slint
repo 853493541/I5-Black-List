@@ -1,0 +1,14 @@
+// ui_kit.Modal's ways out besides ×: a click on the dimming round the card (outside), which the app answers by
+// closing the dialog or, when closing would throw away something typed or picked, by shaking the card (nudge, the
+// card's sideways offset while it shakes). Esc is caught by the app on the window itself.
+export global Modal {
+    in property <length> nudge;
+    // 深色 for the dialogs built on Stage, set by the app as it opens them and as 跟随系统 switches.
+    in property <bool> dark;
+    callback outside();
+}
+
+// The dimming: a click on it, not on the card, is a click outside. Put it first, so the card lies over it.
+export component Backdrop inherits TouchArea {
+    clicked => { Modal.outside(); }
+}

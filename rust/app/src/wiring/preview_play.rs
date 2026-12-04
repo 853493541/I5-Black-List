@@ -153,6 +153,11 @@ impl ScenePreview {
         }
     }
 
+    /// Whether the scene playing is held still.
+    pub fn held(&self) -> bool {
+        self.playing.as_ref().is_some_and(|p| p.held.is_some())
+    }
+
     /// A scene held still goes on from where it was.
     pub fn go(&mut self) {
         if let Some(playing) = self.playing.as_mut() {

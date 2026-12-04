@@ -119,3 +119,116 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
     let root = store.borrow().root.clone();
     let _ = std::fs::remove_dir_all(root);
 }
+
+fn key(ui: &MainUi, text: &str, ctrl: bool, alt: bool) {
+    step(ui, UiEvent::Scenes(S::HotkeyKey { text: text.into(), ctrl, alt, shift: false, win: false }));
+}
+
+fn scene_box(ui: &MainUi) -> (String, String, bool) {
+    let current = ui.current.borrow();
+    let dialog = current.as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).expect("场景管理");
+    (dialog.get_hotkey().to_string(), dialog.get_note().to_string(), dialog.get_hotkey_waiting())
+}
+
+/// The 场景 hotkey's box takes a key as it is pressed (ui._take_hotkey for effect_hotkey): a wrong one is said under it
+/// and it keeps waiting, 检查's key is refused, a good one is saved, and Backspace leaves it 未设置.
+#[test]
+fn the_scene_hotkey_box_takes_a_key_and_backspace_clears_it() {
+    let (ui, store) = opened();
+    assert_eq!(scene_box(&ui).0, store.borrow().settings.effect_hotkey);
+    step(&ui, UiEvent::Scenes(S::BeginHotkey));
+    assert!(scene_box(&ui).2, "请按下快捷键");
+    assert!(ui.hotkey_waiting(), "both hotkeys let go while it waits");
+    key(&ui, "q", false, false);
+    assert_eq!(scene_box(&ui).1, "加上 Ctrl 或 Alt，比如 Alt+1");
+    assert!(scene_box(&ui).2, "still waiting");
+    let check = store.borrow().settings.hotkey.clone();
+    let (modifier, letter) = check.split_once('+').expect("检查 has a two-key hotkey");
+    key(&ui, &letter.to_lowercase(), modifier == "Ctrl", modifier == "Alt");
+    assert_eq!(scene_box(&ui).1, "检查已在用这个键，换一个");
+    key(&ui, "7", true, false);
+    assert_eq!(store.borrow().settings.effect_hotkey, "Ctrl+7");
+    assert_eq!(scene_box(&ui), ("Ctrl+7".into(), String::new(), false));
+    assert!(!ui.hotkey_waiting());
+    step(&ui, UiEvent::Scenes(S::BeginHotkey));
+    key(&ui, "\u{8}", false, false);
+    assert_eq!(store.borrow().settings.effect_hotkey, "", "未设置");
+    assert!(!scene_box(&ui).2);
+    step(&ui, UiEvent::Scenes(S::BeginHotkey));
+    key(&ui, "\u{1b}", false, false);
+    assert!(!scene_box(&ui).2, "Escape ends the wait");
+    assert_eq!(store.borrow().settings.effect_hotkey, "");
+}
+
+/// A key an earlier version took that is no hotkey now is said under its box from the start (ui._restore_hotkey):
+/// 检查's until its box waits for a key, 场景's in 场景管理.
+#[test]
+fn a_dropped_hotkey_is_said_under_its_box() {
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    {
+        let settings = &mut store.borrow_mut().settings;
+        settings.dropped_hotkey = "Shift+Q".into();
+        settings.hotkey = "Alt+1".into();
+        settings.dropped_effect_hotkey = "Ctrl+S".into();
+        settings.effect_hotkey = "Alt+F12".into();
+    }
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    assert_eq!(ui.window.get_hotkey_note(), "快捷键 Shift+Q 已不能用，换成了 Alt+1");
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    assert_eq!(scene_box(&ui).1, "场景快捷键 Ctrl+S 已不能用，换成了 Alt+F12");
+    step(&ui, UiEvent::Shell(crate::shell::ShellAction::BeginHotkey));
+    assert_eq!(ui.window.get_hotkey_note(), "", "the box waits: the old news goes");
+}
+
+/// 检查 on the 场景 hotkey's key, 场景 with none: 场景管理 says why, until 检查 moves.
+#[test]
+fn a_scene_hotkey_left_unset_by_the_check_key_says_why() {
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    {
+        let settings = &mut store.borrow_mut().settings;
+        settings.hotkey = "Alt+F12".into();
+        settings.effect_hotkey = String::new();
+    }
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    assert_eq!(scene_box(&ui).1, "检查已在用 Alt+F12，场景快捷键未设置");
+    assert_eq!(scene_box(&ui).0, "", "shown as 未设置");
+}
+
+/// Out of sight the preview rests (EffectsPage._app_state, EffectsDialog.eventFilter): another program in front or the
+/// window minimised holds it still; back in sight it plays again. One held by ⏸ stays held.
+#[test]
+fn the_preview_rests_while_out_of_sight() {
+    let (ui, _store) = opened();
+    step(&ui, UiEvent::Scenes(S::Show("ice".into())));
+    let began = Instant::now();
+    while !ui.preview.borrow_mut().ready() && began.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(ui.preview.borrow().key().is_some(), "the scene plays in the preview");
+    let sight = Rc::new(Cell::new(Sight::Seen));
+    let s = sight.clone();
+    *ui.sound.sight.borrow_mut() = Box::new(move |_| s.get());
+    ui.pump();
+    assert!(!ui.preview.borrow().held());
+    sight.set(Sight::Behind);
+    ui.pump();
+    assert!(ui.preview.borrow().held(), "the game in front: it rests");
+    sight.set(Sight::Seen);
+    ui.pump();
+    assert!(!ui.preview.borrow().held(), "back: it plays again");
+    sight.set(Sight::Minimised);
+    ui.pump();
+    assert!(ui.preview.borrow().held(), "minimised: it rests");
+    sight.set(Sight::Seen);
+    ui.pump();
+    assert!(!ui.preview.borrow().held());
+    ui.preview.borrow_mut().hold();
+    sight.set(Sight::Behind);
+    ui.pump();
+    sight.set(Sight::Seen);
+    ui.pump();
+    assert!(ui.preview.borrow().held(), "held by ⏸: it stays held");
+}

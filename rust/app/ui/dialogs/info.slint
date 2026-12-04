@@ -3,6 +3,7 @@
 
 import { Palette } from "../theme.slint";
 import { Stage, Tones, DialogCard, DialogBody, DialogFooter, DialogButton, Spread, LineIcon } from "frame.slint";
+import { Modal } from "modal.slint";
 
 // 使用声明. Before first use it asks (同意并继续 or 不同意, which closes the app); from 设置 it only shows.
 export component DisclaimerDialog inherits Stage {
@@ -22,7 +23,7 @@ export component DisclaimerDialog inherits Stage {
     card := DialogCard {
         width: 520px;
         height: self.preferred-height;
-        x: (root.width - self.width) / 2;
+        x: (root.width - self.width) / 2 + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: "使用声明";
         p: root.p;
@@ -74,7 +75,7 @@ export component GuideDialog inherits Stage {
     card := DialogCard {
         width: 460px;
         height: self.preferred-height;
-        x: (root.width - self.width) / 2;
+        x: (root.width - self.width) / 2 + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: "欢迎使用\{app-name}";
         p: root.p;
@@ -140,7 +141,7 @@ export component PictureGuideDialog inherits Stage {
     card := DialogCard {
         width: 717px;
         height: self.preferred-height;
-        x: (root.width - self.width) / 2;
+        x: (root.width - self.width) / 2 + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: root.title;
         p: root.p;
@@ -228,7 +229,7 @@ export component FlowReportDialog inherits Stage {
     card := DialogCard {
         width: 500px;
         height: self.preferred-height;
-        x: (root.width - self.width) / 2;
+        x: (root.width - self.width) / 2 + Modal.nudge;
         y: max(0px, (root.height - self.height) / 2);
         title: "环境测试";
         p: root.p;

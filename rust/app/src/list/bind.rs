@@ -41,6 +41,8 @@ pub struct State {
     tags: Vec<String>,
     met: HashMap<usize, String>,
     asked: Vec<Asked>,
+    /// The widths a column edge being dragged has made, saved once it is let go.
+    dragged_widths: Option<[i64; 4]>,
 }
 
 /// A callback as it came: most are actions as they are; the copies get their text from the store when taken.
@@ -73,7 +75,7 @@ pub fn toast_ms(undo: bool) -> u64 {
 impl Page {
     /// Hook the page's callbacks up. Searching, picking a tag and sorting are done here; everything else waits in
     /// `take_actions` for the app.
-    pub fn new(window: &impl ListHost) -> Page {
+    pub fn new<W: ListHost + 'static>(window: &W) -> Page {
         let ui = window.data();
         let page = Page {
             state: Rc::new(RefCell::new(State::default())),
@@ -104,6 +106,31 @@ impl Page {
             let mut state = state.borrow_mut();
             let tag = state.view.tag.clone();
             state.asked.push(Asked::Do(ListAction::Add { tag }));
+        });
+        let (state, weak) = (page.state.clone(), window.as_weak());
+        ui.on_column_resized(move |column, width| {
+            let Some(window) = weak.upgrade() else { return };
+            let ui = window.data();
+            let (shown, order) = shown_columns(&ui);
+            let fitted = resize_column(shown, &order, ui.get_table_width() as i64, column.max(0) as usize, width.round() as i64);
+            ui.set_widths(ModelRc::new(VecModel::from(fitted.iter().map(|&w| w as f32).collect::<Vec<_>>())));
+            state.borrow_mut().dragged_widths = Some(fitted);
+        });
+        let state = page.state.clone();
+        ui.on_column_resize_done(move || {
+            let mut state = state.borrow_mut();
+            if let Some(widths) = state.dragged_widths.take() {
+                state.asked.push(Asked::Do(ListAction::ColumnWidths(widths.to_vec())));
+            }
+        });
+        let (state, weak) = (page.state.clone(), window.as_weak());
+        ui.on_column_dropped(move |place, x| {
+            let Some(window) = weak.upgrade() else { return };
+            let (shown, order) = shown_columns(&window.data());
+            let (from, to) = (place.max(0) as usize, place_at(&shown, &order, x.round() as i64));
+            if from != to {
+                state.borrow_mut().asked.push(Asked::Do(ListAction::ColumnOrder(moved_order(&order, from, to))));
+            }
         });
         let state = page.state.clone();
         ui.on_eye(move |hidden| state.borrow_mut().asked.push(Asked::Do(ListAction::NamesHidden(hidden))));
@@ -315,6 +342,86 @@ pub fn column_order(saved: &[i64]) -> Vec<usize> {
     } else {
         vec![0, 1, 2, 3]
     }
+}
+
+/// ui._save_column_width then _fit_blacklist_columns(prefer): `column`'s edge dragged until it is `new` wide, the others
+/// as `shown`, in a table `available` wide. 原因 takes what is left; when that is not enough the column being dragged
+/// gives way first, then the others from the right. 原因's own edge moves the boundary with the column on its right
+/// (none: it stays as it was).
+pub fn resize_column(shown: [i64; 4], order: &[i64], available: i64, column: usize, new: i64) -> [i64; 4] {
+    let logicals = column_order(order);
+    let mut width = shown;
+    if column < 4 {
+        width[column] = new;
+    }
+    for w in &mut width {
+        *w = (*w).max(MIN_COLUMN);
+    }
+    if available < MIN_COLUMN {
+        // Not laid out yet: nothing to fit into (ui._fit_blacklist_columns returns).
+        return width;
+    }
+    let mut prefer = Some(column);
+    if column == FLEX {
+        prefer = None;
+        let visual = logicals.iter().position(|&c| c == FLEX).unwrap_or(FLEX);
+        if let Some(&neighbour) = logicals.get(visual + 1) {
+            let rest: i64 = (0..4).filter(|&c| c != FLEX && c != neighbour).map(|c| width[c]).sum();
+            width[neighbour] = (available - rest - width[FLEX]).max(MIN_COLUMN);
+            prefer = Some(neighbour);
+        } else {
+            width = shown;
+        }
+    }
+    let fixed: Vec<usize> = logicals.iter().copied().filter(|&c| c != FLEX).collect();
+    let mut overflow = fixed.iter().map(|&c| width[c]).sum::<i64>() + MIN_COLUMN - available;
+    let mut cuts: Vec<usize> = fixed.iter().rev().copied().collect();
+    if let Some(first) = prefer.filter(|c| fixed.contains(c)) {
+        cuts.retain(|&c| c != first);
+        cuts.insert(0, first);
+    }
+    for column in cuts {
+        if overflow <= 0 {
+            break;
+        }
+        let cut = (width[column] - MIN_COLUMN).max(0).min(overflow);
+        width[column] -= cut;
+        overflow -= cut;
+    }
+    width[FLEX] = (available - fixed.iter().map(|&c| width[c]).sum::<i64>()).max(MIN_COLUMN);
+    width
+}
+
+/// The columns' widths and order as the page shows them now.
+fn shown_columns(ui: &ListData<'_>) -> ([i64; 4], Vec<i64>) {
+    use slint::Model;
+    let mut shown = data::store::settings::DEFAULT_COLUMN_WIDTHS;
+    for (at, width) in ui.get_widths().iter().take(4).enumerate() {
+        shown[at] = width.round() as i64;
+    }
+    (shown, ui.get_column_order().iter().map(i64::from).collect())
+}
+
+/// The place (0 at the left) under `x`, from the header's left edge, with the columns `widths` wide in `order`.
+pub fn place_at(widths: &[i64; 4], order: &[i64], x: i64) -> usize {
+    let mut right = 0;
+    for (place, &column) in column_order(order).iter().enumerate() {
+        right += widths[column];
+        if x < right {
+            return place;
+        }
+    }
+    3
+}
+
+/// The order with the column at place `from` taken out and put back at `to` (QHeaderView.moveSection).
+pub fn moved_order(order: &[i64], from: usize, to: usize) -> Vec<i64> {
+    let mut order: Vec<i64> = column_order(order).iter().map(|&c| c as i64).collect();
+    if from < order.len() && to < order.len() {
+        let column = order.remove(from);
+        order.insert(to, column);
+    }
+    order
 }
 
 /// ui._fit_blacklist_columns (no column being dragged): the saved widths, with 原因 taking what is left and the

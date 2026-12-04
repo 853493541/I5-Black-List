@@ -17,7 +17,7 @@
 //! - Update: [`update::UpdateDialog`] turns buttons and download reports into [`update::Effect`]s the
 //!   app carries out (download on a thread with data::update::fetch, open the releases page, close,
 //!   restart into the launcher after 900 ms).
-//! - Glow: the overlay draws [`glow::rings`] with opacity [`glow::breath`] after a [`glow::fade`].
+//! - Glow: the overlay draws `overlay::glow::rings` with opacity `overlay::glow::breath` after a `overlay::glow::fade`.
 
 // The app-wiring package calls these; until it lands only the tests do.
 #![allow(dead_code)]

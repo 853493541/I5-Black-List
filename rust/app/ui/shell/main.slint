@@ -72,6 +72,7 @@ export component MainWindow inherits Window {
     in property <[RowData]> settings-general-rows;
     in property <[RowData]> settings-help-rows;
     in property <[RowData]> settings-about-rows;
+    in property <string> settings-notice;
     callback settings-chosen(string, string);
     callback settings-pressed(string);
 
@@ -207,6 +208,7 @@ export component MainWindow inherits Window {
         general-rows: settings-general-rows;
         help-rows: settings-help-rows;
         about-rows: settings-about-rows;
+        notice: settings-notice;
         chosen(key, value) => { settings-chosen(key, value); }
         pressed(key) => { settings-pressed(key); }
     }

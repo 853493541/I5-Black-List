@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use chrono::{DateTime, FixedOffset, Local};
+use data::store::settings::DEFAULT_EFFECT_HOTKEY;
 use data::store::Store;
 use slint::ComponentHandle;
 
@@ -63,12 +64,18 @@ pub struct MainUi {
     /// Under the hotkey box: a key another program holds (Runner::hotkey_note).
     hotkey_note: RefCell<String>,
     /// 导出's last word, under 设置's 导出日志 row.
-    export_note: RefCell<String>,
+    settings_toast: slint::Timer,
     /// 有更新, 发现新版本 and 检查更新's words as the runner has them (main.rs hands them over every turn).
     update: RefCell<UpdateShown>,
     /// The hotkey box waits for a key (BeginHotkey until a key is taken or Escape), and what is wrong with the last.
     hotkey_waiting: std::cell::Cell<bool>,
     key_note: RefCell<String>,
+    /// 跟随系统: whether Windows apps are dark, as last looked (every 3 s, ui._appearance_timer).
+    system_dark: std::cell::Cell<bool>,
+    system_looked: std::cell::Cell<std::time::Instant>,
+    /// Under the hotkey box from the start: a key an earlier version took that is no hotkey now, and the one in its
+    /// place (ui._restore_hotkey), until the box waits for a key or 清空数据.
+    dropped_note: RefCell<String>,
     /// A check's problem, over the pill until checks work again (Flow::problem).
     problem: RefCell<Option<app::wiring::flow::Problem>>,
     /// 直播姬's state beside 直播模式 (_check_stream_setup), as last looked at.
@@ -77,6 +84,8 @@ pub struct MainUi {
     preview: Rc<RefCell<ScenePreview>>,
     preview_timer: slint::Timer,
     notes: RefCell<Vec<String>>,
+    /// 环境测试's card over the window while it shows, and the model it last showed.
+    setup: RefCell<Option<(crate::SetupWindow, crate::settings::setup::SetupModel)>>,
     /// 场景管理's 配乐: its ▶s, 上传 and 选择片段 (ui_app_scene_music.rs).
     sound: scene_music::SceneSound,
 }
@@ -109,6 +118,7 @@ impl UpdateShown {
 impl MainUi {
     pub fn new(store: Shared, version: &str) -> Result<MainUi, slint::PlatformError> {
         let window = MainWindow::new()?;
+        crate::shortcuts::listen(&window);
         let bus = Bus::default();
         crate::shell::connect(&window, bus.sender(UiEvent::Shell));
         history::connect(&window, bus.sender(UiEvent::History));
@@ -130,6 +140,7 @@ impl MainUi {
             }
         });
         let assets = app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref());
+        let (dropped_note, scene_key_note) = start_notes(&store.borrow().settings);
         let ui = MainUi {
             window,
             bus,
@@ -147,17 +158,22 @@ impl MainUi {
             asking: Rc::default(),
             version: version.to_string(),
             hotkey_note: RefCell::default(),
-            export_note: RefCell::default(),
+            settings_toast: slint::Timer::default(),
             update: RefCell::default(),
             hotkey_waiting: std::cell::Cell::new(false),
             key_note: RefCell::default(),
+            dropped_note: RefCell::new(dropped_note),
+            system_dark: std::cell::Cell::new(win::theme::system_is_dark()),
+            system_looked: std::cell::Cell::new(std::time::Instant::now()),
             problem: RefCell::default(),
             livehime: RefCell::default(),
             preview: Rc::new(RefCell::new(ScenePreview::new(preview_play::lobby(&assets.join("sample-lobby.jpg"))))),
             preview_timer: slint::Timer::default(),
             notes: RefCell::default(),
+            setup: RefCell::default(),
             sound: scene_music::SceneSound::new(assets),
         };
+        *ui.sound.key_note.borrow_mut() = scene_key_note;
         ui.refresh();
         Ok(ui)
     }
@@ -166,9 +182,11 @@ impl MainUi {
     pub fn refresh(&self) {
         let store = self.store.borrow();
         let mut model = ShellModel::from_settings(&store.settings);
+        model.dark = win::theme::wants_dark(&store.settings.appearance, || self.system_dark.get());
         model.version = self.version.clone();
         let key_note = self.key_note.borrow();
-        model.hotkey_note = if key_note.is_empty() { self.hotkey_note.borrow().clone() } else { key_note.clone() };
+        let (taken, dropped) = (self.hotkey_note.borrow(), self.dropped_note.borrow());
+        model.hotkey_note = [&*key_note, &*taken, &*dropped].into_iter().find(|note| !note.is_empty()).cloned().unwrap_or_default();
         model.hotkey_waiting = self.hotkey_waiting.get();
         model.blacklist_count = store.entries.len();
         model.guests_count = store.likes.len();
@@ -187,13 +205,47 @@ impl MainUi {
             self.window.set_update_notes(slint::ModelRc::new(slint::VecModel::from(notes)));
         }
         crate::shell::apply(&self.window, &model);
-        let mut state = SettingsState::new(&store.settings, false, cfg!(windows), &self.version);
-        state.export_note = self.export_note.borrow().clone();
+        let mut state = SettingsState::new(&store.settings, crate::ui_wiring::autostart_on(), cfg!(windows), &self.version);
         state.update_note = update.note.clone();
         state.update_warn = update.warn;
         state.update_checking = update.checking;
         state.update_waiting = update.offered.is_some() && !update.updating;
         crate::settings::model::show_settings_main(&self.window, &state);
+        self.paint_dialogs();
+    }
+
+    /// Every dialog open now as 深色 or 浅色 as the main window (ui._restyle's Modal loop).
+    fn paint_dialogs(&self) {
+        let dark = self.window.get_dark();
+        if let Some(opened) = self.current.borrow().as_ref() {
+            opened.paint(dark);
+        }
+        for dialog in self.dialogs.borrow().iter() {
+            crate::modal::paint(&**dialog, dark);
+        }
+        if let Some((card, _)) = self.setup.borrow().as_ref() {
+            card.set_dark(dark);
+        }
+        self.paint_trim(dark);
+    }
+
+    /// 跟随系统 (ui._follow_system): every 3 s, Windows asked whether its apps are dark; the window and its dialogs
+    /// switch when that changed. Called each turn.
+    fn follow_system(&self) {
+        if self.system_looked.get().elapsed() < std::time::Duration::from_secs(3) {
+            return;
+        }
+        self.system_looked.set(std::time::Instant::now());
+        if self.store.borrow().settings.appearance == "system" {
+            self.system_turned(win::theme::system_is_dark());
+        }
+    }
+
+    /// Windows' apps are `dark` now: when that is news, the window and its dialogs take it.
+    pub fn system_turned(&self, dark: bool) {
+        if self.system_dark.replace(dark) != dark {
+            self.refresh();
+        }
     }
 
     /// The check flow's problem, shown in the pill when it changes (the 50 ms timer hands it over every turn). Returns
@@ -227,11 +279,12 @@ impl MainUi {
 
     /// 使用声明 to agree to, over the window, when this data folder has not agreed yet (show_first_run_guide): no
     /// check starts before it. The answer goes to the runner as AnswerDisclaimer; closing it declines.
-    pub fn ask_disclaimer(&self) {
+    /// False when it was agreed to already (the app goes on to 环境测试 and the welcome guide).
+    pub fn ask_disclaimer(&self) -> bool {
         if self.store.borrow().settings.disclaimer_accepted {
-            return;
+            return false;
         }
-        let Ok(card) = DisclaimerDialog::new() else { return };
+        let Ok(card) = DisclaimerDialog::new() else { return true };
         card.set_asking(true);
         let (bus, weak) = (self.bus.clone(), card.as_weak());
         card.on_answered(move |yes| {
@@ -247,16 +300,82 @@ impl MainUi {
                 let _ = card.hide();
             }
         });
+        // Esc and a click outside decline, as × does (v1.0.1's DisclaimerDialog.reject: 不同意).
+        let weak = card.as_weak();
+        crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
         ui_dialogs::set_host(self.window.window());
+        crate::modal::paint(&card, self.window.get_dark());
         if card.show().is_ok() {
             ui_dialogs::place(card.window());
             self.dialogs.borrow_mut().push(Box::new(card));
         }
+        true
+    }
+
+    /// 环境测试's card (ui_setup.SetupCheck) as the runner has it: laid over the window while it shows, gone when Idle.
+    /// 重试 and 关闭 go to the runner.
+    pub fn show_setup(&self, model: &crate::settings::setup::SetupModel) {
+        use crate::settings::setup::State;
+        let mut shown = self.setup.borrow_mut();
+        if model.state == State::Idle {
+            if let Some((card, _)) = shown.take() {
+                let _ = card.hide();
+            }
+            return;
+        }
+        if shown.as_ref().is_some_and(|(_, last)| last == model) {
+            return;
+        }
+        if shown.is_none() {
+            let Ok(card) = crate::SetupWindow::new() else { return };
+            card.set_dark(self.window.get_dark());
+            let bus = self.bus.clone();
+            card.on_retry(move || bus.send(UiEvent::Settings(crate::settings::Action::RetryEnvironmentTest)));
+            let bus = self.bus.clone();
+            card.on_dismiss(move || bus.send(UiEvent::Settings(crate::settings::Action::CloseEnvironmentTest)));
+            crate::settings::model::show_setup(&card, model);
+            ui_dialogs::set_host(self.window.window());
+            if card.show().is_err() {
+                return;
+            }
+            ui_dialogs::place(card.window());
+            *shown = Some((card, model.clone()));
+            return;
+        }
+        if let Some((card, last)) = shown.as_mut() {
+            crate::settings::model::show_setup(card, model);
+            *last = model.clone();
+        }
+    }
+
+    /// 环境测试's report after a run from 设置 (FlowReportDialog), with 导出日志 and 知道了.
+    pub fn flow_report(&self, test: &data::diag::FlowTest) {
+        ui_dialogs::set_host(self.window.window());
+        self.show_current(ui_dialogs::flow_report(&self.bus, test));
+    }
+
+    /// 欢迎使用, once on a new PC (show_first_run_guide): welcomed is saved first, so it never comes back. False when
+    /// this PC has been welcomed.
+    pub fn welcome(&self) -> bool {
+        let how = {
+            let mut store = self.store.borrow_mut();
+            if !store.first_run() {
+                return false;
+            }
+            store.settings.welcomed = true;
+            if let Err(error) = store.save_settings() {
+                eprintln!("save: {error}");
+            }
+            history::how_to_check(&store.settings)
+        };
+        ui_dialogs::set_host(self.window.window());
+        self.show_current(ui_dialogs::guide(&self.bus, &how));
+        true
     }
 
     /// Whether the hotkey box waits for a key (the hotkeys are let go meanwhile, so the key reaches the box).
     pub fn hotkey_waiting(&self) -> bool {
-        self.hotkey_waiting.get()
+        self.hotkey_waiting.get() || self.sound.key_waiting.get()
     }
 
     /// A key pressed in the waiting box (MainWindow._take_hotkey): a good one becomes 检查's hotkey and ends the wait;
@@ -278,6 +397,12 @@ impl MainUi {
                 let note = adopt_hotkey(store, display.clone(), key_free);
                 if !note.is_empty() {
                     self.notes.borrow_mut().push(format!("Hotkey {display} did not register; {kept} is kept."));
+                } else if display != DEFAULT_EFFECT_HOTKEY && store.settings.effect_hotkey.is_empty() {
+                    // 检查 is off the key 场景 says it has: that note goes.
+                    let mut scene_note = self.sound.key_note.borrow_mut();
+                    if *scene_note == held_scene_note() {
+                        scene_note.clear();
+                    }
                 }
                 self.hotkey_waiting.set(false);
                 *self.key_note.borrow_mut() = note.to_string();
@@ -430,12 +555,15 @@ impl MainUi {
         true
     }
 
-    /// 导出's note, shown at once when it changed.
-    pub fn set_export_note(&self, note: &str) {
-        if *self.export_note.borrow() != note {
-            *self.export_note.borrow_mut() = note.to_string();
-            self.refresh();
-        }
+    /// A toast at the foot of 设置 (ui._say) that goes after a few seconds: 已存到桌面：…, 开机启动没设上.
+    pub fn say_settings(&self, text: &str) {
+        self.window.set_settings_notice(text.into());
+        let window = self.window.as_weak();
+        self.settings_toast.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(bind::toast_ms(false)), move || {
+            if let Some(window) = window.upgrade() {
+                window.set_settings_notice("".into());
+            }
+        });
     }
 
     /// 有更新 and 检查更新 as the runner has them, shown at once when they changed.
@@ -469,6 +597,7 @@ impl MainUi {
     /// header's and 检查's actions, the app-side settings, sounds, the update) goes back to the runner.
     pub fn pump(&self) -> Vec<UiEvent> {
         self.scenes_tick();
+        self.follow_system();
         let mut events = self.bus.drain();
         let listed = {
             let mut store = self.store.borrow_mut();
@@ -558,6 +687,8 @@ impl MainUi {
                     // 清空数据: the store is new; nothing older can be put back. The runner does the app's side.
                     self.undo.borrow_mut().drop_it();
                     *self.history.borrow_mut() = history::View::default();
+                    self.dropped_note.borrow_mut().clear();
+                    self.sound.key_note.borrow_mut().clear();
                     return None;
                 }
                 // 静音 / 播放 reach the runner's player too (it redraws the pages after).
@@ -575,7 +706,8 @@ impl MainUi {
                 #[cfg(not(windows))]
                 let copied = !text.is_empty();
                 let words = if copied { say.as_str() } else { "复制失败，再试一次" };
-                self.window.global::<crate::ListData>().set_notice(words.into());
+                // Through the toast as ui._say: it goes by itself, and an older 撤销 goes with it.
+                self.list.say(&self.window, &crate::list::ops::Outcome { say: words.into(), undo: false, pick_tag: None });
                 return Some(false);
             }
             UiEvent::Guests(crate::guests::GuestAction::Say(text)) => {
@@ -614,11 +746,10 @@ impl MainUi {
             UiEvent::Shell(ShellAction::BeginHotkey) => {
                 self.hotkey_waiting.set(true);
                 self.key_note.borrow_mut().clear();
+                self.dropped_note.borrow_mut().clear();
             }
             UiEvent::Shell(ShellAction::TakeHotkey { text, ctrl, alt, shift, win: meta }) => {
-                use win::hotkey::Modifier;
-                let held = [(*ctrl, Modifier::Ctrl), (*alt, Modifier::Alt), (*shift, Modifier::Shift), (*meta, Modifier::Win)];
-                let modifiers: Vec<Modifier> = held.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
+                let modifiers = held_modifiers(*ctrl, *alt, *shift, *meta);
                 return Some(self.take_hotkey(&mut store, crate::shell::pressed_key(text), &modifiers));
             }
             _ => return None,
@@ -657,6 +788,9 @@ impl MainUi {
                         let _ = ask.hide();
                     }
                 });
+                // Esc and a click outside: as ×, the safe choice (ConfirmDialog is a ui_kit.Modal).
+                let weak = ask.as_weak();
+                crate::modal::ways_out(&ask, move || if let Some(ask) = weak.upgrade() { ask.invoke_closed() }, || false);
                 ask.show()?;
                 ui_dialogs::place(ask.window());
                 Ok(Box::new(ask) as Box<dyn std::any::Any>)
@@ -677,6 +811,8 @@ impl MainUi {
                         let _ = card.hide();
                     }
                 });
+                let weak = card.as_weak();
+                crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
                 card.show()?;
                 ui_dialogs::place(card.window());
                 Ok(Box::new(card) as Box<dyn std::any::Any>)
@@ -708,7 +844,10 @@ impl MainUi {
             }
         };
         match shown {
-            Ok(dialog) => self.dialogs.borrow_mut().push(dialog),
+            Ok(dialog) => {
+                crate::modal::paint(&*dialog, self.window.get_dark());
+                self.dialogs.borrow_mut().push(dialog);
+            }
             Err(error) => eprintln!("dialog: {error}"),
         }
     }
@@ -719,7 +858,10 @@ impl MainUi {
     fn show_current(&self, made: Result<Opened, slint::PlatformError>) {
         self.close_current();
         match made {
-            Ok(opened) => *self.current.borrow_mut() = Some(opened),
+            Ok(opened) => {
+                opened.paint(self.window.get_dark());
+                *self.current.borrow_mut() = Some(opened);
+            }
             Err(error) => eprintln!("dialog: {error}"),
         }
     }
@@ -986,6 +1128,41 @@ pub fn question(store: &Store, yes: &Yes) -> String {
 
 /// A key the box took becomes 检查's hotkey only if it can be registered (ui.py `_take_hotkey`): one another program
 /// holds is refused and the key it had before is kept, which works again as the box lets go. The box's note back.
+/// The modifiers held with a key pressed in a hotkey box.
+fn held_modifiers(ctrl: bool, alt: bool, shift: bool, meta: bool) -> Vec<win::hotkey::Modifier> {
+    use win::hotkey::Modifier;
+    let held = [(ctrl, Modifier::Ctrl), (alt, Modifier::Alt), (shift, Modifier::Shift), (meta, Modifier::Win)];
+    held.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect()
+}
+
+/// A key an earlier version took that is no hotkey now (Shift+Q, Ctrl+S), and the one in its place (ui._dropped_note).
+fn dropped_note(what: &str, dropped: &str, now: &str) -> String {
+    let instead = if now.is_empty() { "换一个".to_string() } else { format!("换成了 {now}") };
+    format!("{what} {dropped} 已不能用，{instead}")
+}
+
+/// 检查 had the 场景 hotkey's key before there was one: why 场景 has none, until 检查 moves.
+fn held_scene_note() -> String {
+    format!("检查已在用 {DEFAULT_EFFECT_HOTKEY}，场景快捷键未设置")
+}
+
+/// What the hotkey box in 设置 and the 场景 hotkey's in 场景管理 say from the start (ui._restore_hotkey).
+fn start_notes(settings: &data::store::settings::Settings) -> (String, String) {
+    let check = if settings.dropped_hotkey.is_empty() {
+        String::new()
+    } else {
+        dropped_note("快捷键", &settings.dropped_hotkey, &settings.hotkey)
+    };
+    let scene = if !settings.dropped_effect_hotkey.is_empty() {
+        dropped_note("场景快捷键", &settings.dropped_effect_hotkey, &settings.effect_hotkey)
+    } else if settings.effect_hotkey.is_empty() && settings.hotkey == DEFAULT_EFFECT_HOTKEY {
+        held_scene_note()
+    } else {
+        String::new()
+    };
+    (check, scene)
+}
+
 fn adopt_hotkey(store: &mut Store, display: String, free: impl Fn(&str) -> bool) -> &'static str {
     if !free(&display) {
         return "这个键被别的程序占了，换一个";
@@ -1018,3 +1195,7 @@ mod lists_tests;
 
 #[path = "ui_app_scene_music.rs"]
 mod scene_music;
+
+#[cfg(test)]
+#[path = "ui_app_proof_tests.rs"]
+mod proof_tests;

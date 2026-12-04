@@ -3,9 +3,11 @@
 // left, and the dialog, taller. On the right the scene shown, still or playing, its 配乐's 音量 and ▶ 播放, and the
 // songs to choose from with 上传. No buttons at its foot: × and Esc close it.
 
-import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, SceneRow, ScenePreview, DialogCard, DialogButton,
-    Field } from "parts.slint";
+import { Modal, Backdrop } from "../dialogs/modal.slint";
+import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, SceneRow, ScenePreview, DialogCard, DialogButton }
+    from "parts.slint";
 import { SoundWave } from "../dialogs/sound.slint";
+import { HotkeyBox } from "../shell/parts.slint";
 
 // One 配乐 to choose: 默认 (the scene's own, or 默认（无声）) or one of the player's songs, its name and length. playing:
 // its ▶ started it and it plays (⏸, its wave moving); paused: it waits, ▶ goes on.
@@ -15,7 +17,9 @@ export component SceneManagerDialog inherits Window {
     in property <bool> dark;
     // ui_kit.Modal: frameless, laid over the main window\'s client area by the app (ui_dialogs::place).
     no-frame: true;
-    in-out property <string> hotkey: "Alt+F12";
+    in property <string> hotkey: "Alt+F12";
+    // The hotkey box waits for a key (ui._begin_hotkey): 请按下快捷键 in it, and the key pressed goes to hotkey-key.
+    in property <bool> hotkey-waiting;
     // What is wrong with a key pressed for the hotkey; its two lines of room are kept while there is none.
     in property <string> note;
     in property <[GuestSceneItem]> scenes;
@@ -39,6 +43,10 @@ export component SceneManagerDialog inherits Window {
     in property <[float]> wave-levels: [0.4, 0.9, 0.6, 1.0, 0.3];
     callback picked(string);
     callback give-hotkey(string);
+    // A click on the hotkey box, and a key pressed while it waits (its text and Ctrl, Alt, Shift, Win; Escape when it
+    // lost the focus; Backspace or Delete leaves the hotkey 未设置).
+    callback begin-hotkey();
+    callback hotkey-key(string, bool, bool, bool, bool);
     callback play();
     callback volume-set(int);
     // The 音量 at x on a slider this wide, its handle 18 px: 0 to 100 in steps of 5.
@@ -69,10 +77,12 @@ export component SceneManagerDialog inherits Window {
     default-font-family: "Microsoft YaHei";
     // The card at its own size in the middle (ui_kit.Modal), with room round it for its shadow, as the other
     // dialogs (dialogs/frame.slint Stage) draw theirs; never stretched over the window.
+        // A click on the dimming, outside the card (ui_kit.Modal.mousePressEvent).
+        Backdrop { }
         card := DialogCard {
             width: self.preferred-width;
             height: self.preferred-height;
-            x: max(0px, (root.width - self.width) / 2);
+            x: max(0px, (root.width - self.width) / 2) + Modal.nudge;
             y: max(0px, (root.height - self.height) / 2);
             title: "场景管理";
             p: p;
@@ -90,7 +100,14 @@ export component SceneManagerDialog inherits Window {
                         spacing: 10px;
                         alignment: start;
                         Text { text: "快捷键"; font-size: 14px; color: p.text; vertical-alignment: center; }
-                        Field { width: 116px; height: 32px; text <=> root.hotkey; p: p; t: t; }
+                        HotkeyBox {
+                            key: root.hotkey;
+                            none: "未设置";
+                            waiting: root.hotkey-waiting;
+                            p: p;
+                            clicked => { root.begin-hotkey(); }
+                            key-pressed(text, ctrl, alt, shift, win) => { root.hotkey-key(text, ctrl, alt, shift, win); }
+                        }
                     }
                     Text { text: "按快捷键，在当前窗口播放勾选的场景"; font-size: 12px; color: p.muted; }
                     // NOTE_LINES (2) lines kept for a note, so the dialog keeps its size as one comes and goes: under

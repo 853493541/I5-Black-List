@@ -40,6 +40,39 @@ pub(super) struct SceneSound {
     clock: Instant,
     /// Where the scenes' own tunes are (默认's length).
     pub assets: PathBuf,
+    /// The 场景 hotkey's box waits for a key, and what is said under it (a key that will not do, or one an earlier
+    /// version took).
+    pub key_waiting: Cell<bool>,
+    pub key_note: RefCell<String>,
+    /// Out of sight (the window minimised, or another program in front), the preview rests, held still by this
+    /// and not by ⏸; `sight` says whether the dialog is in sight (tests give their own).
+    rested: Cell<bool>,
+    pub sight: RefCell<SightFn>,
+}
+
+/// What says whether a window is in sight.
+pub type SightFn = Box<dyn Fn(&slint::Window) -> Sight>;
+
+/// Whether 场景管理 can be seen (EffectsPage._seen, _app_state).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sight {
+    Seen,
+    /// Another program in front: the preview rests, a sound ▶ started plays on.
+    Behind,
+    /// The window minimised: the preview rests and nothing a ▶ started plays on.
+    Minimised,
+}
+
+/// The main window's sight as Windows has it.
+fn sight_of(window: &slint::Window) -> Sight {
+    if window.is_minimized() {
+        return Sight::Minimised;
+    }
+    #[cfg(windows)]
+    if !win::float::foreground_is_ours() {
+        return Sight::Behind;
+    }
+    Sight::Seen
 }
 
 impl SceneSound {
@@ -54,6 +87,10 @@ impl SceneSound {
             muted: Cell::new(false),
             clock: Instant::now(),
             assets,
+            key_waiting: Cell::new(false),
+            key_note: RefCell::default(),
+            rested: Cell::new(false),
+            sight: RefCell::new(Box::new(sight_of)),
         }
     }
 
@@ -106,6 +143,8 @@ impl MainUi {
             sounding: play.scene_playing(),
             note: if told { note } else { String::new() },
             note_warn: told && warn,
+            key_note: self.sound.key_note.borrow().clone(),
+            hotkey_waiting: self.sound.key_waiting.get(),
             ..ui_dialogs::manager_state(&self.store.borrow(), &shown, &self.sound.assets)
         }
     }
@@ -135,6 +174,7 @@ impl MainUi {
         let todo = self.with_music(|music| self.sound.play.borrow_mut().settle(true, music));
         drop(todo);
         self.close_trim(now);
+        self.sound.key_waiting.set(false);
     }
 
     /// One of 场景管理's or 选择片段's events: Some(changed) when done here (the store saved where it changed).
@@ -200,10 +240,88 @@ impl MainUi {
             S::RemoveSong(row) => self.remove_song(now, &key, *row),
             S::Upload => self.upload(now, &key),
             S::Trim(step) => self.trim_step(now, step),
-            S::Hotkey(_) | S::Close => return None,
+            S::BeginHotkey => {
+                self.sound.key_waiting.set(true);
+                self.sound.key_note.borrow_mut().clear();
+            }
+            S::HotkeyKey { text, ctrl, alt, shift, win } => self.take_scene_key(text, &super::held_modifiers(*ctrl, *alt, *shift, *win)),
+            S::Close => return None,
         }
         self.refill_scenes();
         Some(false)
+    }
+
+    /// A key pressed in the 场景 hotkey's box (ui._take_hotkey for effect_hotkey): Backspace or Delete leaves it
+    /// 未设置, a good key becomes the hotkey (saved; the runner takes it up), a wrong one is said under the box,
+    /// which keeps waiting; Escape ends the wait.
+    fn take_scene_key(&self, text: &str, modifiers: &[win::hotkey::Modifier]) {
+        use crate::shell::Pressed;
+        let (waiting, note) = (&self.sound.key_waiting, &self.sound.key_note);
+        let mut store = self.store.borrow_mut();
+        let check = store.settings.hotkey.clone();
+        let mut keep = |display: String, what: &str| {
+            store.settings.effect_hotkey = display;
+            if let Err(error) = store.save_settings() {
+                eprintln!("save: {error}");
+            }
+            self.notes.borrow_mut().push(what.to_string());
+            note.borrow_mut().clear();
+            waiting.set(false);
+        };
+        if text == "\u{8}" || text == "\u{7f}" {
+            // The 场景 hotkey can be none: its key is then free in every other program.
+            keep(String::new(), "场景 hotkey set to none.");
+            return;
+        }
+        let key = match crate::shell::pressed_key(text) {
+            Pressed::Modifier => return,
+            Pressed::Escape => return waiting.set(false),
+            Pressed::Key(key) => key,
+        };
+        match win::hotkey::take_key(key.as_deref(), modifiers, &check) {
+            // 检查 and 场景 never share a key: one press would do both.
+            Err("场景已在用这个键，换一个") => *note.borrow_mut() = "检查已在用这个键，换一个".into(),
+            Err(wrong) => *note.borrow_mut() = wrong.into(),
+            Ok(display) if !super::key_free(&display) => {
+                // Refused: the key it had before is kept, and works again as the box lets go.
+                self.notes.borrow_mut().push(format!("场景 hotkey {display} did not register; the one before is kept."));
+                *note.borrow_mut() = "这个键被别的程序占了，换一个".into();
+                waiting.set(false);
+            }
+            Ok(display) => keep(display.clone(), &format!("场景 hotkey set to {display}.")),
+        }
+    }
+
+    /// 选择片段, if open, as 深色 or 浅色.
+    pub(super) fn paint_trim(&self, dark: bool) {
+        if let Some(open) = self.sound.trim.borrow().as_ref() {
+            crate::modal::paint(&open.ui, dark);
+        }
+    }
+
+    /// Out of sight, the preview rests where it is (and, minimised, nothing a ▶ started plays on); back in sight, a
+    /// scene playing quietly plays again from its start and ▶ 播放's goes on with its music. One held by ⏸ stays held.
+    fn rest_out_of_sight(&self) {
+        let sight = (self.sound.sight.borrow())(self.window.window());
+        if sight == Sight::Minimised {
+            let todo = self.with_music(|music| self.sound.play.borrow_mut().settle(true, music));
+            self.preview_does(todo);
+        }
+        let mut preview = self.preview.borrow_mut();
+        match (sight, self.sound.rested.get()) {
+            (Sight::Seen, true) => {
+                self.sound.rested.set(false);
+                preview.go();
+                if !self.sound.play.borrow().scene_playing() {
+                    let _ = preview.restart();
+                }
+            }
+            (Sight::Behind | Sight::Minimised, false) if preview.key().is_some() && !preview.held() => {
+                preview.hold();
+                self.sound.rested.set(true);
+            }
+            _ => {}
+        }
     }
 
     /// The file of the song on `row` (1 for the first), None for 默认 or no such row.
@@ -268,6 +386,7 @@ impl MainUi {
                 if ui.show().is_ok() {
                     ui_dialogs::place(ui.window());
                 }
+                crate::modal::paint(&ui, self.window.get_dark());
                 *self.sound.trim.borrow_mut() = Some(TrimOpen { ui, trim });
                 // The sound plays from its start as the dialog opens: the player listens for the part.
                 self.trim_step(now, &T::ToggleSong);
@@ -301,6 +420,10 @@ impl MainUi {
         ui.on_toggle_preview(move || s(T::TogglePreview));
         let s = send.clone();
         ui.on_ok(move || s(T::Ok));
+        // ui_sound_trim.SoundTrimDialog.has_changes: the part picked moved since it opened.
+        let (weak, first) = (ui.as_weak(), (trim.strip.start as f32, trim.strip.length as f32));
+        let s = send.clone();
+        crate::modal::ways_out(ui, move || s(T::Close), move || weak.upgrade().is_some_and(|ui| (ui.get_start(), ui.get_length()) != first));
         ui.on_closed(move || send(T::Close));
     }
 
@@ -399,6 +522,7 @@ impl MainUi {
         if self.about() != Some(About::Scenes) {
             return;
         }
+        self.rest_out_of_sight();
         let now = self.sound.now();
         let key = self.shown_scene();
         let mut changed = false;

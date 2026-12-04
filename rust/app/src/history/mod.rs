@@ -278,6 +278,17 @@ where
     data.set_seats(ModelRc::new(VecModel::from(shown)));
     data.set_picked(picked);
     data.set_empty(store.scans.is_empty());
+    data.set_how(how_to_check(&store.settings).into());
+}
+
+/// How a check starts now, for 记录's empty page and the welcome guide (ui._how_to_check): 自动 says so, 手动 names the
+/// hotkey.
+pub fn how_to_check(settings: &data::store::settings::Settings) -> String {
+    if settings.auto_capture {
+        return "进入「推演成功」大厅时自动检查".into();
+    }
+    let key = win::hotkey::parse_hotkey(&settings.hotkey).map(|spec| spec.display).unwrap_or_else(|| "快捷键".into());
+    format!("在「推演成功」大厅按 {key} 检查")
 }
 
 /// Sends what the player does on 记录 to `act`.
@@ -291,6 +302,12 @@ where
     data.on_picked_scan(move |scan| a(HistoryAction::Pick(scan.max(0) as usize)));
     let a = act.clone();
     data.on_day_toggled(move |day| a(HistoryAction::ToggleDay(day.to_string())));
+    let a = act.clone();
+    data.on_delete_scan(move |scan| {
+        if scan >= 0 {
+            a(HistoryAction::Delete(scan as usize));
+        }
+    });
     let (a, weak) = (act.clone(), window.as_weak());
     data.on_seat_clicked(move |seat| {
         let Some(window) = weak.upgrade() else { return };

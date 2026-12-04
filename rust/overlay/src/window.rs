@@ -151,6 +151,13 @@ impl LayeredWindow {
         }
     }
 
+    /// The picture shown, at another `opacity`, without sending it again or changing the window's place in the
+    /// topmost order (the glow's breath, under the marks).
+    pub fn set_alpha(&self, opacity: u8) -> Result<()> {
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: opacity, AlphaFormat: AC_SRC_ALPHA as u8 };
+        unsafe { UpdateLayeredWindow(self.hwnd, None, None, None, None, None, COLORREF(0), Some(&blend), ULW_ALPHA) }
+    }
+
     /// Move without redrawing (the game window moved).
     pub fn move_to(&self, x: i32, y: i32) -> Result<()> {
         let _dpi = DeviceDpi::new();
@@ -270,5 +277,84 @@ impl Overlay {
 
     pub fn is_shown(&self) -> bool {
         self.shown.is_some()
+    }
+}
+
+/// The red glow round the game's screen while 黑名单 players are shown (ui_alert.AlertGlow): painted once, faded in,
+/// then breathing; it leaves with a fade. Shown before the marks, so the ring and the cards stay over it.
+pub struct Glow {
+    window: LayeredWindow,
+    /// Where it is (device pixels, virtual desktop), while shown.
+    area: Option<[i32; 4]>,
+    since: std::time::Instant,
+    /// Leaving: the opacity it left from.
+    leaving: Option<f64>,
+}
+
+impl Glow {
+    pub fn new() -> Result<Glow> {
+        Ok(Glow { window: LayeredWindow::new()?, area: None, since: std::time::Instant::now(), leaving: None })
+    }
+
+    /// Glow round `area` (left, top, right, bottom). Already up there: nothing changes.
+    pub fn show_on(&mut self, area: [i32; 4]) -> Result<()> {
+        if self.area == Some(area) && self.leaving.is_none() {
+            return Ok(());
+        }
+        let (_, ratio) = monitor(area);
+        let (width, height) = ((area[2] - area[0]).max(1) as u32, (area[3] - area[1]).max(1) as u32);
+        let Some(pixmap) = crate::glow::paint(width, height, ratio) else { return Ok(()) };
+        self.window.update(area[0], area[1], &pixmap, 0)?;
+        self.area = Some(area);
+        self.leaving = None;
+        self.since = std::time::Instant::now();
+        Ok(())
+    }
+
+    /// Fade out and hide.
+    pub fn leave(&mut self) {
+        if self.area.is_none() || self.leaving.is_some() {
+            return;
+        }
+        let now = self.opacity().map_or(0.0, |level| f64::from(level) / 255.0);
+        self.leaving = Some(now);
+        self.since = std::time::Instant::now();
+    }
+
+    /// The game window moved: the glow with it.
+    pub fn follow(&mut self, area: [i32; 4]) -> Result<()> {
+        match self.area {
+            Some(old) if old[..2] != area[..2] => {
+                self.window.move_to(area[0], area[1])?;
+                self.area = Some(area);
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn opacity(&self) -> Option<u8> {
+        let ms = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        crate::glow::opacity(ms, self.leaving)
+    }
+
+    /// One turn of the app's timer: the fade or the breath.
+    pub fn tick(&mut self) -> Result<()> {
+        if self.area.is_none() {
+            return Ok(());
+        }
+        match self.opacity() {
+            Some(level) => self.window.set_alpha(level),
+            None => {
+                self.window.hide();
+                self.area = None;
+                self.leaving = None;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.area.is_some()
     }
 }

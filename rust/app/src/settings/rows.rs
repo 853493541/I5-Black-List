@@ -98,7 +98,7 @@ pub struct SettingsState {
     /// 检查更新's look runs: 检查中…, grayed.
     pub update_checking: bool,
     /// What 导出 did, in gray before its button (ui._say): 已存到桌面：<file>, or why not.
-    pub export_note: String,
+
     /// How many game words the player added (设置 › 游戏词), in gray before 管理 when there are some.
     pub game_words: usize,
 }
@@ -116,7 +116,6 @@ impl SettingsState {
             update_warn: false,
             update_waiting: false,
             update_checking: false,
-            export_note: String::new(),
             game_words: settings.game_words.len(),
         }
     }
@@ -204,7 +203,6 @@ fn row(state: &SettingsState, spec: &RowSpec, first: bool) -> Row {
         label,
         note: match spec.key {
             UPDATE => state.update_note.clone(),
-            EXPORT_LOGS => state.export_note.clone(),
             GAME_WORDS if state.game_words > 0 => format!("已加 {} 个", state.game_words),
             _ => String::new(),
         },

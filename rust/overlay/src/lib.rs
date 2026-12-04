@@ -23,6 +23,7 @@
 
 pub mod canvas;
 pub mod cards;
+pub mod glow;
 pub mod layout;
 pub mod look;
 pub mod marks;

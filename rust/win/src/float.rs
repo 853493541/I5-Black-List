@@ -52,6 +52,21 @@ pub fn bring_back(hwnd: isize) -> bool {
     }
 }
 
+/// Whether the window in front is one of this app's (Qt's ApplicationActive): false with the game in front.
+pub fn foreground_is_ours() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut process = 0u32;
+    // SAFETY: reads the foreground window's handle and the process that owns it into a local.
+    unsafe {
+        let front = GetForegroundWindow();
+        if front.0.is_null() {
+            return false;
+        }
+        GetWindowThreadProcessId(front, Some(&mut process));
+    }
+    process == std::process::id()
+}
+
 /// Whether the window is minimised (for the log).
 pub fn minimised(hwnd: isize) -> bool {
     // SAFETY: reads the state of a window handle.

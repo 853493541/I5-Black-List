@@ -77,6 +77,13 @@ export component HeaderCell inherits Rectangle {
     in property <Palette> p;
     callback clicked();
     callback eye-clicked();
+    // Qt's interactive, movable header sections (ui.py): its right edge dragged to this width, then let go; or the
+    // cell itself dragged sideways and let go this far from its left edge.
+    callback resized(length);
+    callback resize-done();
+    callback dropped(length);
+    // A press that moves further than this is a drag, not a click (sorting).
+    property <length> slop: 4px;
     words := Text {
         x: 14px;
         height: parent.height;
@@ -87,7 +94,17 @@ export component HeaderCell inherits Rectangle {
     }
     if !first: Rectangle { x: 0px; y: parent.height * 0.25; width: 1px; height: parent.height * 0.5; background: p.border; }
     if sorted: Glyph { x: words.x + words.width + (eye ? 40px : 4px); name: up ? "up" : "down"; tone: p.muted; size: 14px; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea {
+        mouse-cursor: self.pressed && abs(self.mouse-x - self.pressed-x) > slop ? move : default;
+        clicked => {
+            if abs(self.mouse-x - self.pressed-x) <= slop { root.clicked(); }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && abs(self.mouse-x - self.pressed-x) > slop {
+                root.dropped(self.mouse-x);
+            }
+        }
+    }
     if eye: Rectangle {
         x: words.x + words.width + 8px;
         y: (parent.height - self.height) / 2;
@@ -99,6 +116,18 @@ export component HeaderCell inherits Rectangle {
         accessible-label: eye-off ? "显示名字" : "隐藏名字";
         Glyph { name: eye-off ? "eye-off" : "eye"; tone: p.muted; size: 18px; opacity: eye-locked ? 0.5 : 1; }
         eye-touch := TouchArea { enabled: !eye-locked; clicked => { root.eye-clicked(); } }
+    }
+    // The edge: dragged, the column takes that width (each move from where the edge now is).
+    edge := TouchArea {
+        x: parent.width - 5px;
+        width: 5px;
+        mouse-cursor: col-resize;
+        moved => {
+            if self.pressed { root.resized(root.width + self.mouse-x - self.pressed-x); }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left { root.resize-done(); }
+        }
     }
 }
 
