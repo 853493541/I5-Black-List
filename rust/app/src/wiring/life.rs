@@ -70,6 +70,79 @@ impl UpdateClock {
     }
 }
 
+/// What an answer to a look does (ui.py _on_update_found, _on_update_latest, _on_update_failed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateThen {
+    Nothing,
+    /// At start or from 检查更新: the new version installs now.
+    Install,
+    /// While the app is open: 有更新, and 发现新版本 opens the first time this version is found.
+    Offer { announce: bool },
+}
+
+/// The look running and what 检查更新 says beside it (ui.py _update_asked, _update_later, _announced, _show_update_note).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpdateTalk {
+    look: Option<UpdateLook>,
+    asked: bool,
+    announced: Option<String>,
+    /// Beside 检查更新: 已是最新版本, why it could not look, or 源码运行时不能更新; warn: underlined.
+    pub note: String,
+    pub warn: bool,
+}
+
+impl UpdateTalk {
+    /// A look started; asked: by 检查更新, which then reads 检查中… and says its answer.
+    pub fn looking(&mut self, how: UpdateLook, asked: bool) {
+        self.look = Some(how);
+        self.asked = asked;
+        if asked {
+            self.say("", false);
+        }
+    }
+
+    /// 检查更新 reads 检查中… while its look runs.
+    pub fn checking(&self) -> bool {
+        self.asked && self.look.is_some()
+    }
+
+    pub fn say(&mut self, note: &str, warn: bool) {
+        self.note = note.to_string();
+        self.warn = warn;
+    }
+
+    /// The look's answer; updating: a version is being installed already.
+    pub fn answered(&mut self, found: &super::updates::Found, updating: bool) -> UpdateThen {
+        let (look, asked) = (self.look.take().unwrap_or(UpdateLook::Install), std::mem::take(&mut self.asked));
+        match found {
+            Ok(Some(release)) => {
+                self.say("", false);
+                if updating {
+                    UpdateThen::Nothing
+                } else if look == UpdateLook::Offer {
+                    let announce = self.announced.as_deref() != Some(release.version.as_str());
+                    self.announced = Some(release.version.clone());
+                    UpdateThen::Offer { announce }
+                } else {
+                    UpdateThen::Install
+                }
+            }
+            Ok(None) => {
+                if asked {
+                    self.say("已是最新版本", false);
+                }
+                UpdateThen::Nothing
+            }
+            Err(error) => {
+                if asked {
+                    self.say(error.message(), true);
+                }
+                UpdateThen::Nothing
+            }
+        }
+    }
+}
+
 /// What the window's X does (closeEvent).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Close {

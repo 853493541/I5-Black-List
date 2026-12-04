@@ -23,6 +23,8 @@ export struct RowData {
     value: string,
     label: string,
     note: string,
+    // The note says something went wrong (检查更新 could not look): underlined, as v1.0.1's warn tone.
+    note-warn: bool,
     enabled: bool,
 }
 
@@ -78,13 +80,17 @@ export component SettingRow inherits Rectangle {
             Text { text: data.name; font-size: 14px; color: p.text; }
             if data.description != "": Text { text: data.description; font-size: 12px; color: p.muted; }
         }
-        if data.note != "": Text {
-            vertical-alignment: center;
-            horizontal-alignment: right;
-            text: data.note;
-            font-size: 12px;
-            color: p.muted;
-            overflow: elide;
+        if data.note != "": VerticalLayout {
+            alignment: center;
+            Text {
+                horizontal-alignment: right;
+                text: data.note;
+                font-size: 12px;
+                color: p.muted;
+                overflow: elide;
+            }
+            // Underlined when it says why it could not look (v1.0.1's warn tone).
+            if data.note-warn: Rectangle { height: 1px; background: p.muted; }
         }
         if data.kind == "choice": ChoiceBox {
             choices: data.choices;

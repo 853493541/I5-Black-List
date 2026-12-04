@@ -19,6 +19,8 @@ pub mod wgc;
 #[cfg(windows)]
 pub mod capture;
 #[cfg(windows)]
+pub mod file_dialog;
+#[cfg(windows)]
 pub mod float;
 #[cfg(windows)]
 pub mod clipboard;

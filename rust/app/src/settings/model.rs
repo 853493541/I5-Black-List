@@ -29,6 +29,7 @@ pub fn rows(state: &SettingsState, section: &str) -> ModelRc<RowData> {
             value: row.value.into(),
             label: row.label.into(),
             note: row.note.into(),
+            note_warn: row.note_warn,
             enabled: row.enabled,
         })
         .collect();

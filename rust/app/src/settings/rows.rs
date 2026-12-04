@@ -76,6 +76,8 @@ pub const ROWS: [RowSpec; 10] = [
 pub const RESET_CONFIRM: (&str, &str, &str) = ("清空数据后无法恢复，是否确定清空？", "清空数据", "清空");
 /// The button 检查更新 turns into while a new version waits.
 pub const UPDATE_WAITING: &str = "有更新";
+/// 检查更新 while its look runs (ui.py _check_updates_now).
+pub const UPDATE_CHECKING: &str = "检查中…";
 
 /// What 设置 shows: the settings the store holds, and what only the app knows (autostart, the version, updates).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +92,11 @@ pub struct SettingsState {
     pub version: String,
     /// What 检查更新 found, in gray before the button; empty for none.
     pub update_note: String,
+    /// The note says it could not look: underlined.
+    pub update_warn: bool,
     pub update_waiting: bool,
+    /// 检查更新's look runs: 检查中…, grayed.
+    pub update_checking: bool,
     /// What 导出 did, in gray before its button (ui._say): 已存到桌面：<file>, or why not.
     pub export_note: String,
     /// How many game words the player added (设置 › 游戏词), in gray before 管理 when there are some.
@@ -107,7 +113,9 @@ impl SettingsState {
             appearance: settings.appearance.clone(),
             version: version.to_string(),
             update_note: String::new(),
+            update_warn: false,
             update_waiting: false,
+            update_checking: false,
             export_note: String::new(),
             game_words: settings.game_words.len(),
         }
@@ -155,6 +163,7 @@ pub struct Row {
     /// The button's words.
     pub label: &'static str,
     pub note: String,
+    pub note_warn: bool,
     pub enabled: bool,
 }
 
@@ -176,7 +185,11 @@ fn row(state: &SettingsState, spec: &RowSpec, first: bool) -> Row {
             let value = options.iter().find(|(k, _)| *k == key).unwrap_or(&options[0]).1;
             ("choice", options.iter().map(|(_, l)| *l).collect(), value.to_string(), "")
         }
-        Control::Button(words) => ("button", Vec::new(), String::new(), if spec.key == UPDATE && state.update_waiting { UPDATE_WAITING } else { words }),
+        Control::Button(words) => ("button", Vec::new(), String::new(), match spec.key {
+            UPDATE if state.update_checking => UPDATE_CHECKING,
+            UPDATE if state.update_waiting => UPDATE_WAITING,
+            _ => words,
+        }),
         Control::Danger(words) => ("danger", Vec::new(), String::new(), words),
     };
     Row {
@@ -195,7 +208,8 @@ fn row(state: &SettingsState, spec: &RowSpec, first: bool) -> Row {
             GAME_WORDS if state.game_words > 0 => format!("已加 {} 个", state.game_words),
             _ => String::new(),
         },
-        enabled: spec.key != AUTOSTART || state.autostart_available,
+        note_warn: spec.key == UPDATE && state.update_warn,
+        enabled: (spec.key != AUTOSTART || state.autostart_available) && !(spec.key == UPDATE && state.update_checking),
     }
 }
 

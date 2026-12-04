@@ -9,6 +9,7 @@ import { ListPage } from "../list/page.slint";
 import { GuestsPage, GuestRow } from "../guests/page.slint";
 import { SettingsPage } from "../settings/page.slint";
 import { SectionData, RowData } from "../settings/rows.slint";
+import { UpdateOfferCard } from "../notices/update.slint";
 
 // The colours theme.slint's Palette lacks yet (ui_theme.py on_accent, green), by scheme.
 global Extra {
@@ -37,6 +38,10 @@ export component MainWindow inherits Window {
     in property <string> status-tone: "watchOff";
     in property <string> status-key;
     in property <bool> has-update;
+    // 发现新版本 under 有更新 (ui.py update_panel): opened by the pill, or by the app the first time a version is found.
+    in-out property <bool> update-open;
+    in property <string> update-title;
+    in property <[string]> update-notes;
     in property <string> player-name;
     in property <string> player-initial;
     in-out property <bool> panel-open;
@@ -98,6 +103,7 @@ export component MainWindow inherits Window {
         if index != page {
             page = index;
             panel-open = false;
+            update-open = false;
             page-changed(index);
         }
     }
@@ -106,6 +112,7 @@ export component MainWindow inherits Window {
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Escape && panel-open { panel-open = false; return accept; }
+            if event.text == Key.Escape && update-open { update-open = false; return accept; }
             reject
         }
     }
@@ -135,7 +142,7 @@ export component MainWindow inherits Window {
             height: 32px;
             spacing: 0px;
             alignment: end;
-            if has-update: UpdatePill { y: 2px; p: p; on-accent: on-accent; clicked => { update-clicked(); } }
+            if has-update: UpdatePill { y: 2px; p: p; on-accent: on-accent; clicked => { panel-open = false; update-open = !update-open; } }
             if has-update: Rectangle { width: 8px; }
             pill := StatusChip {
                 y: 1px;
@@ -144,7 +151,7 @@ export component MainWindow inherits Window {
                 key: status-key;
                 dark: dark;
                 p: p;
-                clicked => { panel-open = !panel-open; }
+                clicked => { update-open = false; panel-open = !panel-open; }
             }
             Rectangle { width: 10px; }
             Rectangle { width: 1px; height: 18px; y: 7px; background: p.border; }
@@ -229,5 +236,19 @@ export component MainWindow inherits Window {
         stream-changed(on) => { stream-changed(on); }
         display-guide => { display-guide(); }
         stream-guide => { stream-guide(); }
+    }
+
+    // 发现新版本: a click anywhere else closes it; 稍后 closes it; 立即更新 installs (update-clicked).
+    if update-open && has-update: TouchArea { clicked => { update-open = false; } }
+    if update-open && has-update: UpdateOfferCard {
+        // Its right edge under 有更新's (8 px left of the 检查 pill), kept inside the window; 6 px under it.
+        x: max(0px, min(header.x + right.x + pill.x - 8px - self.width, root.width - self.width));
+        y: header.y + 1px + 30px + 6px;
+        height: self.natural-height;
+        p: p;
+        title-text: update-title;
+        notes: update-notes;
+        later => { update-open = false; }
+        now => { update-open = false; update-clicked(); }
     }
 }

@@ -10,7 +10,8 @@
 //! - `ComboAction` for 添加组合 / 编辑组合: the same, `Save` carrying the 嘉宾 ticked (至少选两位嘉宾 and
 //!   已有这几位嘉宾的组合 are said through `ComboDialog::set_people_error`).
 //! - `SceneAction` for 场景管理: `Show` a scene, `GiveHotkey` (store.quick_scene, saved), `Play` (▶ 播放 with its
-//!   music), `Volume`, `ChooseSong`, `Listen`, `Upload`, `Hotkey` (a new key for the 场景 hotkey), `Close`.
+//!   music), `Volume`, `ChooseSong`, `Listen`, `RemoveSong`, `Upload`, `Hotkey` (a new key for the 场景 hotkey),
+//!   `Close`, and `Trim` for 选择片段 over it.
 //!
 //! The 场景 ticks themselves are kept here (pane.rs, ScenePane's rules); `Save` carries their value.
 
@@ -110,7 +111,7 @@ pub enum ComboAction {
 }
 
 /// What 场景管理 asks of the app.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SceneAction {
     Show(String),
     GiveHotkey(String),
@@ -119,8 +120,27 @@ pub enum SceneAction {
     Volume(String, i32),
     ChooseSong(usize),
     Listen(usize),
+    /// ✕ on a song's row (its row, 1 for the first song).
+    RemoveSong(usize),
     Upload,
     Hotkey(String),
+    Close,
+    /// 选择片段, open over 场景管理 for a long song being uploaded.
+    Trim(TrimAction),
+}
+
+/// What 选择片段 asks of the app: a press on its strip, dragged and let go (x on the strip), 播放 / 暂停, 截取, a nudge
+/// (-1 back, 1 on), 试听 / 停止, 确定, and × or Esc.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TrimAction {
+    Press(f32),
+    Drag(f32),
+    Release(f32),
+    ToggleSong,
+    Cut,
+    Nudge(i32),
+    TogglePreview,
+    Ok,
     Close,
 }
 

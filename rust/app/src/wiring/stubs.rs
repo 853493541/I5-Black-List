@@ -164,12 +164,10 @@ pub trait Player {
     fn play_tune(&mut self, scene_key: &str);
     fn play_alert(&mut self);
     fn set_muted(&mut self, muted: bool);
-    /// 场景管理's ▶ 播放: a scene's sound from `at` seconds in, at its 音量 (ui_music.preview).
-    fn preview_tune(&mut self, _scene_key: &str, _at: f64) {}
-    /// 场景管理's 音量 let go: a moment of the scene's sound at it (ui_music.taste).
-    fn taste_tune(&mut self, _scene_key: &str) {}
-    /// ⏸ 暂停, or the dialog closed: the music stops.
-    fn stop_tune(&mut self) {}
+    /// The music itself, for 场景管理's ▶s and 选择片段 (wiring::scene_music); None where there is none.
+    fn music(&mut self) -> Option<&mut sound::music::ThemeMusic> {
+        None
+    }
 }
 
 /// The corner message (ui_notice): 基础模式's whole answer, and a manual check's 没有找到大厅 / 检查失败.

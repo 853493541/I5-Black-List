@@ -64,6 +64,8 @@ pub struct MainUi {
     hotkey_note: RefCell<String>,
     /// 导出's last word, under 设置's 导出日志 row.
     export_note: RefCell<String>,
+    /// 有更新, 发现新版本 and 检查更新's words as the runner has them (main.rs hands them over every turn).
+    update: RefCell<UpdateShown>,
     /// The hotkey box waits for a key (BeginHotkey until a key is taken or Escape), and what is wrong with the last.
     hotkey_waiting: std::cell::Cell<bool>,
     key_note: RefCell<String>,
@@ -74,11 +76,34 @@ pub struct MainUi {
     /// The scene in the open dialog's preview, its frames on `preview_timer`, and what happened for the log.
     preview: Rc<RefCell<ScenePreview>>,
     preview_timer: slint::Timer,
-    /// 场景管理's ▶ 播放 / ⏸ 暂停, on the seconds since the window opened, and the sounds it asks of the runner.
-    play_button: RefCell<preview_play::PlayButton>,
-    tunes: RefCell<Vec<preview_play::TuneAsk>>,
-    opened_at: std::time::Instant,
     notes: RefCell<Vec<String>>,
+    /// 场景管理's 配乐: its ▶s, 上传 and 选择片段 (ui_app_scene_music.rs).
+    sound: scene_music::SceneSound,
+}
+
+/// 有更新, 发现新版本 and 检查更新 as the runner has them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UpdateShown {
+    /// The version found, offered as 有更新.
+    pub offered: Option<data::update::Release>,
+    /// It is being installed: no 有更新 meanwhile.
+    pub updating: bool,
+    /// Beside 检查更新 (warn: underlined), and 检查中… while its look runs.
+    pub note: String,
+    pub warn: bool,
+    pub checking: bool,
+}
+
+impl UpdateShown {
+    pub fn of(runner: &app::wiring::runner::Runner) -> UpdateShown {
+        UpdateShown {
+            offered: runner.offer.clone(),
+            updating: runner.updating(),
+            note: runner.update_talk.note.clone(),
+            warn: runner.update_talk.warn,
+            checking: runner.update_talk.checking(),
+        }
+    }
 }
 
 impl MainUi {
@@ -104,6 +129,7 @@ impl MainUi {
                 settings.send(UiEvent::Settings(action));
             }
         });
+        let assets = app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref());
         let ui = MainUi {
             window,
             bus,
@@ -122,18 +148,15 @@ impl MainUi {
             version: version.to_string(),
             hotkey_note: RefCell::default(),
             export_note: RefCell::default(),
+            update: RefCell::default(),
             hotkey_waiting: std::cell::Cell::new(false),
             key_note: RefCell::default(),
             problem: RefCell::default(),
             livehime: RefCell::default(),
-            preview: Rc::new(RefCell::new(ScenePreview::new(preview_play::lobby(
-                &app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref()).join("sample-lobby.jpg"),
-            )))),
+            preview: Rc::new(RefCell::new(ScenePreview::new(preview_play::lobby(&assets.join("sample-lobby.jpg"))))),
             preview_timer: slint::Timer::default(),
-            play_button: RefCell::default(),
-            tunes: RefCell::default(),
-            opened_at: std::time::Instant::now(),
             notes: RefCell::default(),
+            sound: scene_music::SceneSound::new(assets),
         };
         ui.refresh();
         Ok(ui)
@@ -152,12 +175,24 @@ impl MainUi {
         model.page = crate::shell::Page::from_index(self.window.get_page()).unwrap_or(model.page);
         model.show_problem(self.problem.borrow().as_ref());
         model.stream = crate::shell::stream_state(model.stream_on, self.livehime.borrow().as_ref());
-        crate::shell::apply(&self.window, &model);
         history::fill(&self.window, &store, &self.history.borrow(), now());
         self.list.refresh(&self.window, &store);
         self.guests.show(&self.window, &lists(&store), now());
+        let update = self.update.borrow();
+        model.has_update = update.offered.is_some() && !update.updating;
+        if let Some(release) = &update.offered {
+            let offer = crate::notices::update::UpdateOffer::new(release);
+            self.window.set_update_title(offer.title.as_str().into());
+            let notes: Vec<slint::SharedString> = offer.notes.iter().map(|line| line.as_str().into()).collect();
+            self.window.set_update_notes(slint::ModelRc::new(slint::VecModel::from(notes)));
+        }
+        crate::shell::apply(&self.window, &model);
         let mut state = SettingsState::new(&store.settings, false, cfg!(windows), &self.version);
         state.export_note = self.export_note.borrow().clone();
+        state.update_note = update.note.clone();
+        state.update_warn = update.warn;
+        state.update_checking = update.checking;
+        state.update_waiting = update.offered.is_some() && !update.updating;
         crate::settings::model::show_settings_main(&self.window, &state);
     }
 
@@ -403,6 +438,25 @@ impl MainUi {
         }
     }
 
+    /// 有更新 and 检查更新 as the runner has them, shown at once when they changed.
+    pub fn set_update(&self, shown: UpdateShown) {
+        if *self.update.borrow() != shown {
+            *self.update.borrow_mut() = shown;
+            self.refresh();
+        }
+    }
+
+    /// 发现新版本 opens under 有更新 (ui.py _announce_update): only on a window in view, not minimised.
+    pub fn announce_update(&self) -> bool {
+        let window = self.window.window();
+        if !self.update.borrow().offered.is_some() || !window.is_visible() || window.is_minimized() {
+            return false;
+        }
+        self.window.set_panel_open(false);
+        self.window.set_update_open(true);
+        true
+    }
+
     /// The hotkey box's note, shown at once when it changed.
     pub fn set_hotkey_note(&self, note: &str) {
         if *self.hotkey_note.borrow() != note {
@@ -414,6 +468,7 @@ impl MainUi {
     /// Drains what the player did: the store-side part is done here and the dialogs opened; what is left (the
     /// header's and 检查's actions, the app-side settings, sounds, the update) goes back to the runner.
     pub fn pump(&self) -> Vec<UiEvent> {
+        self.scenes_tick();
         let mut events = self.bus.drain();
         let listed = {
             let mut store = self.store.borrow_mut();
@@ -636,14 +691,18 @@ impl MainUi {
                         Dialog::Guest(index) => ui_dialogs::guest(&store, &self.bus, index, false),
                         Dialog::EditMe => ui_dialogs::guest(&store, &self.bus, None, true),
                         Dialog::Combo(index) => ui_dialogs::combo(&store, &self.bus, index),
-                        Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus),
+                        Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus, &self.sound.assets),
                         Dialog::GameWords => ui_dialogs::game_words(&store, &self.bus),
                         Dialog::DisplayGuide => ui_dialogs::display_guide(&self.bus),
                         Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus),
                         _ => return,
                     }
                 };
+                let scenes = made.as_ref().is_ok_and(|opened| opened.about == About::Scenes);
                 self.show_current(made);
+                if scenes {
+                    self.scenes_opened();
+                }
                 return;
             }
         };
@@ -665,9 +724,9 @@ impl MainUi {
     }
 
     fn close_current(&self) {
+        self.scenes_settle();
         self.preview_timer.stop();
         self.preview.borrow_mut().stop();
-        self.settle_tune();
         if let Some(opened) = self.current.borrow_mut().take() {
             (opened.close)();
         }
@@ -676,33 +735,6 @@ impl MainUi {
     /// What the open dialog is about, if any.
     pub fn about(&self) -> Option<About> {
         self.current.borrow().as_ref().map(|opened| opened.about.clone())
-    }
-
-    /// The sounds ▶ 播放 asked for since the last look, for the runner's player, taken once. ⏸ 暂停 turns back to ▶ at
-    /// the scene's end here too.
-    pub fn tunes(&self) -> Vec<preview_play::TuneAsk> {
-        let sounding = self.play_button.borrow().sounding(self.seconds());
-        self.show_sounding(sounding);
-        std::mem::take(&mut *self.tunes.borrow_mut())
-    }
-
-    fn seconds(&self) -> f64 {
-        self.opened_at.elapsed().as_secs_f64()
-    }
-
-    /// 场景管理's button as ⏸ 暂停 or ▶ 播放.
-    fn show_sounding(&self, on: bool) {
-        let label = self.current.borrow().as_ref().and_then(|opened| opened.sounding.clone());
-        if let Some(label) = label {
-            label(on);
-        }
-    }
-
-    /// Anything but ▶ 播放 in the preview: ▶'s music stops, the button reads ▶ again (ui_effects._settle).
-    fn settle_tune(&self) {
-        let stop = self.play_button.borrow_mut().settle(self.seconds());
-        self.tunes.borrow_mut().extend(stop);
-        self.show_sounding(false);
     }
 
     /// What happened that the log should keep (each preview click's outcome), taken once.
@@ -718,40 +750,9 @@ impl MainUi {
         let mut preview = self.preview.borrow_mut();
         let (what, played) = match event {
             UiEvent::GuestEdit(G::Play(key)) | UiEvent::Combo(C::Play(key)) | UiEvent::Scenes(S::Show(key)) => {
-                // A click plays its scene quietly: ▶'s music stops.
-                self.settle_tune();
                 (key.clone(), preview.start(crate::guestedit::shown(key)))
             }
             UiEvent::GuestEdit(G::Replay) | UiEvent::Combo(C::Replay) => ("replay".into(), preview.restart()),
-            UiEvent::Scenes(S::Play) => {
-                let key = preview.key().map(str::to_string).unwrap_or_else(|| self.store.borrow().settings.quick_scene.clone());
-                let shown = crate::guestedit::shown(&key).to_string();
-                let now = self.seconds();
-                let (press, tune) = self.play_button.borrow_mut().press(&shown, now, stage::clock::duration(&shown));
-                match press {
-                    preview_play::Press::Pause(at) | preview_play::Press::GoOn(at) => {
-                        if matches!(press, preview_play::Press::Pause(_)) {
-                            preview.hold();
-                        } else {
-                            preview.go();
-                        }
-                        self.tunes.borrow_mut().push(tune);
-                        self.show_sounding(matches!(press, preview_play::Press::GoOn(_)));
-                        return Some(format!("Preview {key}: {press:?} at {at:.1} s, with its 配乐"));
-                    }
-                    preview_play::Press::Start => {
-                        let played = preview.start(&shown);
-                        if played.is_ok() {
-                            // The scene's 配乐 with it, at that 场景's 音量 (ui_effects._scene_started).
-                            self.tunes.borrow_mut().push(tune);
-                            self.show_sounding(true);
-                        } else {
-                            self.play_button.borrow_mut().settle(now);
-                        }
-                        (format!("{key} (▶ 播放, with its 配乐)"), played)
-                    }
-                }
-            }
             _ => return None,
         };
         drop(preview);
@@ -781,6 +782,11 @@ impl MainUi {
         use crate::dialogs::DialogAction as D;
         use crate::guestedit::{ComboAction as C, GuestAction as G, SceneAction as S};
         let about = self.about()?;
+        if let (UiEvent::Scenes(action), About::Scenes) = (event, &about) {
+            if let Some(changed) = self.scene_action(action) {
+                return Some(changed);
+            }
+        }
         if let Some(note) = self.preview_click(event) {
             self.notes.borrow_mut().push(note);
             return Some(false);
@@ -829,19 +835,6 @@ impl MainUi {
             }
             (UiEvent::Dialog(D::Closed), _) | (UiEvent::GuestEdit(G::Close), _) | (UiEvent::Combo(C::Close), _) => {}
             (UiEvent::Scenes(S::Close), _) => {}
-            (UiEvent::Scenes(S::Volume(key, volume)), About::Scenes) => {
-                // 音量 let go (ui_effects._on_volume, _volume_set): saved, and a moment of the 场景 at it in place of ▶'s music.
-                self.settle_tune();
-                let mut store = self.store.borrow_mut();
-                store.set_scene_volume(key, i64::from(*volume));
-                if let Err(error) = store.save_settings() {
-                    eprintln!("save: {error}");
-                }
-                drop(store);
-                self.notes.borrow_mut().push(format!("场景管理: {key} 音量 {volume}%"));
-                self.tunes.borrow_mut().push(preview_play::TuneAsk::Taste { key: key.clone() });
-                return Some(false);
-            }
             (UiEvent::GuestEdit(G::Save { name, nickname, reason, scenes }), about) => {
                 let mut store = self.store.borrow_mut();
                 let scenes = &ui_dialogs::to_store(scenes);
@@ -1021,3 +1014,6 @@ mod tests;
 #[cfg(test)]
 #[path = "ui_app_lists_tests.rs"]
 mod lists_tests;
+
+#[path = "ui_app_scene_music.rs"]
+mod scene_music;

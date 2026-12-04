@@ -43,9 +43,14 @@ pub struct Opened {
     pub close: Box<dyn Fn()>,
     /// The preview's picture, on the dialogs that have one (嘉宾, 组合, 场景管理).
     pub frame: Option<Rc<dyn Fn(slint::Image)>>,
-    /// 场景管理's ▶ 播放 as ⏸ 暂停 (true) or ▶ again.
-    pub sounding: Option<Rc<dyn Fn(bool)>>,
     _keep: Box<dyn std::any::Any>,
+}
+
+impl Opened {
+    /// The dialog itself, when it is a `C` (场景管理, filled again as its sound changes).
+    pub fn dialog<C: 'static>(&self) -> Option<&C> {
+        self._keep.downcast_ref()
+    }
 }
 
 fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, PlatformError> {
@@ -59,7 +64,7 @@ fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, P
             let _ = ui.hide();
         }
     });
-    Ok(Opened { about, close, frame: None, sounding: None, _keep: Box::new(ui) })
+    Ok(Opened { about, close, frame: None, _keep: Box::new(ui) })
 }
 
 thread_local! {
@@ -374,28 +379,54 @@ pub fn combo(store: &Store, bus: &Bus, index: Option<usize>) -> Result<Opened, P
     })
 }
 
-/// 场景管理.
-pub fn scenes(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
-    let state = ManagerState {
-        shown: store.settings.quick_scene.clone(),
+/// 场景管理 as the store has it for the 场景 `shown` (EffectsPage._sync_rows and _sync_marks): ♪ on every scene playing a
+/// song of the player's that is still there, 默认 with its own tune's length (`assets`), the songs, the one chosen, the
+/// 音量. The sound's part (what a ▶ started, 静音, a note) is the caller's.
+pub fn manager_state(store: &Store, shown: &str, assets: &std::path::Path) -> ManagerState {
+    let own_song = |key: &str| store.scene_sound(key).0.filter(|path| path.is_file());
+    let has_default = sound::tunes::tune_file(shown).is_some();
+    let default = if has_default {
+        format!("默认 · {:.1} 秒", sound::tunes::tune_seconds(sound::tunes::tune_path(assets, shown).as_deref()))
+    } else {
+        "默认（无声）".to_string()
+    };
+    let songs = store.scene_songs(shown);
+    let chosen = own_song(shown).and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()));
+    ManagerState {
+        shown: shown.to_string(),
         hotkey_scene: store.settings.quick_scene.clone(),
         hotkey: store.settings.effect_hotkey.clone(),
-        volumes: stage::pick::keys().map(|key| (key.to_string(), store.scene_sound(key).1 as i32)).collect(),
+        own: crate::guestedit::SCENES.iter().map(|(key, _, _)| *key).filter(|key| own_song(key).is_some()).map(str::to_string).collect(),
+        default,
+        has_default,
+        songs: songs.iter().map(song_label).collect(),
+        chosen_song: chosen.and_then(|file| songs.iter().position(|song| song.file == file)).map_or(0, |at| at + 1),
+        volume: store.scene_sound(shown).1 as i32,
+        muted: store.settings.sound_muted,
         ..ManagerState::default()
+    }
+}
+
+/// A song's row in 配乐: its name (its file's for one with none) and how long it plays.
+fn song_label(song: &data::store::sounds::Song) -> String {
+    let name = if song.name.is_empty() {
+        std::path::Path::new(&song.file).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+        song.name.clone()
     };
+    format!("{name} · {:.1} 秒", song.length.unwrap_or(sound::level::CLIP_S))
+}
+
+/// 场景管理, on the 场景 the hotkey plays.
+pub fn scenes(store: &Store, bus: &Bus, assets: &std::path::Path) -> Result<Opened, PlatformError> {
+    let state = manager_state(store, crate::guestedit::shown(&store.settings.quick_scene), assets);
     let ui = edit::scene_manager(&state, bus.sender(UiEvent::Scenes))?;
-    let (weak, label) = (ui.as_weak(), ui.as_weak());
-    let made = with_frame(opened(ui, About::Scenes), move |image| {
+    let weak = ui.as_weak();
+    with_frame(opened(ui, About::Scenes), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
-    });
-    let sounding: Rc<dyn Fn(bool)> = Rc::new(move |on| {
-        if let Some(ui) = label.upgrade() {
-            ui.set_sounding(on);
-        }
-    });
-    made.map(|opened| Opened { sounding: Some(sounding), ..opened })
+    })
 }
 
 /// The room for the words' pills in 游戏词 (480 px card less its 24 px sides).

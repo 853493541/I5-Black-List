@@ -143,11 +143,9 @@ fn scene_volume_is_saved_and_tasted() {
     use crate::guests::GuestAction;
     let (ui, store) = ui_with_store();
     step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
-    let _ = ui.tunes();
     assert!(step(&ui, UiEvent::Scenes(S::Volume("ice".into(), 40))).is_empty(), "set here, not by the runner");
     assert_eq!(store.borrow().scene_sound("ice").1, 40);
     assert_eq!(store.borrow().scene_sound("lace").1, 100, "only the shown 场景's");
-    assert_eq!(ui.tunes(), vec![preview_play::TuneAsk::Taste { key: "ice".into() }]);
     let saved = std::fs::read_to_string(store.borrow().root.join("settings.json")).unwrap();
     assert!(saved.contains("\"volume\": 40"), "{saved}");
     assert_eq!(ui.about(), Some(About::Scenes), "the dialog stays open");

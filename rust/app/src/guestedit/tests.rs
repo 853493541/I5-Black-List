@@ -73,23 +73,17 @@ fn combo_lists_its_own_first() {
     assert_eq!(said, [("心动星星", true, false), ("示例坏人", true, true), ("一起开黑的朋友", false, false), ("心动小鹿", false, false)]);
 }
 
-/// 场景管理's 音量 is the shown 场景's: picking another shows its own, and one let go goes out with its scene.
+/// 场景管理's 音量 let go goes out with the 场景 it was on (the caller saves it and fills the dialog again).
 #[test]
-fn scene_manager_volume_follows_the_shown_scene() {
+fn scene_manager_volume_goes_out_with_the_shown_scene() {
     crate::shots::init();
-    let state = ManagerState { shown: "classic".into(), volumes: vec![("ice".into(), 40)], ..ManagerState::default() };
+    let state = ManagerState { shown: "classic".into(), ..ManagerState::default() };
     let sent = Rc::new(RefCell::new(Vec::new()));
     let said = sent.clone();
     let ui = dialogs::scene_manager(&state, move |action| said.borrow_mut().push(action)).unwrap();
-    assert_eq!(ui.get_volume(), 100);
     ui.invoke_picked("ice".into());
-    assert_eq!(ui.get_volume(), 40);
     ui.invoke_volume_set(55);
-    ui.invoke_picked("classic".into());
-    ui.invoke_picked("ice".into());
-    assert_eq!(ui.get_volume(), 55);
     assert!(sent.borrow().contains(&super::SceneAction::Volume("ice".into(), 55)));
-    assert_eq!(dialogs::volume_of(&[], "lace"), 100);
 }
 
 fn sixteen(rows: ModelRc<GuestSceneItem>) -> ModelRc<GuestSceneItem> {

@@ -5,9 +5,11 @@
 
 import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, SceneRow, ScenePreview, DialogCard, DialogButton,
     Field } from "parts.slint";
+import { SoundWave } from "../dialogs/sound.slint";
 
-// One 配乐 to choose: 默认（无声） or one of the player's songs.
-export struct SceneSongItem { name: string, chosen: bool, own: bool }
+// One 配乐 to choose: 默认 (the scene's own, or 默认（无声）) or one of the player's songs, its name and length. playing:
+// its ▶ started it and it plays (⏸, its wave moving); paused: it waits, ▶ goes on.
+export struct SceneSongItem { name: string, chosen: bool, own: bool, playing: bool, paused: bool }
 
 export component SceneManagerDialog inherits Window {
     in property <bool> dark;
@@ -19,10 +21,22 @@ export component SceneManagerDialog inherits Window {
     in property <[GuestSceneItem]> scenes;
     in property <string> selected;
     in property <image> frame;
-    // The shown 场景's 音量 in steps of 5: dragged or clicked it moves, and let go it is set (volume-set).
+    // 音量 in percent, in steps of 5: dragged, it moves here and is said once let go (volume-set).
     in-out property <int> volume: 100;
     in property <bool> sounding;
     in property <[SceneSongItem]> songs: [{ name: "默认（无声）", chosen: true }];
+    // Whether the shown 场景 plays anything: its own tune or a song of the player's (音量 works), and whether 默认 does.
+    in property <bool> has-sound;
+    in property <bool> has-default;
+    // 设置's 静音: no ▶ can be pressed, and 已静音 beside 音量.
+    in property <bool> muted;
+    // 上传 until the 场景 has its three songs.
+    in property <bool> can-upload: true;
+    // What became of a 配乐 uploaded (warn: in red); its line's room is kept while there is none.
+    in property <string> sound-note;
+    in property <bool> sound-warn;
+    // The bars of the wave beside the row playing.
+    in property <[float]> wave-levels: [0.4, 0.9, 0.6, 1.0, 0.3];
     callback picked(string);
     callback give-hotkey(string);
     callback play();
@@ -33,6 +47,7 @@ export component SceneManagerDialog inherits Window {
     }
     callback choose-song(int);
     callback listen(int);
+    callback remove-song(int);
     callback upload();
     callback dismiss();
     // The card's foot, for the fit check (it has no buttons; the last scene must be in view).
@@ -104,8 +119,13 @@ export component SceneManagerDialog inherits Window {
                         Text { text: "配乐"; font-size: 14px; color: p.text; vertical-alignment: center; }
                         HorizontalLayout {
                             spacing: 10px;
+                            // 音量: a press or a drag moves it a step at a time; let go, it is said (a moment of it heard).
                             Rectangle {
                                 width: 180px;
+                                opacity: has-sound ? 1 : 0.45;
+                                accessible-role: slider;
+                                accessible-label: "配乐音量";
+                                accessible-value: volume + "%";
                                 Rectangle { height: 4px; border-radius: 2px; background: p.selected; }
                                 Rectangle {
                                     x: 0;
@@ -123,57 +143,122 @@ export component SceneManagerDialog inherits Window {
                                     border-width: 1px;
                                     border-color: p.border;
                                 }
-                                // 音量 (ui_effects' QSlider): a click or a drag moves it in steps of 5, let go it is set.
-                                TouchArea {
-                                    accessible-role: slider;
-                                    accessible-label: "配乐音量";
-                                    accessible-value: volume + "%";
+                                slide := TouchArea {
+                                    enabled: has-sound;
                                     mouse-cursor: pointer;
+                                    function at(x: length) -> int {
+                                        return Math.round(max(0, min(1, (x - 9px) / (self.width - 18px))) * 20) * 5;
+                                    }
                                     pointer-event(event) => {
-                                        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                                            volume = root.step-at(self.mouse-x, self.width);
-                                        } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
-                                            root.volume-set(volume);
+                                        if (event.kind == PointerEventKind.down) {
+                                            root.volume = self.at(self.mouse-x);
+                                        }
+                                        if (event.kind == PointerEventKind.up) {
+                                            root.volume-set(root.volume);
                                         }
                                     }
                                     moved => {
-                                        if self.pressed {
-                                            volume = root.step-at(self.mouse-x, self.width);
+                                        if (self.pressed) {
+                                            root.volume = self.at(self.mouse-x);
                                         }
                                     }
                                 }
                             }
-                            Text { text: volume + "%"; font-size: 14px; color: p.text; vertical-alignment: center; }
+                            Text { text: volume + "%"; font-size: 14px; color: p.text; vertical-alignment: center; opacity: has-sound ? 1 : 0.45; }
+                            Text { text: muted && has-sound ? "已静音" : ""; font-size: 12px; color: p.muted; vertical-alignment: center; }
                             Rectangle { }
-                            DialogButton { label: sounding ? "⏸ 暂停" : "▶ 播放"; accessible-name: sounding ? "暂停" : "播放"; kind: "primary"; p: p; t: t; clicked => { root.play(); } }
+                            DialogButton {
+                                label: sounding ? "⏸ 暂停" : "▶ 播放";
+                                accessible-name: sounding ? "暂停" : "播放";
+                                kind: "primary";
+                                opacity: muted ? 0.45 : 1;
+                                p: p;
+                                t: t;
+                                clicked => { if (!muted) { root.play(); } }
+                            }
                         }
                     }
-                    for song[index] in songs: HorizontalLayout {
-                        spacing: 10px;
-                        height: 34px;
-                        Rectangle {
-                            width: 16px;
-                            height: 16px;
-                            y: 9px;
-                            border-radius: 8px;
-                            border-width: 1.2px;
-                            border-color: t.field-line;
-                            if song.chosen: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: p.text; }
-                            TouchArea { clicked => { root.choose-song(index); } }
+                    VerticalLayout {
+                        spacing: 4px;
+                        for song[index] in songs: HorizontalLayout {
+                            spacing: 6px;
+                            height: 34px;
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                y: 9px;
+                                border-radius: 8px;
+                                border-width: 1.2px;
+                                border-color: t.field-line;
+                                if song.chosen: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: p.text; }
+                                accessible-role: radio-button;
+                                accessible-label: song.name;
+                                accessible-checked: song.chosen;
+                                accessible-action-default => { root.choose-song(index); }
+                                TouchArea { clicked => { root.choose-song(index); } }
+                            }
+                            Text {
+                                text: song.name;
+                                font-size: 14px;
+                                color: p.text;
+                                vertical-alignment: center;
+                                TouchArea { clicked => { root.choose-song(index); } }
+                            }
+                            // ▶ plays the row's sound whole, ⏸ while it plays; off while 静音, and on 默认（无声）.
+                            Rectangle {
+                                property <bool> can: !muted && (index > 0 || has-default);
+                                width: 18px;
+                                height: 18px;
+                                y: 8px;
+                                opacity: can ? 1 : 0.4;
+                                border-radius: 9px;
+                                border-width: 1.2px;
+                                border-color: t.field-line;
+                                accessible-role: button;
+                                accessible-label: muted ? "已静音" : song.playing ? "暂停" : song.paused ? "接着播放" : "播放";
+                                accessible-action-default => { if (self.can) { root.listen(index); } }
+                                if !song.playing: Path { x: 6px; y: 5px; width: 7px; height: 8px; fill: t.field-line; commands: "M0 0 L7 4 L0 8 Z"; }
+                                if song.playing: Rectangle {
+                                    width: 7px;
+                                    height: 8px;
+                                    Rectangle { x: 0; width: 2.4px; background: t.field-line; }
+                                    Rectangle { x: 4.6px; width: 2.4px; background: t.field-line; }
+                                }
+                                TouchArea { enabled: parent.can; clicked => { root.listen(index); } }
+                            }
+                            // The wave's room is kept on a song's row, so nothing moves as it starts.
+                            Rectangle {
+                                width: 30px;
+                                if song.playing: SoundWave { y: 8px; levels: wave-levels; p: p; }
+                            }
+                            if song.own: Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: 8px;
+                                accessible-role: button;
+                                accessible-label: "删掉这首";
+                                accessible-action-default => { root.remove-song(index); }
+                                Text { text: "✕"; font-size: 12px; color: gone.has-hover ? p.red : p.muted; }
+                                gone := TouchArea { clicked => { root.remove-song(index); } }
+                            }
+                            Rectangle { }
+                            if index == 0: DialogButton {
+                                label: "上传";
+                                accessible-name: "上传配乐";
+                                opacity: can-upload ? 1 : 0.45;
+                                p: p;
+                                t: t;
+                                clicked => { if (can-upload) { root.upload(); } }
+                            }
                         }
-                        Text { text: song.name; font-size: 14px; color: p.text; vertical-alignment: center; }
-                        Rectangle {
-                            width: 18px;
-                            height: 18px;
-                            y: 8px;
-                            border-radius: 9px;
-                            border-width: 1.2px;
-                            border-color: t.field-line;
-                            Path { x: 6px; y: 5px; width: 7px; height: 8px; fill: t.field-line; commands: "M0 0 L7 4 L0 8 Z"; }
-                            TouchArea { clicked => { root.listen(index); } }
-                        }
-                        Rectangle { }
-                        if index == 0: DialogButton { label: "上传"; p: p; t: t; clicked => { root.upload(); } }
+                    }
+                    // What became of a 配乐 uploaded: a line's room kept while there is none.
+                    Text {
+                        min-height: 17px;
+                        text: sound-note;
+                        font-size: 12px;
+                        color: sound-warn ? p.red : p.muted;
+                        wrap: word-wrap;
                     }
                 }
             }

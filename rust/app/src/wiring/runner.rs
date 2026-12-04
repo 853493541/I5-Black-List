@@ -93,6 +93,10 @@ pub struct Runner {
     /// The update being downloaded, and what it said since the window last took it (for the update dialog).
     installing: Option<Receiver<super::updates::Install>>,
     pub install_events: Vec<super::updates::Install>,
+    /// The look running and 检查更新's answer; what the window does next (install, or open 发现新版本), taken once.
+    pub update_talk: life::UpdateTalk,
+    install_due: bool,
+    announce_due: bool,
     pub store: Rc<RefCell<Store>>,
     pub log: AppLog,
     pub root: PathBuf,
@@ -146,6 +150,9 @@ impl Runner {
             offer: None,
             installing: None,
             install_events: Vec::new(),
+            update_talk: life::UpdateTalk::default(),
+            install_due: false,
+            announce_due: false,
             store,
             log,
             root,
@@ -243,14 +250,8 @@ impl Runner {
             self.log.info(&format!("环境测试:\n{report}"));
             self.flow_report = Some(report);
         }
-        match self.update_check.poll() {
-            Some(Ok(Some(release))) => {
-                self.log.info(&format!("Update: {} is out.", release.version));
-                self.offer = Some(release);
-            }
-            Some(Ok(None)) => self.log.info("Update: this is the newest."),
-            Some(Err(error)) => self.log.warn(&format!("Update: {}", error.message())),
-            None => {}
+        if let Some(found) = self.update_check.poll() {
+            self.update_answered(found);
         }
         let mut asks = Vec::new();
         while let Ok(action) = self.tray_actions.try_recv() {
@@ -265,18 +266,69 @@ impl Runner {
 
     fn look_for_update(&mut self, look: UpdateLook) {
         if self.update_check.check() {
+            self.update_talk.looking(look, false);
             self.log.info(&format!("Update: looking ({look:?})."));
         }
     }
 
-    /// 检查更新 in 设置: a look now.
-    pub fn check_updates_now(&mut self) {
-        if self.update_check.check() {
-            self.log.info(&format!("Update: looking ({:?}).", UpdateLook::Install));
-        } else {
-            // The preview has no updater: say so rather than nothing (the real-input test counts silence as dead).
-            self.log.info("Update: not looked for: this build looks for no updates.");
+    /// A look's answer (ui.py _on_update_found, _on_update_latest, _on_update_failed): at start or from 检查更新 a new
+    /// version installs; found while the app is open it is offered as 有更新.
+    pub fn update_answered(&mut self, found: super::updates::Found) {
+        match &found {
+            Ok(Some(release)) => self.log.info(&format!("Update: {} is out.", release.version)),
+            Ok(None) => self.log.info("Update: this is the newest."),
+            Err(error) => self.log.warn(&format!("Update: {}", error.message())),
         }
+        let then = self.update_talk.answered(&found, self.installing.is_some());
+        if let Ok(Some(release)) = found {
+            self.offer = Some(release);
+        }
+        match then {
+            life::UpdateThen::Install => self.install_due = true,
+            life::UpdateThen::Offer { announce } => {
+                self.log.info("Update: offered as 有更新.");
+                self.announce_due |= announce;
+            }
+            life::UpdateThen::Nothing => {}
+        }
+    }
+
+    /// 检查更新 in 设置 (ui.py _check_updates_now): once 有更新 is up it installs that version; otherwise a look now,
+    /// whose answer shows beside the button. A copy run from source cannot update, and says so.
+    pub fn check_updates_now(&mut self) {
+        self.check_updates(super::startup::install_root().is_some());
+    }
+
+    pub fn check_updates(&mut self, installed: bool) {
+        if !installed {
+            self.update_talk.say("源码运行时不能更新", true);
+            self.log.info("Update: not looked for: this copy is not installed.");
+            return;
+        }
+        if self.offer.is_some() && !self.updating() {
+            self.install_due = true;
+            return;
+        }
+        if self.updating() || !self.update_check.check() {
+            return;
+        }
+        self.update_talk.looking(UpdateLook::Install, true);
+        self.log.info(&format!("Update: looking ({:?}, asked).", UpdateLook::Install));
+    }
+
+    /// A version is being downloaded.
+    pub fn updating(&self) -> bool {
+        self.installing.is_some()
+    }
+
+    /// The version found is to install now (at start, or 检查更新), once.
+    pub fn take_install_due(&mut self) -> bool {
+        std::mem::take(&mut self.install_due)
+    }
+
+    /// 发现新版本 is to open under 有更新 (the first time a version is found while the app is open), once.
+    pub fn take_announce_due(&mut self) -> bool {
+        std::mem::take(&mut self.announce_due)
     }
 
     /// 更新: download the release offered and stage it; false when there is none, or no release folder to stage in.
@@ -320,6 +372,15 @@ impl Runner {
         self.flow.ports.player.set_muted(muted);
     }
 
+    /// The music for 场景管理's ▶s and 选择片段, each 场景's 音量 and song first copied from the store as it is now (the
+    /// sound reads a copy: it cannot borrow the store).
+    pub fn scene_music(&mut self) -> Option<&mut sound::music::ThemeMusic> {
+        if let Some(copy) = &self.before_check {
+            copy(&self.store.borrow());
+        }
+        self.flow.ports.player.music()
+    }
+
     /// The hotkeys changed in 设置: the new ones replace the old.
     pub fn set_keys(&mut self, keys: Box<dyn Keys>) {
         self.keys = keys;
@@ -357,20 +418,6 @@ impl Runner {
         drop(store);
         self.flow.set_mode(mode);
         true
-    }
-
-    /// 场景管理's ▶ 播放 and ⏸ 暂停 on the player the runner holds (ui_effects.play_preview, _toggle).
-    pub fn preview_tune(&mut self, ask: &super::preview_play::TuneAsk) {
-        use super::preview_play::TuneAsk;
-        if let (TuneAsk::Play { .. } | TuneAsk::Taste { .. }, Some(copy)) = (ask, &self.before_check) {
-            // The sound plays each 场景 as the store has it now: a 音量 just set included.
-            copy(&self.store.borrow());
-        }
-        match ask {
-            TuneAsk::Play { key, at } => self.flow.ports.player.preview_tune(key, *at),
-            TuneAsk::Taste { key } => self.flow.ports.player.taste_tune(key),
-            TuneAsk::Stop => self.flow.ports.player.stop_tune(),
-        }
     }
 
     /// The window's X, or 退出.
@@ -497,3 +544,7 @@ mod key_note_tests {
         drop(runner);
     }
 }
+
+#[cfg(test)]
+#[path = "runner_update_tests.rs"]
+mod update_tests;

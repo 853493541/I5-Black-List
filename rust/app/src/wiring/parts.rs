@@ -47,14 +47,8 @@ impl Player for Sound {
     fn set_muted(&mut self, muted: bool) {
         self.0.set_muted(muted);
     }
-    fn preview_tune(&mut self, scene_key: &str, at: f64) {
-        self.0.music().preview(scene_key, at);
-    }
-    fn taste_tune(&mut self, scene_key: &str) {
-        self.0.music().taste(scene_key);
-    }
-    fn stop_tune(&mut self) {
-        self.0.stop();
+    fn music(&mut self) -> Option<&mut sound::music::ThemeMusic> {
+        Some(self.0.music())
     }
 }
 

@@ -23,9 +23,28 @@ pub struct UpdatePort {
     presses: Rc<RefCell<Vec<Press>>>,
     /// The main window is hidden (in the tray): the update's restart keeps it there (main.rs sets it each turn).
     pub in_tray: bool,
+    /// Downloading out of sight, in the tray: no dialog, and the new version starts in the tray.
+    quiet: bool,
 }
 
 impl UpdatePort {
+    /// The version found installs now (ui.py _on_update_found): in the tray it downloads out of sight and the new
+    /// version starts in the tray (unless it needs the full package); otherwise 正在更新 shows until it is done.
+    pub fn install(&mut self, runner: &mut Runner) {
+        let Some(release) = runner.offer.clone() else { return };
+        if self.open.is_some() || self.quiet {
+            return;
+        }
+        if self.in_tray && !release.needs_full(app::wiring::startup::VERSION) {
+            if runner.start_install() {
+                runner.log.info(&format!("Update: downloading {} in the tray.", release.version));
+                self.quiet = true;
+            }
+            return;
+        }
+        self.open(runner);
+    }
+
     /// 有更新: the dialog for the release offered, the download started at once.
     pub fn open(&mut self, runner: &mut Runner) {
         let Some(release) = runner.offer.clone() else { return };
@@ -55,6 +74,23 @@ impl UpdatePort {
     pub fn pump(&mut self, runner: &mut Runner) {
         let presses: Vec<Press> = std::mem::take(&mut *self.presses.borrow_mut());
         let events = std::mem::take(&mut runner.install_events);
+        if self.quiet {
+            for event in &events {
+                match event {
+                    Install::Staged => {
+                        self.quiet = false;
+                        // In the tray: 有更新 tries again if the restart cannot happen; so does the next start.
+                        crate::ui_wiring::restart_after(runner, 0, true);
+                    }
+                    Install::Failed(error) => {
+                        self.quiet = false;
+                        runner.log.info(&format!("Update in the tray failed: {}", error.message()));
+                    }
+                    Install::Progress(..) => {}
+                }
+            }
+            return;
+        }
         let Some((dialog, _)) = self.open.as_mut() else { return };
         let mut effects = Vec::new();
         for press in presses {

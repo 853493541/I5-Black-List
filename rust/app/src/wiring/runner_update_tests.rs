@@ -1,0 +1,128 @@
+//! 有更新 and 检查更新 (ui.py _on_update_found, _check_updates_now): what a look's answer does.
+
+use super::*;
+use super::super::stubs::{CheckError, CheckResult, Checker, Quiet};
+use super::super::updates::Found;
+use data::update::{Release, UpdateError};
+
+/// Looks that answer what the test says.
+struct Looks(Rc<RefCell<Vec<Found>>>);
+
+impl UpdateCheck for Looks {
+    fn check(&mut self) -> bool {
+        true
+    }
+    fn poll(&mut self) -> Option<Found> {
+        self.0.borrow_mut().pop()
+    }
+}
+
+struct Icon;
+
+impl Tray for Icon {
+    fn visible(&self) -> bool {
+        true
+    }
+}
+
+struct NoChecks;
+
+impl Checker for NoChecks {
+    fn check(&mut self, _frame: &win::frame::Frame) -> Result<CheckResult, CheckError> {
+        Err(CheckError::default())
+    }
+    fn glance(&mut self, _band: &win::frame::Frame) -> Result<bool, CheckError> {
+        Ok(false)
+    }
+}
+
+fn runner(answers: Rc<RefCell<Vec<Found>>>) -> (Runner, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Rc::new(RefCell::new(Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default())));
+    let ports = Ports {
+        overlay: Box::new(Quiet),
+        notice: Box::new(Quiet),
+        scenes: Box::new(Quiet),
+        player: Box::new(Quiet),
+        records: Box::new(super::super::records::StoreRecords::new(store.clone(), 0)),
+    };
+    let parts = Parts {
+        ports,
+        worker: Worker::start(Box::new(super::super::worker::RealScreen), Box::new(NoChecks)),
+        keys: Box::new(NoKeys),
+        update_check: Box::new(Looks(answers)),
+        tray: Box::new(Icon),
+        tray_actions: std::sync::mpsc::channel().1,
+        installed: true,
+        before_check: None,
+        placed: None,
+        tester: None,
+    };
+    (Runner::new(dir.path().to_path_buf(), AppLog::none(), None, store, parts), dir)
+}
+
+fn release(version: &str) -> Release {
+    Release { version: version.into(), ..Release::default() }
+}
+
+#[test]
+fn a_version_found_at_start_installs_and_one_found_later_is_offered_once() {
+    let answers = Rc::new(RefCell::new(Vec::new()));
+    let (mut runner, _dir) = runner(answers.clone());
+    // At start (UpdateLook::Install): it installs.
+    runner.look_for_update(UpdateLook::Install);
+    answers.borrow_mut().push(Ok(Some(release("v2.0.1"))));
+    runner.pump();
+    assert_eq!(runner.offer.as_ref().map(|r| r.version.as_str()), Some("v2.0.1"));
+    assert!(runner.take_install_due(), "found at start: installed before the app is used");
+    assert!(!runner.take_install_due(), "taken once");
+    assert!(!runner.take_announce_due());
+    // On the half-hour timer (UpdateLook::Offer): 有更新, and 发现新版本 opens the first time only.
+    runner.look_for_update(UpdateLook::Offer);
+    answers.borrow_mut().push(Ok(Some(release("v2.0.2"))));
+    runner.pump();
+    assert!(!runner.take_install_due(), "found while open: offered, not installed");
+    assert!(runner.take_announce_due());
+    runner.look_for_update(UpdateLook::Offer);
+    answers.borrow_mut().push(Ok(Some(release("v2.0.2"))));
+    runner.pump();
+    assert!(!runner.take_announce_due(), "the same version is not announced again");
+}
+
+#[test]
+fn check_updates_answers_beside_the_button() {
+    let answers = Rc::new(RefCell::new(Vec::new()));
+    let (mut runner, _dir) = runner(answers.clone());
+    runner.check_updates(false);
+    assert_eq!((runner.update_talk.note.as_str(), runner.update_talk.warn), ("源码运行时不能更新", true));
+    runner.check_updates(true);
+    assert!(runner.update_talk.checking(), "检查中… while it looks");
+    assert_eq!(runner.update_talk.note, "", "the old answer goes");
+    answers.borrow_mut().push(Ok(None));
+    runner.pump();
+    assert!(!runner.update_talk.checking());
+    assert_eq!((runner.update_talk.note.as_str(), runner.update_talk.warn), ("已是最新版本", false));
+    runner.check_updates(true);
+    answers.borrow_mut().push(Err(UpdateError::NoConnection));
+    runner.pump();
+    assert_eq!((runner.update_talk.note.as_str(), runner.update_talk.warn), ("连不上更新服务器，等会儿再试", true));
+    // The timer's look says nothing beside the button.
+    runner.update_talk.say("", false);
+    runner.look_for_update(UpdateLook::Offer);
+    answers.borrow_mut().push(Ok(None));
+    runner.pump();
+    assert_eq!(runner.update_talk.note, "");
+}
+
+#[test]
+fn check_updates_installs_the_version_offered() {
+    let answers = Rc::new(RefCell::new(Vec::new()));
+    let (mut runner, _dir) = runner(answers.clone());
+    runner.look_for_update(UpdateLook::Offer);
+    answers.borrow_mut().push(Ok(Some(release("v2.0.1"))));
+    runner.pump();
+    assert!(!runner.take_install_due());
+    runner.check_updates(true);
+    assert!(runner.take_install_due(), "有更新 on 设置's button installs it");
+    assert!(!runner.update_talk.checking(), "no new look");
+}

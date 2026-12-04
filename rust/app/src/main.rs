@@ -241,6 +241,15 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     }
 
     let ui = Rc::new(ui_app::MainUi::new(store.clone(), &app::preview::shown_version(VERSION, app::preview::ON))?);
+    // 场景管理's ▶s and 选择片段 play through the runner's music, at each 场景's 音量 as the store has it now.
+    let lent = runner.clone();
+    ui.set_music(Rc::new(move |f: &mut dyn FnMut(&mut sound::music::ThemeMusic)| {
+        if let Ok(mut runner) = lent.try_borrow_mut() {
+            if let Some(music) = runner.scene_music() {
+                f(music);
+            }
+        }
+    }));
     let window = ui.window.clone_strong();
     // Where and how big it was left (ui.py restoreGeometry), set before it is first shown.
     let place = shell::first_place(&store.borrow().settings);
@@ -316,9 +325,6 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
                 pumped.borrow().log.info(&ui_events::log_line(&event));
             }
         }
-        for ask in pages.tunes() {
-            pumped.borrow_mut().preview_tune(&ask);
-        }
         for note in pages.notes() {
             pumped.borrow().log.info(&note);
         }
@@ -347,6 +353,14 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             }
         }
         let mut asks = pumped.borrow_mut().pump();
+        // A version found at start or by 检查更新 installs; one found while open is 有更新, 发现新版本 the first time.
+        if pumped.borrow_mut().take_install_due() {
+            updates.install(&mut pumped.borrow_mut());
+        }
+        if pumped.borrow_mut().take_announce_due() && pages.announce_update() {
+            pumped.borrow().log.info("Update: 发现新版本 shown.");
+        }
+        pages.set_update(ui_app::UpdateShown::of(&pumped.borrow()));
         for message in launches.try_iter() {
             let ask = life::on_instance_message(&message);
             pumped.borrow().log.info(&format!("Second launch: {:?} -> {ask:?}.", String::from_utf8_lossy(&message)));
