@@ -3,6 +3,7 @@
 use super::py::{self, cut, dict, num, py_str, truthy, Res};
 use super::sounds::{scene_sounds, volume, Sounds};
 use super::text::{clean_stored_name, clean_tag, parse_hotkey, shown, two_keys, MAX_NAME, SCENE_KEYS, TAGS};
+use crate::import::read_game_words;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
@@ -42,6 +43,8 @@ pub struct Settings {
     pub consented: Vec<String>,
     pub disclaimer_accepted: bool,
     pub stream_guided: bool,
+    /// 设置 › 游戏词: the player's own game words, kept out of the 标签 import suggests (new in 2.0; v1.0.1 has none).
+    pub game_words: Vec<String>,
     /// Up to v0.9.14: 声音 and 嘉宾 › 场景 off, folded in at open (Store::fold_old_settings).
     pub old_volume: i64,
     pub old_scenes_off: bool,
@@ -79,6 +82,7 @@ impl Default for Settings {
             consented: Vec::new(),
             disclaimer_accepted: false,
             stream_guided: false,
+            game_words: Vec::new(),
             old_volume: 100,
             old_scenes_off: false,
         }
@@ -190,6 +194,9 @@ pub fn read(data: &Value, sound_folder: &Path, s: &mut Settings) -> Res<()> {
     for raw in py::iter(&get("custom_tags").filter(|v| truthy(v)).cloned().unwrap_or(json!([])))? {
         s.add_custom_tag(&py_str(&raw));
     }
+    // A list of words; anything else, or a word that cannot be added, is left out rather than failing the file.
+    let own = get("game_words").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect::<Vec<_>>());
+    s.game_words = read_game_words(own.unwrap_or_default());
     s.old_volume = volume(get("sound_volume").unwrap_or(&Value::Null));
     s.old_scenes_off = get("love_scene") == Some(&json!("off"));
     Ok(())
@@ -230,7 +237,7 @@ impl Settings {
             sounds.insert(key.clone(), entry.to_value());
         }
         let pair = |p: Option<(i64, i64)>| p.map_or(Value::Null, |(a, b)| json!([a, b]));
-        json!({
+        let mut saved = json!({
             "hotkey": self.hotkey,
             "auto_capture": self.auto_capture,
             "auto_resume": self.auto_resume,
@@ -259,6 +266,11 @@ impl Settings {
             "consented": self.consented,
             "disclaimer_accepted": self.disclaimer_accepted,
             "stream_guided": self.stream_guided,
-        })
+        });
+        // Only when there are some, last: without them the file is v1.0.1's, byte for byte.
+        if !self.game_words.is_empty() {
+            saved["game_words"] = json!(self.game_words);
+        }
+        saved
     }
 }

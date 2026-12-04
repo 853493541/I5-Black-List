@@ -19,6 +19,12 @@ impl Store {
         self.settings.add_custom_tag(raw)
     }
 
+    /// 设置 › 游戏词: the player's own game words, saved at once.
+    pub fn set_game_words(&mut self, words: Vec<String>) -> io::Result<()> {
+        self.settings.game_words = words;
+        self.save_settings()
+    }
+
     /// Drop a tag, a built-in one too; names that had it lose it.
     pub fn remove_custom_tag(&mut self, raw: &str) -> io::Result<bool> {
         let tag = clean_tag(raw);
