@@ -68,6 +68,8 @@ pub enum Dialog {
     Combo(Option<usize>),
     SceneManager,
     Disclaimer,
+    /// 设置 › 游戏词 › 管理.
+    GameWords,
     StreamGuide,
     DisplayGuide,
     Update,
@@ -154,6 +156,7 @@ pub fn dialog_for(event: &UiEvent, questions: &dyn Fn(&Yes) -> String) -> Option
         UiEvent::Guests(GuestAction::ManageScenes) => Some(Dialog::SceneManager),
         UiEvent::Guests(GuestAction::ClearList) => ask("清空嘉宾", "清空", Yes::ClearGuests),
         UiEvent::Settings(SettingsAction::ShowDisclaimer) => Some(Dialog::Disclaimer),
+        UiEvent::Settings(SettingsAction::ManageGameWords) => Some(Dialog::GameWords),
         UiEvent::Settings(SettingsAction::AskReset) => ask("清空数据", "清空", Yes::Reset),
         _ => None,
     }
@@ -257,6 +260,7 @@ mod tests {
             (UiEvent::Guests(GuestAction::ManageScenes), Some(Dialog::SceneManager)),
             (UiEvent::Shell(ShellAction::OpenUpdate), Some(Dialog::Update)),
             (UiEvent::Settings(SettingsAction::ShowDisclaimer), Some(Dialog::Disclaimer)),
+            (UiEvent::Settings(SettingsAction::ManageGameWords), Some(Dialog::GameWords)),
             (UiEvent::Stream(StreamAction::ShowGuide), Some(Dialog::StreamGuide)),
             (UiEvent::List(ListAction::Delete(0)), None),
             (UiEvent::Shell(ShellAction::SetSafeMode(true)), None),

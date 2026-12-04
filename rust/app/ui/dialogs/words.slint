@@ -1,0 +1,84 @@
+// 游戏词 (设置 › 游戏词 › 管理): the player's own game words beside the built-in ones from BWIKI, kept out of the 标签
+// that 批量导入 suggests. A word is added from the box (Enter or 添加); a click on its pill takes it out.
+
+import { Stage, DialogCard, DialogBody, DialogFooter, Spread, DialogButton, Field, TextBox, TagPill } from "frame.slint";
+import { TagLine } from "names.slint";
+
+export component GameWordsDialog inherits Stage {
+    // Here as well as on Stage: set only on Stage, the window came up with its frame (CI run 44500120089).
+    no-frame: true;
+    in property <[TagLine]> word-lines;
+    in property <int> count;
+    in property <string> error;
+    in-out property <string> text;
+    out property <length> card-height: card.preferred-height;
+    out property <length> card-width: card.width;
+    callback closed();
+    callback add(string);
+    callback remove(string);
+    callback done();
+    title: "游戏词";
+    card := DialogCard {
+        width: 480px;
+        height: self.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: max(0px, (root.height - self.height) / 2);
+        title: "游戏词";
+        p: root.p;
+        close => { root.closed(); }
+        DialogBody {
+            Text {
+                text: "BWIKI 里的游戏词已经内置。新出的说法可以加在这里，导入时它们不会被推荐成标签。";
+                font-size: 12px;
+                color: root.p.muted;
+                wrap: word-wrap;
+            }
+            Field {
+                error: root.error;
+                p: root.p;
+                HorizontalLayout {
+                    spacing: 8px;
+                    TextBox {
+                        height: 32px;
+                        text <=> root.text;
+                        placeholder: "输入新的游戏词";
+                        p: root.p;
+                        t: root.t;
+                        accepted => { root.add(root.text); }
+                    }
+                    DialogButton { label: "添加"; p: root.p; t: root.t; clicked => { root.add(root.text); } }
+                }
+            }
+            if count == 0: Text { text: "还没有加过游戏词"; font-size: 12px; color: root.p.muted; }
+            if count > 0: VerticalLayout {
+                spacing: 8px;
+                Text { text: "已加 \{count} 个，点一个可以删掉"; font-size: 12px; color: root.p.muted; }
+                Flickable {
+                    height: min(words.preferred-height, 220px);
+                    content-height: words.preferred-height;
+                    words := VerticalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        for line in root.word-lines: HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for chip in line.chips: TagPill {
+                                text: chip.text;
+                                active: chip.active;
+                                clickable: true;
+                                p: root.p;
+                                t: root.t;
+                                toggled(word) => { root.remove(word); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        DialogFooter {
+            p: root.p;
+            Spread { }
+            DialogButton { label: "完成"; kind: "primary"; p: root.p; t: root.t; clicked => { root.done(); } }
+        }
+    }
+}

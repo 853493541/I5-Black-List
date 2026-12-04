@@ -8,6 +8,7 @@
 //! | 添加 / 编辑 (`AddNameDialog`) | save, delete, toggled(tag), reveal, closed | `SaveName`, `DeleteName`, `Closed` |
 //! | 批量导入 (`BatchAddDialog`) | edited(text), toggled(row), import, closed | `ImportChecked` |
 //! | 确认导入 (`TagSuggestDialog`) | toggled(tag), back, import, closed | `ImportWithTags`, `BackToPaste` |
+//! | 游戏词 (`GameWordsDialog`) | add(word), remove(word), done, closed | `SetGameWords` (each change), `Closed` |
 //! | 清空黑名单 and other asks (`ConfirmDialog`) | answered(bool), closed | `Answered` |
 //! | 使用声明 (`DisclaimerDialog`) | answered(bool), closed | `Answered` (false while asking: quit the app) |
 //! | 欢迎 (`GuideDialog`) | start, closed | `Closed` |
@@ -42,6 +43,8 @@ pub enum DialogAction {
     ImportWithTags(Vec<data::import::Record>),
     /// 确认导入's 返回: back to the pasted text.
     BackToPaste,
+    /// 游戏词: the player's own game words as they are now, after a word was added or taken out (saved at once).
+    SetGameWords(Vec<String>),
     /// A ConfirmDialog or 使用声明 answered: true for the confirm / 同意 button.
     Answered(bool),
     /// 环境测试's 导出日志.

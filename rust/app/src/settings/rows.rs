@@ -31,13 +31,17 @@ pub const AUTOSTART: &str = "autostart";
 pub const CLOSE_MODE: &str = "close_mode";
 pub const MUTE: &str = "mute";
 pub const APPEARANCE: &str = "appearance";
+pub const GAME_WORDS: &str = "game_words";
 pub const ENV_TEST: &str = "env_test";
 pub const EXPORT_LOGS: &str = "export_logs";
 pub const UPDATE: &str = "update";
 pub const DISCLAIMER: &str = "disclaimer";
 pub const RESET: &str = "reset";
 
-pub const ROWS: [RowSpec; 9] = [
+/// Rows new in 2.0, which v1.0.1's 设置 (golden.json) does not have.
+pub const NEW_IN_2: [&str; 1] = [GAME_WORDS];
+
+pub const ROWS: [RowSpec; 10] = [
     RowSpec {
         section: "general",
         key: AUTOSTART,
@@ -60,6 +64,7 @@ pub const ROWS: [RowSpec; 9] = [
         description: "",
         control: Control::Choice(&[("light", "浅色"), ("dark", "深色"), ("system", "跟随系统")]),
     },
+    RowSpec { section: "general", key: GAME_WORDS, name: "游戏词", description: "导入时不会推荐成标签", control: Control::Button("管理") },
     RowSpec { section: "help", key: ENV_TEST, name: "环境测试", description: "", control: Control::Button("开始") },
     RowSpec { section: "help", key: EXPORT_LOGS, name: "导出日志", description: "", control: Control::Button("导出") },
     RowSpec { section: "about", key: UPDATE, name: "检查更新", description: "当前版本", control: Control::Button("检查更新") },
@@ -88,6 +93,8 @@ pub struct SettingsState {
     pub update_waiting: bool,
     /// What 导出 did, in gray before its button (ui._say): 已存到桌面：<file>, or why not.
     pub export_note: String,
+    /// How many game words the player added (设置 › 游戏词), in gray before 管理 when there are some.
+    pub game_words: usize,
 }
 
 impl SettingsState {
@@ -102,6 +109,7 @@ impl SettingsState {
             update_note: String::new(),
             update_waiting: false,
             export_note: String::new(),
+            game_words: settings.game_words.len(),
         }
     }
 
@@ -184,6 +192,7 @@ fn row(state: &SettingsState, spec: &RowSpec, first: bool) -> Row {
         note: match spec.key {
             UPDATE => state.update_note.clone(),
             EXPORT_LOGS => state.export_note.clone(),
+            GAME_WORDS if state.game_words > 0 => format!("已加 {} 个", state.game_words),
             _ => String::new(),
         },
         enabled: spec.key != AUTOSTART || state.autostart_available,

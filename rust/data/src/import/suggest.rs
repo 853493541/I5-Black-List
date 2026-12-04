@@ -7,6 +7,7 @@ use regex::Regex;
 
 use super::tags::MAX_TAG;
 use super::text::{len, lower};
+use super::words::is_game_word_among;
 
 /// A phrase seen in this many 原因 or more is offered as a 标签.
 pub const SUGGEST_MIN_ROWS: usize = 2;
@@ -74,6 +75,11 @@ fn phrases(reason: &str) -> BTreeSet<String> {
 
 /// Phrases that turn up in the 原因 of several records, as 标签 to add to those records.
 pub fn suggest_tags(rows: &[Record], catalog: &[String]) -> Vec<TagSuggestion> {
+    suggest_tags_with(rows, catalog, &[])
+}
+
+/// [`suggest_tags`] with the player's own game words (设置 › 游戏词) kept out as GAME_WORDS are.
+pub fn suggest_tags_with(rows: &[Record], catalog: &[String], own_words: &[String]) -> Vec<TagSuggestion> {
     let mut seen: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for (index, (_, _, reason, _)) in rows.iter().enumerate() {
         for phrase in phrases(reason) {
@@ -90,8 +96,8 @@ pub fn suggest_tags(rows: &[Record], catalog: &[String]) -> Vec<TagSuggestion> {
         if !is_known && known.iter().any(|tag| tag.contains(phrase.as_str()) || phrase.contains(tag.as_str())) {
             continue;
         }
-        // The game's own words are not 标签, unless the player made one of them a 标签 already.
-        if !is_known && is_game_word(phrase) {
+        // The game's own words (and the player's game words) are not 标签, unless the player made one a 标签 already.
+        if !is_known && is_game_word_among(phrase, own_words) {
             continue;
         }
         let lacking: BTreeSet<usize> =
