@@ -87,3 +87,29 @@ fn stream_mode_is_on_or_empty() {
     assert!(set_stream(&mut settings, false));
     assert_eq!(settings.stream_mode, "");
 }
+
+#[test]
+fn an_update_that_went_in_says_so_and_logs_the_launcher() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = dir.path();
+    std::fs::write(install.join(data::update::stage::PENDING), "").unwrap();
+    std::fs::write(install.join(data::update::stage::RESULT), "更新完成：v2.0.0").unwrap();
+    let said = confirm_update(install, "2.0.0");
+    assert_eq!(
+        said,
+        vec![
+            Confirmed::Log { warn: false, text: "Launcher: 更新完成：v2.0.0".into() },
+            Confirmed::Say("已更新到 2.0.0".into()),
+        ]
+    );
+    assert!(!install.join(data::update::stage::PENDING).exists(), "the launcher was told");
+    assert!(!install.join(data::update::stage::RESULT).exists(), "the launcher's word is read once");
+    assert!(confirm_update(install, "2.0.0").is_empty(), "nothing on the next start");
+}
+
+#[test]
+fn a_launcher_that_failed_is_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(data::update::stage::RESULT), "更新失败：文件被占用").unwrap();
+    assert_eq!(confirm_update(dir.path(), "2.0.0"), vec![Confirmed::Log { warn: true, text: "Launcher: 更新失败：文件被占用".into() }]);
+}

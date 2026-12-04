@@ -28,3 +28,5 @@ pub mod global_hotkey;
 pub mod machine;
 #[cfg(windows)]
 pub mod process;
+#[cfg(windows)]
+pub mod proxy;

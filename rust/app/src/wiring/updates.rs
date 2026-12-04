@@ -27,9 +27,26 @@ impl NetUpdate {
 
     /// The real network, as `BlackListDetect/<version>`.
     pub fn online(version: &str, folder: PathBuf) -> NetUpdate {
-        let agent = version.to_string();
-        NetUpdate::new(version, folder, Box::new(move || Box::new(data::update::net::Net::new(&agent))))
+        NetUpdate::new(version, folder, connect(version))
     }
+}
+
+/// The update's network, as `BlackListDetect/<version>`, through Windows' proxy when one is set (as v1.0.1's requests
+/// went): read again at every look, so a proxy turned on later counts.
+pub fn connect(version: &str) -> Connect {
+    let agent = version.to_string();
+    Box::new(move || Box::new(data::update::net::Net::with_proxy(&agent, system_proxy().as_deref())))
+}
+
+#[cfg(windows)]
+fn system_proxy() -> Option<String> {
+    let (enabled, server) = win::proxy::internet_settings();
+    data::update::net::system_proxy(enabled, &server)
+}
+
+#[cfg(not(windows))]
+fn system_proxy() -> Option<String> {
+    None
 }
 
 impl UpdateCheck for NetUpdate {

@@ -166,6 +166,14 @@ pub fn install_root() -> Option<PathBuf> {
 }
 
 pub fn start(options: &Options) -> Result<Outcome, String> {
+    start_with(options, |log| one_copy(options, install_root(), log))
+}
+
+/// start, with the one-copy check handed in (tests stand in for the mutex and the pipe).
+pub fn start_with(
+    options: &Options,
+    one_copy: impl FnOnce(&AppLog) -> Option<Option<Box<dyn std::any::Any>>>,
+) -> Result<Outcome, String> {
     let root = options.root.clone().unwrap_or_else(files::app_dir);
     std::fs::create_dir_all(&root).map_err(|error| format!("data folder {}: {error}", root.display()))?;
     // A 1.x folder as the Python app left it, copied aside once before anything here writes to it (the log first).
@@ -187,19 +195,21 @@ pub fn start(options: &Options) -> Result<Outcome, String> {
             Err(error) => log.warn(&format!("Preview: copy from {} stopped: {error}", old.display())),
         }
     }
-    let crash = data::logs::last_crash(&root);
-    if mark_running(&root) {
-        log.warn(&data::logs::unclean_line(crash.as_deref()));
-    }
-    log.info("Start-up: logs ok");
     let install = install_root();
-    let claim = match one_copy(options, install.clone(), &log) {
+    let claim = match one_copy(&log) {
         Some(claim) => claim,
         None => {
             log.info(if options.background { "Already running." } else { "Already running. Brought the open window forward." });
             return Ok(Outcome::AlreadyRunning);
         }
     };
+    // Only the copy that runs looks at how the last run ended (ui.py: mark_running after single.claim): a second
+    // launch finds the open copy's marker, which is no crash, and must leave it as it is.
+    let crash = data::logs::last_crash(&root);
+    if mark_running(&root) {
+        log.warn(&data::logs::unclean_line(crash.as_deref()));
+    }
+    log.info("Start-up: logs ok");
     let store = Store::open(Some(root.clone()), Clock::default());
     if !store.load_warning.is_empty() {
         log.warn(&format!("Settings: {}", store.load_warning));
@@ -233,6 +243,13 @@ pub fn start(options: &Options) -> Result<Outcome, String> {
     let (state, found) = if sample { ("ok", "found") } else { ("missing", "not found") };
     log.info(&format!("Start-up: assets {state} ({}, sample lobby {found})", assets.display()));
     Ok(Outcome::Run(Box::new(Started { root, log, store, models, claim, install })))
+}
+
+/// A list or 设置 file that could not be read at start, in the header's pill as v1.0.1 says it (ui.py: _set_result(
+/// store.load_warning, "hit", "error")): the player learns the list is empty for now, or that changes are not saved.
+pub fn load_problem(store: &Store) -> Option<crate::wiring::flow::Problem> {
+    let warning = store.load_warning.trim();
+    (!warning.is_empty()).then(|| crate::wiring::flow::Problem { label: warning.to_string(), tip: warning.to_string(), raw: warning.to_string() })
 }
 
 /// The end of a run: the marker that says the app closed by itself goes (logs.mark_closed).
@@ -328,6 +345,35 @@ fn find_model_dir(root: &Path, kind: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_list_file_that_cannot_be_read_is_said_in_the_pill() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        // Held by another program at start: here a folder where the file should be, which no read can open.
+        std::fs::create_dir_all(root.join("blacklist.json")).unwrap();
+        let store = Store::open(Some(root.clone()), data::store::Clock::default());
+        let problem = load_problem(&store).expect("the pill says it");
+        assert_eq!(problem.label, store.load_warning);
+        assert!(problem.label.contains("黑名单"), "{}", problem.label);
+        let fine = Store::open(Some(dir.path().join("fresh")), data::store::Clock::default());
+        assert!(load_problem(&fine).is_none());
+    }
+
+    #[test]
+    fn a_second_launch_says_nothing_of_a_crash_and_leaves_the_open_copys_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        // The open copy's marker, as it is while that copy runs.
+        assert!(!data::logs::mark_running(&root));
+        let options = Options { root: Some(root.clone()), ..Options::default() };
+        let outcome = start_with(&options, |_| None).unwrap();
+        assert!(matches!(outcome, Outcome::AlreadyRunning));
+        let log = std::fs::read_to_string(data::logs::log_dir(&root).join("app.log")).unwrap();
+        assert!(log.contains("Already running."), "{log}");
+        assert!(!log.contains("The last run ended"), "a second launch blamed a crash:\n{log}");
+    }
+
     use super::*;
 
     #[test]

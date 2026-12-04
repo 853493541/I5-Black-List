@@ -208,7 +208,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let mut parts = assemble(&store, install.as_deref(), &log, seed());
     parts.ports.notice = Box::new(corner_port::CornerPort::new());
     let screen_marks = std::mem::replace(&mut parts.ports.overlay, Box::new(app::wiring::stubs::Quiet));
-    parts.ports.overlay = Box::new(stream_marks::WithStream::new(screen_marks, store.clone()));
+    parts.ports.overlay = Box::new(stream_marks::WithStream::new(screen_marks, store.clone(), app::wiring::startup::AppLog::open(&root)));
     // Whether there is a tray, not whether its icon is up yet: at 开机启动 the taskbar may come after the app.
     let tray_visible = parts.tray.exists();
     // The real app's run is the only one that makes a sound (ui_music.allow_sound); BLACKLIST_DETECT_SILENT=1 keeps a
@@ -239,6 +239,10 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         let unzip = startup::unzip_first(install.as_deref());
         runner.borrow_mut().flow.report_problem(&app::wiring::engine::no_models_for(unzip));
     }
+    // A list or 设置 file that could not be read: said in the pill, never only in the log (ui.py load_warning).
+    if let Some(problem) = startup::load_problem(&store.borrow()) {
+        runner.borrow_mut().flow.problem = Some(problem);
+    }
 
     let ui = Rc::new(ui_app::MainUi::new(store.clone(), &app::preview::shown_version(VERSION, app::preview::ON))?);
     let window = ui.window.clone_strong();
@@ -260,19 +264,32 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         slint::Timer::single_shot(Duration::from_millis(300), move || asking.ask_disclaimer());
     }
     // Never in the preview: install_root is None there, and the sweep must not touch anything outside its folder.
+    // Three seconds after the window came up (ui.py: QTimer.singleShot(3000, self._confirm_update)), not before its
+    // first frame: a crash while it starts still leaves update.old for the launcher to put back.
     if let Some(install) = install.filter(|_| !app::preview::ON) {
-        // Up and running: tell the launcher, and sweep what the release no longer ships, off the window's thread.
-        let data_root = runner.borrow().root.clone();
-        let started = std::thread::Builder::new().name("AfterStart".into()).spawn(move || {
-            let cleaned = data::update::switchover::after_good_start(&install, VERSION);
-            startup::AppLog::open(&data_root).info(&format!(
-                "After start: confirmed {}, {} old files deleted, {} left for the next start.",
-                cleaned.confirmed, cleaned.files, cleaned.failed
-            ));
+        let (confirming, told) = (runner.clone(), ui.clone());
+        slint::Timer::single_shot(Duration::from_millis(app::wiring::life::CONFIRM_UPDATE_MS), move || {
+            let log = &confirming.borrow().log;
+            for line in app::wiring::life::confirm_update(&install, VERSION) {
+                match line {
+                    app::wiring::life::Confirmed::Log { warn: true, text } => log.warn(&text),
+                    app::wiring::life::Confirmed::Log { warn: false, text } => log.info(&text),
+                    app::wiring::life::Confirmed::Say(text) => told.say(&text),
+                }
+            }
+            // Then sweep what the release no longer ships, off the window's thread.
+            let data_root = confirming.borrow().root.clone();
+            let started = std::thread::Builder::new().name("AfterStart".into()).spawn(move || {
+                let cleaned = data::update::switchover::after_good_start(&install, VERSION);
+                startup::AppLog::open(&data_root).info(&format!(
+                    "After start: confirmed {}, {} old files deleted, {} left for the next start.",
+                    cleaned.confirmed, cleaned.files, cleaned.failed
+                ));
+            });
+            if let Err(error) = started {
+                log.warn(&format!("After start: not run: {error}"));
+            }
         });
-        if let Err(error) = started {
-            runner.borrow().log.warn(&format!("After start: not run: {error}"));
-        }
     }
     let (on_close, closing) = (runner.clone(), window.as_weak());
     window.window().on_close_requested(move || {
