@@ -98,6 +98,10 @@ pub trait Checker: Send {
     }
     /// Whether 推演成功 is on the top band (watch.glance_title).
     fn glance(&mut self, band: &Frame) -> Result<bool, CheckError>;
+    /// The models loaded now, so the first check does not wait for them (engine.warmup); nothing to load by default.
+    fn warm(&mut self) -> Result<(), CheckError> {
+        Ok(())
+    }
 }
 
 /// The look of the marks over the game (ui_overlay: the panel's modes).

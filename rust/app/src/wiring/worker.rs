@@ -2,7 +2,9 @@
 
 use super::flow::{Done, Job};
 use super::stubs::{CheckError, CheckResult, Checker};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use win::frame::Frame;
@@ -110,6 +112,10 @@ pub struct Worker {
     no_thread: Option<Sender<Done>>,
     pub results: Receiver<Done>,
     thread: Option<JoinHandle<()>>,
+    /// The models still loading, before any job (start_warmup: 正在准备识别 until _on_warmed).
+    warming: Arc<AtomicBool>,
+    /// Why they would not load, once, for the pill (_on_warmed → _report_problem).
+    warm_failed: Arc<Mutex<Option<CheckError>>>,
 }
 
 impl Worker {
@@ -117,9 +123,20 @@ impl Worker {
         let (jobs, inbox) = channel::<Job>();
         let (outbox, results) = channel::<Done>();
         let answer = outbox.clone();
+        let warming = Arc::new(AtomicBool::new(true));
+        let warm_failed = Arc::new(Mutex::new(None));
+        let (warmed, failed) = (warming.clone(), warm_failed.clone());
         let thread = std::thread::Builder::new()
             .name("CheckWorker".into())
             .spawn(move || {
+                let warm = super::uncaught::catching(std::panic::AssertUnwindSafe(|| checker.warm()));
+                let warm = warm.unwrap_or_else(|panic| {
+                    Err(CheckError { message: "检查失败".into(), detail: format!("panic: {}", panic_text(&*panic)), step: "crash", ..CheckError::default() })
+                });
+                if let Err(error) = warm {
+                    *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+                }
+                warmed.store(false, Ordering::SeqCst);
                 for job in inbox {
                     if outbox.send(run(job, screen.as_mut(), checker.as_mut())).is_err() {
                         break;
@@ -128,7 +145,20 @@ impl Worker {
             })
             .ok();
         let no_thread = thread.is_none().then_some(answer);
-        Worker { jobs: Some(jobs), no_thread, results, thread }
+        if thread.is_none() {
+            warming.store(false, Ordering::SeqCst);
+        }
+        Worker { jobs: Some(jobs), no_thread, results, thread, warming, warm_failed }
+    }
+
+    /// The models are still loading (正在准备识别).
+    pub fn warming(&self) -> bool {
+        self.warming.load(Ordering::SeqCst)
+    }
+
+    /// Why the models would not load, once.
+    pub fn take_warm_failure(&self) -> Option<CheckError> {
+        self.warm_failed.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     pub fn request(&self, job: Job) {
@@ -195,6 +225,15 @@ mod tests {
 
     struct Nothing;
 
+    impl Screen for Nothing {
+        fn displays(&mut self) -> Result<Vec<Frame>, CheckError> {
+            Ok(Vec::new())
+        }
+        fn top_band(&mut self) -> Result<Frame, CheckError> {
+            Ok(Frame { width: 0, height: 0, rgb: Vec::new() })
+        }
+    }
+
     impl Checker for Nothing {
         fn check(&mut self, _frame: &Frame) -> Result<CheckResult, CheckError> {
             Ok(CheckResult::default())
@@ -212,6 +251,37 @@ mod tests {
         let started = Instant::now();
         assert!(!worker.stop_within(Duration::from_millis(200)), "the check was still running");
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    /// Models that take a while to load, and then will not.
+    struct SlowModels;
+
+    impl Checker for SlowModels {
+        fn check(&mut self, _frame: &Frame) -> Result<CheckResult, CheckError> {
+            Ok(CheckResult::default())
+        }
+        fn glance(&mut self, _band: &Frame) -> Result<bool, CheckError> {
+            Ok(true)
+        }
+        fn warm(&mut self) -> Result<(), CheckError> {
+            std::thread::sleep(Duration::from_millis(300));
+            Err(CheckError { message: "识别功能没装好".into(), models: true, plain: true, ..CheckError::default() })
+        }
+    }
+
+    /// v1.0.1 loaded the models as the window opened (start_warmup), 正在准备识别 till then, and said in the pill when
+    /// they would not load, before any check.
+    #[test]
+    fn the_models_load_first_and_a_failure_is_said_once() {
+        let worker = Worker::start(Box::new(Nothing), Box::new(SlowModels));
+        assert!(worker.warming(), "loading as the worker starts");
+        worker.request(Job::Glance);
+        let done = worker.results.recv_timeout(Duration::from_secs(5)).expect("the job ran after the load");
+        assert!(matches!(done, Done::Glanced(Ok(true))), "{done:?}");
+        assert!(!worker.warming());
+        let failed = worker.take_warm_failure().expect("the load's failure is kept for the pill");
+        assert!(failed.models);
+        assert!(worker.take_warm_failure().is_none(), "said once");
     }
 
     #[test]

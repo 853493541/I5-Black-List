@@ -109,6 +109,10 @@ export component MainWindow inherits Window {
         }
     }
 
+    // The panel and 发现新版本 take the keys as they open, so Esc closes them (QMenu-like, as v1.0.1's did).
+    changed panel-open => { if panel-open { keys.focus(); } }
+    changed update-open => { if update-open { keys.focus(); } }
+
     // Esc closes the panel and nothing else here; every other key goes on to the page.
     keys := FocusScope {
         key-pressed(event) => {

@@ -140,6 +140,17 @@ impl ShellModel {
 }
 
 impl ShellModel {
+    /// The models still loading (start_warmup: _set_result("正在准备识别", "idle", "loading")); a problem shown after
+    /// this wins.
+    pub fn show_warming(&mut self, warming: bool) {
+        if warming {
+            self.status_text = "正在准备识别".to_string();
+            self.tone = Tone::Idle;
+            self.status_key = String::new();
+            self.status_tip = String::new();
+        }
+    }
+
     /// A check's problem over the pill (MainWindow._report_problem: _set_result(label, "hit", "error", tip)); with
     /// none the pill stays 手动检查 or 自动检查中 (_clear_problem → _sync_watch_idle).
     pub fn show_problem(&mut self, problem: Option<&Problem>) {

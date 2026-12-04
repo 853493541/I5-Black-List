@@ -395,7 +395,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             pumped.borrow_mut().flow.problem = Some(app::wiring::uncaught::problem());
         }
         // Every check's problem in the pill (识别还没准备好 / 读不到屏幕 / 检查失败), never silent.
-        if let Some(words) = pages.show_problem(pumped.borrow().flow.problem.as_ref()) {
+        let warming = pumped.borrow().warming();
+        if let Some(words) = pages.show_problem(pumped.borrow().flow.problem.as_ref(), warming) {
             pumped.borrow().log.info(&format!("Header: {words}"));
         }
         for ask in asks {

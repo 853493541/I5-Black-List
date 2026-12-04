@@ -291,6 +291,20 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     opened(ui, About::Batch(rows, paste))
 }
 
+/// 批量导入 opened again on its own paste: the ticks as they were (a row per line, in order; extra ticks are left).
+pub fn tick(opened: &Opened, ticks: &[bool]) {
+    let (About::Batch(rows, _), Some(ui)) = (&opened.about, opened.dialog::<BatchAddDialog>()) else { return };
+    let mut rows = rows.borrow_mut();
+    if rows.len() != ticks.len() {
+        return;
+    }
+    for (row, on) in rows.iter_mut().zip(ticks) {
+        row.checked = *on;
+    }
+    ui.set_rows(models::preview_rows(&rows));
+    ui.set_count(models::checked_count(&rows));
+}
+
 /// The suggestions for `records`, or None when there are none (import at once).
 pub fn suggestions(store: &Store, records: &[Record]) -> Option<Vec<TagSuggestion>> {
     Some(suggest_tags_with(records, &store.tag_catalog(), &store.settings.game_words)).filter(|found| !found.is_empty())

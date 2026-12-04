@@ -188,6 +188,8 @@ export component UpdateOfferCard inherits Rectangle {
     border-color: p.border;
     drop-shadow-blur: 12px;
     drop-shadow-color: #0000002a;
+    // A click on the card's own ground stays on the card: the window's close-on-click is under it.
+    TouchArea { }
     column := VerticalLayout {
         padding-left: 20px;
         padding-right: 20px;

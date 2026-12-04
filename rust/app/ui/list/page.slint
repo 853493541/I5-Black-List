@@ -138,6 +138,7 @@ export component ListPage inherits Rectangle {
                     p: p;
                     init => { self.grab(); }
                     accepted(text) => { new-tag = false; ListData.new-tag-named(text); }
+                    focus-lost(text) => { if new-tag { new-tag = false; ListData.new-tag-named(text); } }
                     cancelled => { new-tag = false; }
                 }
             }
@@ -174,6 +175,7 @@ export component ListPage inherits Rectangle {
                             p: p;
                             init => { self.grab(); self.select-all(); }
                             accepted(text) => { editing-tag = ""; tag-keys.focus(); ListData.rename-tag(row.tag, text); }
+                            focus-lost(text) => { if editing-tag == row.tag { editing-tag = ""; ListData.rename-tag(row.tag, text); } }
                             cancelled => { editing-tag = ""; tag-keys.focus(); }
                         }
                     }

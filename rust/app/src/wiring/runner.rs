@@ -188,8 +188,18 @@ impl Runner {
         }
     }
 
+    /// The models are still loading: the pill says 正在准备识别.
+    pub fn warming(&self) -> bool {
+        self.worker.warming()
+    }
+
     /// 立即检查: the hotkey, the tray's item.
     pub fn check_now(&mut self) {
+        if self.worker.warming() {
+            // Still loading the models: this press does nothing (MainWindow._on_hotkey while the warmup runs).
+            self.log.info("Hotkey: busy, the press was ignored.");
+            return;
+        }
         let job = self.flow.hotkey(self.now_ms() as f64 / 1000.0);
         self.request(job);
     }
@@ -200,6 +210,9 @@ impl Runner {
         let seconds = now as f64 / 1000.0;
         while let Some(button) = self.placed.as_ref().and_then(|placed| placed.try_recv().ok()) {
             self.flow.lobby_placed(button);
+        }
+        if let Some(error) = self.worker.take_warm_failure() {
+            self.flow.report_problem(&error);
         }
         while let Ok(done) = self.worker.results.try_recv() {
             let next = self.flow.done(done, seconds);

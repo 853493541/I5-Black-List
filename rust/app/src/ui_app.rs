@@ -78,6 +78,10 @@ pub struct MainUi {
     dropped_note: RefCell<String>,
     /// A check's problem, over the pill until checks work again (Flow::problem).
     problem: RefCell<Option<app::wiring::flow::Problem>>,
+    /// The models still loading: 正在准备识别 in the pill.
+    warming: std::cell::Cell<bool>,
+    /// 批量导入's paste and its ticks while 确认导入 is open, for 返回 (the same BatchAddDialog shown again).
+    pasted: RefCell<Option<(String, Vec<bool>)>>,
     /// 直播姬's state beside 直播模式 (_check_stream_setup), as last looked at.
     livehime: RefCell<Option<crate::stream::LivehimeState>>,
     /// The scene in the open dialog's preview, its frames on `preview_timer`, and what happened for the log.
@@ -166,6 +170,8 @@ impl MainUi {
             system_dark: std::cell::Cell::new(win::theme::system_is_dark()),
             system_looked: std::cell::Cell::new(std::time::Instant::now()),
             problem: RefCell::default(),
+            warming: std::cell::Cell::new(false),
+            pasted: RefCell::default(),
             livehime: RefCell::default(),
             preview: Rc::new(RefCell::new(ScenePreview::new(preview_play::lobby(&assets.join("sample-lobby.jpg"))))),
             preview_timer: slint::Timer::default(),
@@ -191,6 +197,7 @@ impl MainUi {
         model.blacklist_count = store.entries.len();
         model.guests_count = store.likes.len();
         model.page = crate::shell::Page::from_index(self.window.get_page()).unwrap_or(model.page);
+        model.show_warming(self.warming.get());
         model.show_problem(self.problem.borrow().as_ref());
         model.stream = crate::shell::stream_state(model.stream_on, self.livehime.borrow().as_ref());
         history::fill(&self.window, &store, &self.history.borrow(), now());
@@ -250,12 +257,14 @@ impl MainUi {
 
     /// The check flow's problem, shown in the pill when it changes (the 50 ms timer hands it over every turn). Returns
     /// the pill's words when they changed.
-    pub fn show_problem(&self, problem: Option<&app::wiring::flow::Problem>) -> Option<String> {
-        if self.problem.borrow().as_ref() == problem {
+    pub fn show_problem(&self, problem: Option<&app::wiring::flow::Problem>, warming: bool) -> Option<String> {
+        if self.problem.borrow().as_ref() == problem && self.warming.get() == warming {
             return None;
         }
         *self.problem.borrow_mut() = problem.cloned();
+        self.warming.set(warming);
         let mut model = ShellModel::from_settings(&self.store.borrow().settings);
+        model.show_warming(warming);
         model.show_problem(problem);
         crate::shell::apply_status(&self.window, &model);
         Some(model.status_text)
@@ -956,9 +965,11 @@ impl MainUi {
                 self.close_current();
                 return self.apply(&UiEvent::List(ListAction::Delete(index)));
             }
-            (UiEvent::Dialog(D::ImportChecked(records)), About::Batch(..)) => {
+            (UiEvent::Dialog(D::ImportChecked(records)), About::Batch(rows, paste)) => {
                 let found = ui_dialogs::suggestions(&self.store.borrow(), records);
                 if let Some(found) = found {
+                    let ticks = rows.borrow().iter().map(|row| row.checked).collect();
+                    *self.pasted.borrow_mut() = Some((paste.borrow().clone(), ticks));
                     self.show_current(ui_dialogs::suggest(&self.bus, records.clone(), found));
                     return Some(false);
                 }
@@ -966,8 +977,14 @@ impl MainUi {
             }
             (UiEvent::Dialog(D::ImportWithTags(records)), About::Suggest(..)) => self.import(records),
             (UiEvent::Dialog(D::BackToPaste), About::Suggest(records, _)) => {
-                let text = records.iter().map(|record| record.0.clone()).collect::<Vec<_>>().join("\n");
+                // The paste as it was, with its ticks (ui._add_many_by_dialog: the same dialog shown again).
+                let (text, ticks) = self.pasted.borrow_mut().take().unwrap_or_else(|| {
+                    (records.iter().map(|record| record.0.clone()).collect::<Vec<_>>().join("\n"), Vec::new())
+                });
                 let made = ui_dialogs::batch(&self.store.borrow(), &self.bus, &text);
+                if let Ok(opened) = &made {
+                    ui_dialogs::tick(opened, &ticks);
+                }
                 self.show_current(made);
                 return Some(false);
             }
