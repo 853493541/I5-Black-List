@@ -314,6 +314,21 @@ fn basic_mode_with_stream_mode_draws_only_into_the_stream() {
 }
 
 #[test]
+fn basic_mode_with_stream_mode_never_puts_checking_on_the_screen() {
+    let mode = Mode { safe: true, stream: true, ..full() };
+    let mut rig = Rig::new(mode, vec![Ok(lobby(&["示例坏人"], &[0])), Ok(lobby(&["示例坏人"], &[0]))]);
+    let button = Rect { x: 100, y: 100, w: 800, h: 450 };
+    rig.press(0.0);
+    let mut calls = rig.calls();
+    let job = rig.flow.hotkey(1.0);
+    rig.flow.lobby_placed(button);
+    rig.drive(job, 1.0);
+    calls.extend(rig.calls());
+    assert!(calls.contains(&"overlay Hit Stream 1".to_string()), "{calls:?}");
+    assert!(!calls.iter().any(|call| call == "overlay checking"), "检查中 went over the game: {calls:?}");
+}
+
+#[test]
 fn no_check_before_the_disclaimer_nor_while_one_runs() {
     let mut rig = Rig::new(Mode { disclaimer: false, ..full() }, vec![]);
     assert_eq!(rig.flow.hotkey(0.0), None);

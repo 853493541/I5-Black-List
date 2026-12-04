@@ -251,7 +251,7 @@ impl Flow {
         self.busy = true;
         self.check_started = Some(now);
         if !self.rescan {
-            if let (true, Some((_, button))) = (self.panel_shown, self.last_game) {
+            if let (true, Some(Target::Screen), Some((_, button))) = (self.panel_shown, self.mode.target(), self.last_game) {
                 // The marks up turn into 检查中 at once.
                 self.ports.overlay.checking(button);
             }
@@ -455,7 +455,9 @@ impl Flow {
 
     /// The check found the lobby and its button, before reading the names (_on_lobby_placed): 检查中 on it.
     pub fn lobby_placed(&mut self, button: Rect) {
-        if !self.live || !self.busy || self.mode.target().is_none() {
+        // Only over the game: in 基础模式 with 直播模式 nothing goes on the screen (ui.py: the panel is
+        // WA_DontShowOnScreen there), so no 检查中 either.
+        if !self.live || !self.busy || self.mode.target() != Some(Target::Screen) {
             return;
         }
         self.ports.overlay.checking(button);

@@ -351,8 +351,7 @@ impl Runner {
         if self.installing.is_some() {
             return false;
         }
-        let agent = VERSION.to_string();
-        let connect: super::updates::Connect = Box::new(move || Box::new(data::update::net::Net::new(&agent)));
+        let connect = super::updates::connect(VERSION);
         self.log.info(&format!("Update: downloading {}.", release.version));
         self.installing = Some(super::updates::install(release, self.root.clone(), install, connect));
         true

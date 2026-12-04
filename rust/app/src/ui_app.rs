@@ -277,6 +277,11 @@ impl MainUi {
         Some(key)
     }
 
+    /// A word in the toast that goes by itself (ui._say without 撤销), as 已更新到 after an update.
+    pub fn say(&self, text: &str) {
+        self.list.say(&self.window, &ops::Outcome { say: text.to_string(), undo: false, pick_tag: None });
+    }
+
     /// 使用声明 to agree to, over the window, when this data folder has not agreed yet (show_first_run_guide): no
     /// check starts before it. The answer goes to the runner as AnswerDisclaimer; closing it declines.
     /// False when it was agreed to already (the app goes on to 环境测试 and the welcome guide).

@@ -241,3 +241,30 @@ pub fn set_stream(settings: &mut Settings, on: bool) -> bool {
 #[cfg(test)]
 #[path = "life_tests.rs"]
 mod tests;
+
+/// After an update, how long the new version runs before the launcher is told it started well (ui.py's 3000 ms).
+pub const CONFIRM_UPDATE_MS: u64 = 3_000;
+
+/// What `confirm_update` has the app do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirmed {
+    /// A line for app.log; `warn` when the launcher says it failed or did not finish.
+    Log { warn: bool, text: String },
+    /// Words for the toast.
+    Say(String),
+}
+
+/// This version opened (ui._confirm_update): what the launcher did goes to the log, the launcher is told, and a
+/// player who was just updated reads 已更新到 <version>.
+pub fn confirm_update(install: &std::path::Path, version: &str) -> Vec<Confirmed> {
+    let mut out = Vec::new();
+    let said = data::update::stage::launcher_result(Some(install));
+    if !said.is_empty() {
+        let warn = said.contains("失败") || said.contains("未完成");
+        out.push(Confirmed::Log { warn, text: format!("Launcher: {said}") });
+    }
+    if data::update::stage::confirm_started(Some(install), version) {
+        out.push(Confirmed::Say(format!("已更新到 {version}")));
+    }
+    out
+}

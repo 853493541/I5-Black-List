@@ -66,6 +66,19 @@ impl OnceEach {
     }
 }
 
+/// How far the game's window moved, from the window found under a point of the game before and now; None when it did
+/// not move, or when what is there now is another window (one brought over the game, or the desktop when the game is
+/// minimised): the game's window keeps its size as it is dragged, so a window of another size is not it, and the marks
+/// stay where the game is instead of jumping onto that window.
+pub fn moved_by(before: [i64; 4], now: [i64; 4]) -> Option<(i32, i32)> {
+    let size = |rect: [i64; 4]| (rect[2] - rect[0], rect[3] - rect[1]);
+    if size(before) != size(now) {
+        return None;
+    }
+    let (dx, dy) = ((now[0] - before[0]) as i32, (now[1] - before[1]) as i32);
+    ((dx, dy) != (0, 0)).then_some((dx, dy))
+}
+
 #[cfg(windows)]
 pub use self::windows::ScreenMarks;
 
@@ -179,10 +192,7 @@ mod windows {
         fn follow(&mut self) {
             let Some((game, inside, before)) = self.tracked else { return };
             let Some(now) = window_at(inside) else { return };
-            let (dx, dy) = ((now[0] - before[0]) as i32, (now[1] - before[1]) as i32);
-            if (dx, dy) == (0, 0) {
-                return;
-            }
+            let Some((dx, dy)) = super::moved_by(before, now) else { return };
             let moved = [game[0] + dx, game[1] + dy, game[2] + dx, game[3] + dy];
             self.tracked = Some((moved, (inside.0 + dx, inside.1 + dy), now));
             let glow = self.glow.as_mut().map(|glow| glow.follow(moved));
@@ -222,6 +232,15 @@ mod windows {
 mod tests {
     use super::super::stubs::SeatMark;
     use super::*;
+
+    #[test]
+    fn the_marks_follow_the_game_and_not_a_window_brought_over_it() {
+        let game = [200, 100, 1738, 1014];
+        assert_eq!(moved_by(game, [260, 140, 1798, 1054]), Some((60, 40)), "the game was dragged");
+        assert_eq!(moved_by(game, game), None, "it stayed");
+        assert_eq!(moved_by(game, [0, 0, 1920, 1040]), None, "a browser brought over the game");
+        assert_eq!(moved_by(game, [0, 0, 1920, 1080]), None, "the desktop, the game minimised");
+    }
 
     #[test]
     fn seats_reach_the_overlay_as_boxes_with_their_marks() {

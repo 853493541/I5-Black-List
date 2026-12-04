@@ -42,6 +42,11 @@ fn text(wide: &[u16]) -> String {
     String::from_utf16_lossy(&wide[..end])
 }
 
+/// The Windows build number alone (22000 and up is Windows 11), or 0 when it cannot be read.
+pub fn build() -> u32 {
+    registry(CURRENT_VERSION, "CurrentBuildNumber").parse().unwrap_or(0)
+}
+
 /// Everything machine_line names but the power note.
 pub fn facts() -> Facts {
     let (memory_total_gb, memory_free_gb) = memory_gb();
