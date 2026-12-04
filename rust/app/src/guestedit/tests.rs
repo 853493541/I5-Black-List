@@ -11,7 +11,7 @@ use slint::{LogicalSize, Model, ModelRc, VecModel};
 use super::dialogs::{self, GuestFields, ManagerState, Person};
 use super::pane::Pane;
 use super::render::{save, Renderer};
-use super::{poster, ComboAction, GuestAction, Scenes, RANDOM, SCENES};
+use super::{poster, ComboAction, GuestAction, Scenes, RANDOM, SAME_COMBO, SCENES, TOO_FEW_PICKED};
 use crate::GuestSceneItem;
 
 /// tests/test_dialog_fit.py: the usable height of a 1080p screen at 150 %.
@@ -236,6 +236,50 @@ fn combo_dialog_saves_those_ticked_in_order() {
     ui.invoke_save();
     let save = ComboAction::Save { names: vec!["心动小鹿".into(), "一起开黑的朋友".into()], scenes: Scenes::any() };
     assert_eq!(*seen.borrow(), [save]);
+}
+
+/// test_combo_dialog_needs_two_guests / ui_guests.ComboDialog._accept: 添加 with fewer than two 嘉宾 ticked, or with
+/// the 嘉宾 of another 组合 (in any order or case), says why under 已添加的嘉宾 and saves nothing; ticking a 嘉宾 clears
+/// it, and two others save.
+#[test]
+fn combo_dialog_refuses_one_guest_or_a_combo_saved() {
+    let _renderer = Renderer::new().unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let s = seen.clone();
+    let others = vec![vec!["心动星星".to_string(), "心动小鹿".to_string()]];
+    let ui = dialogs::combo_among(&people(), None, &others, move |action| s.borrow_mut().push(action)).unwrap();
+    // None ticked, then one: 至少选两位嘉宾.
+    ui.invoke_save();
+    assert_eq!(ui.get_people_error(), TOO_FEW_PICKED);
+    // The list's top is the store's last: 一起开黑的朋友, 心动小鹿, 心动星星.
+    ui.invoke_person_toggled(1);
+    assert_eq!(ui.get_people_error(), "", "a 嘉宾 ticked clears it");
+    ui.invoke_save();
+    assert_eq!(ui.get_people_error(), TOO_FEW_PICKED);
+    // 心动小鹿 and 心动星星 are the 组合 saved: 已有这几位嘉宾的组合.
+    ui.invoke_person_toggled(2);
+    ui.invoke_save();
+    assert_eq!(ui.get_people_error(), SAME_COMBO);
+    assert!(seen.borrow().is_empty(), "nothing saved: {:?}", seen.borrow());
+    // 心动小鹿 and 一起开黑的朋友 are new.
+    ui.invoke_person_toggled(2);
+    ui.invoke_person_toggled(0);
+    ui.invoke_save();
+    assert_eq!(ui.get_people_error(), "");
+    let save = ComboAction::Save { names: vec!["心动小鹿".into(), "一起开黑的朋友".into()], scenes: Scenes::default() };
+    assert_eq!(*seen.borrow(), [save]);
+    // The same 嘉宾 in another case are the same 组合; 编辑组合 on one guest alone is refused too.
+    let latin = vec![Person { name: "Abc".into(), shown: "Abc".into() }, Person { name: "Xyz".into(), shown: "Xyz".into() }];
+    let ui = dialogs::combo_among(&latin, None, &[vec!["xyz".into(), "ABC".into()]], |_| {}).unwrap();
+    ui.invoke_person_toggled(0);
+    ui.invoke_person_toggled(1);
+    ui.invoke_save();
+    assert_eq!(ui.get_people_error(), SAME_COMBO);
+    let names = ["心动小鹿".to_string(), "心动星星".to_string()];
+    let ui = dialogs::combo(&people(), Some((&names[..], Scenes::default())), |_| {}).unwrap();
+    ui.invoke_person_toggled(0);
+    ui.invoke_save();
+    assert_eq!(ui.get_people_error(), TOO_FEW_PICKED);
 }
 
 /// The sweep driver (UIA) finds 场景管理's ▶ 播放, the preview's ▶ and every 嘉宾 dialog button by name: each is a

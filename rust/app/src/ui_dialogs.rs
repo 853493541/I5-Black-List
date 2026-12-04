@@ -361,7 +361,11 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
 /// 添加组合 (None) or 编辑组合 (Some).
 pub fn combo(store: &Store, bus: &Bus, index: Option<usize>) -> Result<Opened, PlatformError> {
     let held = index.and_then(|index| store.combos.get(index));
-    let ui = edit::combo(&people(store), held.map(|c| (c.names.as_slice(), from_store(&c.scenes))), bus.sender(UiEvent::Combo))?;
+    // The other 组合 saved: the same 嘉宾 as one of them is refused (ui_likes._combo_editor's others).
+    let others: Vec<Vec<String>> =
+        store.combos.iter().enumerate().filter(|(at, _)| Some(*at) != index).map(|(_, c)| c.names.clone()).collect();
+    let held = held.map(|c| (c.names.as_slice(), from_store(&c.scenes)));
+    let ui = edit::combo_among(&people(store), held, &others, bus.sender(UiEvent::Combo))?;
     let weak = ui.as_weak();
     with_frame(opened(ui, About::Combo(index)), move |image| {
         if let Some(ui) = weak.upgrade() {

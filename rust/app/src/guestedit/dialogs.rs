@@ -1,13 +1,14 @@
 //! Opening the dialogs: each made, filled and wired to its handler; the 场景 ticks follow pane.rs.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, ModelRc, PlatformError, SharedString, VecModel};
 
 use super::pane::Pane;
 use super::poster::poster;
-use super::{dot, ComboAction, GuestAction, SceneAction, Scenes, RANDOM, SCENES};
+use super::{dot, ComboAction, GuestAction, SceneAction, Scenes, RANDOM, SAME_COMBO, SCENES, TOO_FEW_PICKED};
 use crate::{ComboDialog, ComboPersonItem, GuestDialog, GuestSceneItem, SceneManagerDialog, SceneSongItem};
 
 /// The rows of a ScenePane: 随机, then every scene, each box as the pane has it.
@@ -131,6 +132,17 @@ pub struct Person {
 
 /// 添加组合 (combo None) / 编辑组合: `likes` in the store's order, `combo` its 嘉宾 and 场景.
 pub fn combo(likes: &[Person], combo: Option<(&[String], Scenes)>, on: impl Fn(ComboAction) + 'static) -> Result<ComboDialog, PlatformError> {
+    combo_among(likes, combo, &[], on)
+}
+
+/// The same, with `others` the 嘉宾 of every other 组合 saved: those cannot be saved again (ui_guests.ComboDialog's
+/// others).
+pub fn combo_among(
+    likes: &[Person],
+    combo: Option<(&[String], Scenes)>,
+    others: &[Vec<String>],
+    on: impl Fn(ComboAction) + 'static,
+) -> Result<ComboDialog, PlatformError> {
     let ui = ComboDialog::new()?;
     let on: Rc<dyn Fn(ComboAction)> = Rc::new(on);
     let (names, scenes) = combo.map_or((&[][..], Scenes::default()), |(names, scenes)| (names, scenes));
@@ -159,7 +171,8 @@ pub fn combo(likes: &[Person], combo: Option<(&[String], Scenes)>, on: impl Fn(C
     });
     // The 嘉宾 ticked, in the order they were saved, then those gone still ticked.
     let order: Vec<String> = likes.iter().map(|like| like.name.clone()).chain(names.iter().cloned()).collect();
-    let (p, o) = (pane.clone(), on.clone());
+    let taken: Vec<BTreeSet<String>> = others.iter().map(|names| folded(names)).collect();
+    let (p, o, weak) = (pane.clone(), on.clone(), ui.as_weak());
     ui.on_save(move || {
         let people = people.borrow();
         let mut picked: Vec<String> = Vec::new();
@@ -168,12 +181,31 @@ pub fn combo(likes: &[Person], combo: Option<(&[String], Scenes)>, on: impl Fn(C
                 picked.push(name.clone());
             }
         }
+        // ui_guests.ComboDialog._accept: two or more, and not another 组合's 嘉宾; else why, under 已添加的嘉宾.
+        let refused = if picked.len() < 2 {
+            Some(TOO_FEW_PICKED)
+        } else if taken.contains(&folded(&picked)) {
+            Some(SAME_COMBO)
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_people_error(why.into());
+            }
+            return;
+        }
         o(ComboAction::Save { names: picked, scenes: p.borrow().value() });
     });
     let o = on.clone();
     ui.on_remove(move || o(ComboAction::Delete));
     ui.on_dismiss(move || on(ComboAction::Close));
     Ok(ui)
+}
+
+/// A 组合's 嘉宾 as they compare (match.fold): the same people in any order or case are the same 组合.
+fn folded(names: &[String]) -> BTreeSet<String> {
+    names.iter().map(|name| common::text::fold(name)).collect()
 }
 
 /// The 组合's 嘉宾 rows: its own first (in the list's order, its top first, then those gone, struck out), then the
