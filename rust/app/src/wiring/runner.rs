@@ -341,6 +341,17 @@ impl Runner {
     }
 
     /// 发现新版本 is to open under 有更新 (the first time a version is found while the app is open), once.
+    /// The middle of the game's button from the last check, on the desktop (ui._game_point): 直播姬's check that
+    /// the game's window is not over 直播画面 looks there.
+    pub fn game_point(&self) -> Option<(i32, i32)> {
+        self.flow.last_game.map(|(_, button)| (button.x + button.w / 2, button.y + button.h / 2))
+    }
+
+    /// Whether 发现新版本 waits to be shown.
+    pub fn announce_due(&self) -> bool {
+        self.announce_due
+    }
+
     pub fn take_announce_due(&mut self) -> bool {
         std::mem::take(&mut self.announce_due)
     }

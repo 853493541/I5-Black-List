@@ -26,6 +26,8 @@ export struct HistoryItem {
 // One seat: the name as shown and how it reads: hit (黑名单), like (嘉宾), me (我), unclear (未识别) or plain.
 export struct HistorySeat {
     name: string,
+    // A 黑名单 seat whose name read differs from the list's: the list's spelling, said as 黑名单：… beside it.
+    listed: string,
     tone: string,
     // A seat on neither list: ♥ (加入嘉宾) and 🚫 (加入黑名单) under the pointer.
     adds: bool,
@@ -127,8 +129,10 @@ component SeatTile inherits Rectangle {
     callback added(bool);
     // A right-click at (x, y) in the tile.
     callback menu(length, length);
+    // The seat the arrow keys are on, lit as the pointer lights it (ui._on_seat_current).
+    in property <bool> lit;
     // The pointer on the tile (its ♥ / 🚫 included).
-    property <bool> hot: touch.has-hover;
+    property <bool> hot: touch.has-hover || lit;
     property <color> tone: seat.tone == "hit" ? p.red : seat.tone == "like" ? p.rose : seat.tone == "me" ? p.green
         : seat.tone == "unclear" ? p.gray : p.text;
     property <color> wash: seat.tone == "hit" ? p.red-wash : seat.tone == "like" ? p.rose-wash
@@ -158,7 +162,25 @@ component SeatTile inherits Rectangle {
                 font-size: Tokens.body;
                 vertical-alignment: center;
                 overflow: elide;
+                // Beside 黑名单：…, the name read keeps its full width and the list's name gives way.
+                horizontal-stretch: seat.listed != "" ? 0 : 1;
+            }
+            if seat.listed != "": Text {
+                text: "黑名单：" + seat.listed;
+                color: p.red;
+                font-size: Tokens.small;
+                vertical-alignment: center;
+                overflow: elide;
                 horizontal-stretch: 1;
+            }
+            // The player's own seat: a 我 chip after the name (_set_history_seat's action 我).
+            if seat.tone == "me": Rectangle {
+                y: (parent.height - 20px) / 2;
+                height: 20px;
+                width: me-text.preferred-width + 16px;
+                border-radius: 9px;
+                background: p.chip-bg;
+                me-text := Text { text: "我"; color: p.chip-text; font-size: Tokens.small; }
             }
         }
     }
@@ -208,6 +230,13 @@ export component HistoryPage inherits Rectangle {
     // that check (ui._list_key's history_list).
     property <string> key-day;
     property <int> key-scan: -1;
+    // The seat the keys act on: the one last clicked, then wherever the arrows take it.
+    property <int> key-seat: -1;
+    function step-seat(by: int) {
+        if key-seat + by >= 0 && key-seat + by < HistoryData.seats.length {
+            key-seat += by;
+        }
+    }
     record-keys := FocusScope {
         width: 0px;
         height: 0px;
@@ -286,6 +315,28 @@ export component HistoryPage inherits Rectangle {
             }
         }
         Rectangle { x: 1px; y: head-h + 1px; width: parent.width - 2px; height: 1px; background: p.border; }
+        // The seats' keys (ui.eventFilter's history_table): Enter opens the seat as a click does, the arrows go seat to
+        // seat, two to a row.
+        seat-keys := FocusScope {
+            width: 0px;
+            height: 0px;
+            key-pressed(event) => {
+                if key-seat < 0 || key-seat >= HistoryData.seats.length {
+                    return reject;
+                }
+                if event.text == Key.Return {
+                    HistoryData.seat-clicked(key-seat);
+                    return accept;
+                }
+                if event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.UpArrow
+                    || event.text == Key.DownArrow {
+                    step-seat(event.text == Key.LeftArrow ? -1 : event.text == Key.RightArrow ? 1
+                        : event.text == Key.UpArrow ? -2 : 2);
+                    return accept;
+                }
+                reject
+            }
+        }
         for seat[index] in HistoryData.seats: SeatTile {
             x: 1px + mod(index, 2) * (parent.width - 2px) / 2;
             y: head-h + 2px + floor(index / 2) * row-h + 3px;
@@ -293,7 +344,8 @@ export component HistoryPage inherits Rectangle {
             height: row-h;
             seat: seat;
             p: p;
-            clicked => { HistoryData.seat-clicked(index); }
+            lit: key-seat == index && seat-keys.has-focus;
+            clicked => { key-seat = index; seat-keys.focus(); HistoryData.seat-clicked(index); }
             added(like) => { HistoryData.seat-added(index, like); }
             menu(x, y) => {
                 menu-seat = index;

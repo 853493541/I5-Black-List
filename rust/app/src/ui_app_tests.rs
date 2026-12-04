@@ -428,3 +428,33 @@ fn a_check_is_removed_by_its_cross_or_the_delete_key() {
     ui.pump();
     assert_eq!(store.borrow().scans.len(), before - 2, "Delete");
 }
+
+#[test]
+fn enter_opens_the_seat_the_arrow_keys_reach_on_the_records() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    ui.window.set_page(0);
+    ui.refresh();
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    let window = ui.window.window();
+    // 小林同学, the first seat: on neither list, so the click itself opens nothing.
+    let position = LogicalPosition::new(370.0, 148.0);
+    window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    ui.pump();
+    assert_eq!(ui.about(), None);
+    let press = |key: Key| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.clone().into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    // Two to a row: four rows down is the ninth seat, 示例坏人 on 黑名单.
+    for _ in 0..4 {
+        press(Key::DownArrow);
+    }
+    press(Key::Return);
+    assert!(matches!(ui.about(), Some(About::Name(Some(_)))), "Enter opens its 编辑: {:?}", ui.about());
+}

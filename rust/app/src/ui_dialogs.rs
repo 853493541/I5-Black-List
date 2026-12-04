@@ -371,6 +371,7 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             scenes: from_store(&store.me),
             editing: true,
             me: true,
+            ..GuestFields::default()
         },
         (false, Some(like)) => GuestFields {
             name: like.name.clone(),
@@ -379,8 +380,16 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             scenes: from_store(&like.scenes),
             editing: true,
             me: false,
+            ..GuestFields::default()
         },
         _ => GuestFields::default(),
+    };
+    let folded = |name: &String| common::text::fold(name);
+    let others = store.likes.iter().enumerate().filter(|(at, _)| Some(*at) != index);
+    let fields = GuestFields {
+        taken: others.map(|(_, like)| folded(&like.name)).collect(),
+        blacklisted: store.entries.iter().map(|entry| folded(&entry.name)).collect(),
+        ..fields
     };
     let ui = edit::guest(fields, bus.sender(UiEvent::GuestEdit))?;
     let weak = ui.as_weak();

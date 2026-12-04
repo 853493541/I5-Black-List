@@ -137,16 +137,23 @@ fn entries(names: impl Iterator<Item = String>) -> Vec<lobby::model::Entry> {
 
 /// The seats of check `scan`, as _set_history_seat shows them: the 嘉宾's 昵称, masked 黑名单 names in 直播模式.
 pub fn seats(store: &Store, scan: usize) -> Vec<(String, Tone)> {
-    read_seats(store, scan).into_iter().map(|(shown, tone, _)| (shown, tone)).collect()
+    read_seats(store, scan).into_iter().map(|(shown, tone, _, _)| (shown, tone)).collect()
+}
+
+/// Each seat's 黑名单：note (_set_history_seat's listed): the list's spelling beside a name read that matched it
+/// but differs in more than a cut, so a near match can be told from an exact one; "" for every other seat.
+pub fn listed_notes(store: &Store, scan: usize) -> Vec<String> {
+    read_seats(store, scan).into_iter().map(|(_, _, _, listed)| listed).collect()
 }
 
 /// Seat `seat` of check `scan`: its tone and, on a list, the entry's or 嘉宾's index in the store (what a click
 /// opens: the shown name can be masked or a 昵称, so it is never looked up by what shows).
 pub fn seat_at(store: &Store, scan: usize, seat: usize) -> Option<(Tone, Option<usize>)> {
-    read_seats(store, scan).into_iter().nth(seat).map(|(_, tone, index)| (tone, index))
+    read_seats(store, scan).into_iter().nth(seat).map(|(_, tone, index, _)| (tone, index))
 }
 
-fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>)> {
+/// Each seat: what it shows, its tone, the entry's or 嘉宾's index, and its 黑名单：note.
+fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>, String)> {
     let Some(scan) = store.scans.get(scan) else {
         return Vec::new();
     };
@@ -158,30 +165,42 @@ fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>)> 
         .iter()
         .map(|seat| {
             if seat.unclear || seat.name.trim().is_empty() {
-                return ("未识别".to_string(), Tone::Unclear, None);
+                return ("未识别".to_string(), Tone::Unclear, None, String::new());
             }
             let read = label(&seat.name);
+            // The name as read off the screen, less the game's …: what the seat shows (_set_history_seat's title).
+            let title = match common::text::split_ellipsis(&seat.name).0 {
+                cut if cut.is_empty() => seat.name.clone(),
+                cut => cut,
+            };
             if let Some(hit) = match_label(&read, &listed).first() {
-                let shown = store.entries[hit.index].name.clone();
-                let shown = if streaming { crate::list::model::masked_name(&shown) } else { shown };
-                return (shown, Tone::Hit, Some(hit.index));
+                let stored = &store.entries[hit.index].name;
+                let listed = if common::text::fold(stored) != common::text::fold(&title) { stored.clone() } else { String::new() };
+                // A name the game cut short shows once, in full as the list has it; only a list name that differs in
+                // more than the cut keeps its note beside the name.
+                let tail = (!listed.is_empty()).then(|| lobby::matching::listed_tail(&title, &listed)).flatten();
+                let (shown, note) = if tail.is_some() { (listed, String::new()) } else { (title, listed) };
+                if streaming {
+                    return (crate::list::model::masked_name(&shown), Tone::Hit, Some(hit.index), String::new());
+                }
+                return (shown, Tone::Hit, Some(hit.index), note);
             }
             if let Some(found) = match_label(&read, &likes).first() {
                 let like = &store.likes[found.index];
                 let shown = if like.nickname.is_empty() { like.name.clone() } else { like.nickname.clone() };
-                return (shown, Tone::Like, Some(found.index));
+                return (shown, Tone::Like, Some(found.index), String::new());
             }
             if !match_label(&read, &me).is_empty() {
-                return (seat.name.clone(), Tone::Me, None);
+                return (title, Tone::Me, None, String::new());
             }
-            (seat.name.clone(), Tone::Plain, None)
+            (title, Tone::Plain, None, String::new())
         })
         .collect()
 }
 
 /// The read name of a seat on neither list (what ♥ and 🚫 add); None for any other seat (ui._seat_name).
 pub fn stranger(store: &Store, scan: usize, seat: usize) -> Option<String> {
-    let (_, tone, _) = read_seats(store, scan).into_iter().nth(seat)?;
+    let (_, tone, _, _) = read_seats(store, scan).into_iter().nth(seat)?;
     let name = store.scans.get(scan)?.names.get(seat)?.name.clone();
     (tone == Tone::Plain).then_some(name)
 }
@@ -218,7 +237,7 @@ pub fn menu_action(scan: usize, seat: usize, name: &str, tone: Tone, label: &str
 /// 复制名字 (ui._copy_text): the name itself for the clipboard (a 黑名单 or 嘉宾 player's as listed, though the seat
 /// shows it masked or by its 昵称), and the toast's words, masked as the page masks it.
 pub fn copy(store: &Store, scan: usize, seat: usize) -> Option<(String, String)> {
-    let (shown, tone, index) = read_seats(store, scan).into_iter().nth(seat)?;
+    let (shown, tone, index, _) = read_seats(store, scan).into_iter().nth(seat)?;
     let text = match (tone, index) {
         (Tone::Unclear, _) => return None,
         (Tone::Hit, Some(index)) => store.entries[index].name.clone(),
@@ -265,10 +284,11 @@ where
         })
         .collect();
     let picked = if store.scans.is_empty() { -1 } else { view.picked.min(store.scans.len() - 1) as i32 };
-    let shown: Vec<HistorySeat> = if picked < 0 { Vec::new() } else { seats(store, picked as usize) }
+    let shown: Vec<HistorySeat> = if picked < 0 { Vec::new() } else { read_seats(store, picked as usize) }
         .into_iter()
-        .map(|(name, tone)| HistorySeat {
+        .map(|(name, tone, _, listed)| HistorySeat {
             name: name.into(),
+            listed: listed.into(),
             tone: tone.key().into(),
             adds: adds(tone),
             menu: ModelRc::new(VecModel::from(menu(tone).iter().map(|&label| SharedString::from(label)).collect::<Vec<_>>())),

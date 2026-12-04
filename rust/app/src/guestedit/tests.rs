@@ -122,6 +122,7 @@ fn dialogs_draw_and_fit() {
             scenes: if editing { Scenes::of(&["stars"]) } else { Scenes::default() },
             editing,
             me,
+            ..GuestFields::default()
         };
         let s = seen.clone();
         let ui = dialogs::guest(fields, move |action| s.borrow_mut().push(format!("{action:?}"))).unwrap();
@@ -337,4 +338,26 @@ fn the_scene_buttons_are_named_buttons_for_uiautomation() {
         assert!(body.contains("accessible-action-default =>"), "{name} cannot be invoked by UIA");
     }
     assert!(manager.contains("accessible-name: sounding ? \"暂停\" : \"播放\";"), "场景管理's ▶ 播放 is not named 播放");
+}
+
+#[test]
+fn the_guest_dialog_refuses_a_name_as_v101_does_and_enter_saves() {
+    crate::shots::init();
+    let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+    let fields = GuestFields {
+        taken: vec!["心动小鹿".into()],
+        blacklisted: vec!["示例坏人".into()],
+        ..GuestFields::default()
+    };
+    let s = seen.clone();
+    let ui = dialogs::guest(fields, move |action| s.borrow_mut().push(format!("{action:?}"))).unwrap();
+    for (typed, said) in [("  ", "请填写名字"), ("!!", "名字里要有文字或数字"), ("心动小鹿", "已经是嘉宾了"), ("示例坏人", "已经在黑名单里了")] {
+        ui.set_name(typed.into());
+        ui.invoke_save();
+        assert_eq!(ui.get_name_error(), said, "{typed:?}");
+    }
+    assert!(seen.borrow().is_empty(), "nothing saved: {:?}", seen.borrow());
+    ui.set_name("棉花糖".into());
+    ui.invoke_save();
+    assert!(seen.borrow().iter().any(|action| action.starts_with("Save")), "{:?}", seen.borrow());
 }

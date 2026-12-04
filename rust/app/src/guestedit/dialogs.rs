@@ -95,6 +95,26 @@ pub struct GuestFields {
     pub editing: bool,
     /// 我的场景 (ui_likes.MeDialog): `name` is the player's game name, shown, not edited; only 保存.
     pub me: bool,
+    /// Folded names already on 嘉宾 (this one's left out when editing) and on 黑名单: LikeDialog's taken and
+    /// blacklisted, which 保存 refuses.
+    pub taken: Vec<String>,
+    pub blacklisted: Vec<String>,
+}
+
+/// Why 添加嘉宾 / 编辑嘉宾 cannot save `typed`, or "" when it can (LikeDialog._accept).
+pub fn guest_name_problem(typed: &str, taken: &[String], blacklisted: &[String]) -> &'static str {
+    let key = data::store::text::fold(&data::store::text::clean_stored_name(typed));
+    if typed.trim().is_empty() {
+        "请填写名字"
+    } else if key.is_empty() {
+        "名字里要有文字或数字"
+    } else if taken.contains(&key) {
+        "已经是嘉宾了"
+    } else if blacklisted.contains(&key) {
+        "已经在黑名单里了"
+    } else {
+        ""
+    }
 }
 
 /// 添加嘉宾 / 编辑嘉宾 / 我的场景, filled and wired; the caller shows it.
@@ -114,8 +134,14 @@ pub fn guest(fields: GuestFields, on: impl Fn(GuestAction) + 'static) -> Result<
     ui.set_frame(poster(&pane.borrow().selected));
     wire_pane!(ui, pane, rows, on, GuestAction);
     let (weak, p, o) = (ui.as_weak(), pane.clone(), on.clone());
+    let (me, taken, blacklisted) = (fields.me, fields.taken, fields.blacklisted);
     ui.on_save(move || {
         if let Some(ui) = weak.upgrade() {
+            let problem = if me { "" } else { guest_name_problem(&ui.get_name(), &taken, &blacklisted) };
+            if !problem.is_empty() {
+                ui.set_name_error(problem.into());
+                return;
+            }
             let (name, nickname, reason) = (ui.get_name().into(), ui.get_nickname().into(), ui.get_reason().into());
             o(GuestAction::Save { name, nickname, reason, scenes: p.borrow().value() });
         }
