@@ -53,16 +53,27 @@ export component SceneManagerDialog inherits Window {
     // The card's foot, for the fit check (it has no buttons; the last scene must be in view).
     out property <length> buttons-bottom: card.y + card.height;
     // The size it lays itself out at, for the renderer and the fit check.
-    out property <length> natural-width: self.preferred-width;
-    out property <length> natural-height: self.preferred-height;
+    out property <length> natural-width: card.preferred-width + 2 * 22px;
+    out property <length> natural-height: card.preferred-height + 2 * 22px;
+    preferred-width: self.natural-width;
+    preferred-height: self.natural-height;
+    // Where the card lies, for the check that it keeps its own size.
+    out property <length> card-x: card.x;
+    out property <length> card-y: card.y;
+    out property <length> card-width: card.width;
+    out property <length> card-height: card.height;
     property <Palette> p: dark ? Dark.palette : Light.palette;
     property <GuestTones> t: dark ? Tones.dark : Tones.light;
     title: "场景管理";
     background: #b9b9b9;
     default-font-family: "Microsoft YaHei";
-    VerticalLayout {
-        padding: 22px;
+    // The card at its own size in the middle (ui_kit.Modal), with room round it for its shadow, as the other
+    // dialogs (dialogs/frame.slint Stage) draw theirs; never stretched over the window.
         card := DialogCard {
+            width: self.preferred-width;
+            height: self.preferred-height;
+            x: max(0px, (root.width - self.width) / 2);
+            y: max(0px, (root.height - self.height) / 2);
             title: "场景管理";
             p: p;
             close => { root.dismiss(); }
@@ -91,7 +102,8 @@ export component SceneManagerDialog inherits Window {
                         color: p.red;
                         wrap: word-wrap;
                     }
-                    Rectangle { height: 8px; }
+                    // LIST_GAP (12) to the list: this and the column's 4 px on either side.
+                    Rectangle { height: 4px; }
                     // Every scene in view, none scrolled away: each one added makes the column taller.
                     Rectangle {
                         height: scenes.length * 36px - 2px;
@@ -107,7 +119,8 @@ export component SceneManagerDialog inherits Window {
                             ticked => { root.give-hotkey(item.key); }
                         }
                     }
-                    if note == "": Rectangle { height: 2 * 17px + 4px; }
+                    // The note's room (NOTE_LINES lines), at the foot while there is none: hidden, it takes no gap of its own.
+                    if note == "": Rectangle { height: 2 * 17px; }
                 }
                 VerticalLayout {
                     width: 448px;
@@ -263,5 +276,4 @@ export component SceneManagerDialog inherits Window {
                 }
             }
         }
-    }
 }

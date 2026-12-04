@@ -93,15 +93,18 @@ pub struct GuestFields {
     pub scenes: Scenes,
     /// 编辑嘉宾 (保存 and 删除) rather than 添加嘉宾.
     pub editing: bool,
+    /// 我的场景 (ui_likes.MeDialog): `name` is the player's game name, shown, not edited; only 保存.
+    pub me: bool,
 }
 
-/// 添加嘉宾 / 编辑嘉宾, filled and wired; the caller shows it.
+/// 添加嘉宾 / 编辑嘉宾 / 我的场景, filled and wired; the caller shows it.
 pub fn guest(fields: GuestFields, on: impl Fn(GuestAction) + 'static) -> Result<GuestDialog, PlatformError> {
     let ui = GuestDialog::new()?;
     let on: Rc<dyn Fn(GuestAction)> = Rc::new(on);
     let pane = Rc::new(RefCell::new(Pane::new(fields.scenes)));
     let rows = Rc::new(VecModel::from(pane_rows(&pane.borrow())));
     ui.set_editing(fields.editing);
+    ui.set_me(fields.me);
     ui.set_name(fields.name.into());
     ui.set_nickname(fields.nickname.into());
     ui.set_reason(fields.reason.into());

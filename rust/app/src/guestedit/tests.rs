@@ -114,13 +114,14 @@ fn dialogs_draw_and_fit() {
         handle(LogicalSize::new(w, h)).unwrap();
         println!("{name}: {w} x {h}");
     };
-    for (name, editing) in [("添加嘉宾", false), ("编辑嘉宾", true)] {
+    for (name, editing, me) in [("添加嘉宾", false, false), ("编辑嘉宾", true, false), ("我的场景", true, true)] {
         let fields = GuestFields {
             name: if editing { "心动小鹿".into() } else { String::new() },
-            nickname: if editing { "小鹿".into() } else { String::new() },
-            reason: if editing { "声音好听".into() } else { String::new() },
+            nickname: if editing && !me { "小鹿".into() } else { String::new() },
+            reason: if editing && !me { "声音好听".into() } else { String::new() },
             scenes: if editing { Scenes::of(&["stars"]) } else { Scenes::default() },
             editing,
+            me,
         };
         let s = seen.clone();
         let ui = dialogs::guest(fields, move |action| s.borrow_mut().push(format!("{action:?}"))).unwrap();
@@ -190,6 +191,48 @@ fn combo_dialog_keeps_its_height_however_many_guests() {
         heights.push(ui.get_natural_height());
     }
     assert!(heights.iter().all(|height| *height == heights[0]), "{heights:?}");
+}
+
+/// ui_kit.Modal keeps the card at its own size in the middle of the window it lies over (the main window's client
+/// area, ui_dialogs::place): a bigger window grows the dimming round it, never the card.
+#[test]
+fn the_cards_keep_their_own_size_over_a_bigger_window() {
+    let renderer = Renderer::new().unwrap();
+    let big = LogicalSize::new(1400.0, 1000.0);
+    // The renderer draws the window made last, so each is drawn as soon as it is made.
+    let check = |name: &str, card: (f32, f32, f32, f32), natural: (f32, f32)| {
+        let (x, y, width, height) = card;
+        assert_eq!((width, height), (natural.0 - 2.0 * MARGIN, natural.1 - 2.0 * MARGIN), "{name}: stretched");
+        assert!((x - (big.width - width) / 2.0).abs() < 1.0 && (y - (big.height - height) / 2.0).abs() < 1.0, "{name}: at {x}, {y}");
+    };
+    let ui = dialogs::guest(GuestFields::default(), |_| {}).unwrap();
+    renderer.draw(&ui, big).unwrap();
+    check("添加嘉宾", (ui.get_card_x(), ui.get_card_y(), ui.get_card_width(), ui.get_card_height()), (ui.get_natural_width(), ui.get_natural_height()));
+    let ui = dialogs::combo(&people(), None, |_| {}).unwrap();
+    renderer.draw(&ui, big).unwrap();
+    check("添加组合", (ui.get_card_x(), ui.get_card_y(), ui.get_card_width(), ui.get_card_height()), (ui.get_natural_width(), ui.get_natural_height()));
+    let ui = dialogs::scene_manager(&ManagerState { volume: 100, ..ManagerState::default() }, |_| {}).unwrap();
+    renderer.draw(&ui, big).unwrap();
+    check("场景管理", (ui.get_card_x(), ui.get_card_y(), ui.get_card_width(), ui.get_card_height()), (ui.get_natural_width(), ui.get_natural_height()));
+}
+
+/// 我的场景 (ui_likes.MeDialog) is not 编辑嘉宾: the player's name shown, no fields, no 删除, only 保存.
+#[test]
+fn my_scenes_is_its_own_dialog() {
+    let _renderer = Renderer::new().unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let s = seen.clone();
+    let fields = GuestFields { name: "心动小鹿".into(), editing: true, me: true, ..GuestFields::default() };
+    let ui = dialogs::guest(fields, move |action| s.borrow_mut().push(action)).unwrap();
+    assert_eq!(ui.get_heading(), "我的场景");
+    assert!(!ui.get_deletable());
+    assert_eq!(ui.get_main_button(), "保存");
+    let guest = dialogs::guest(GuestFields { editing: true, ..GuestFields::default() }, |_| {}).unwrap();
+    assert_eq!((guest.get_heading().as_str(), guest.get_deletable(), guest.get_main_button().as_str()), ("编辑嘉宾", true, "保存"));
+    // The scene list beside it sets the height, as in v1.0.1 (both cards 581 px there).
+    assert_eq!(ui.get_natural_height(), guest.get_natural_height());
+    ui.invoke_save();
+    assert!(matches!(seen.borrow().as_slice(), [GuestAction::Save { name, .. }] if name == "心动小鹿"));
 }
 
 #[test]

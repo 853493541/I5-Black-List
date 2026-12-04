@@ -334,7 +334,7 @@ fn people(store: &Store) -> Vec<Person> {
     store.likes.iter().map(|like| Person { name: like.name.clone(), shown: shown(like) }).collect()
 }
 
-/// 添加嘉宾 (None), 编辑嘉宾 (Some) or, with `me`, 编辑我 (the player's own scenes).
+/// 添加嘉宾 (None), 编辑嘉宾 (Some) or, with `me`, 我的场景 (the player's own scenes).
 pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result<Opened, PlatformError> {
     let like = index.and_then(|index| store.likes.get(index));
     let fields = match (me, like) {
@@ -344,6 +344,7 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             reason: String::new(),
             scenes: from_store(&store.me),
             editing: true,
+            me: true,
         },
         (false, Some(like)) => GuestFields {
             name: like.name.clone(),
@@ -351,8 +352,9 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
             reason: like.reason.clone(),
             scenes: from_store(&like.scenes),
             editing: true,
+            me: false,
         },
-        _ => GuestFields { name: String::new(), nickname: String::new(), reason: String::new(), scenes: Default::default(), editing: false },
+        _ => GuestFields::default(),
     };
     let ui = edit::guest(fields, bus.sender(UiEvent::GuestEdit))?;
     let weak = ui.as_weak();
@@ -479,19 +481,21 @@ pub fn game_words(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
 }
 
 /// 显示 › ⓘ: the two modes in pictures.
-pub fn display_guide(bus: &Bus) -> Result<Opened, PlatformError> {
+pub fn display_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     let ui = PictureGuideDialog::new()?;
     ui.set_which("display".into());
+    ui.set_dark_theme(dark);
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     opened(ui, About::Info)
 }
 
-/// 直播模式 › ⓘ: what viewers see and how to add the window in 直播姬, a card laid over the main window as v1.0.1's
-/// PictureGuideDialog is (its own framed window drew some characters in a font without them and cut the card off).
-pub fn stream_guide(bus: &Bus) -> Result<Opened, PlatformError> {
+/// 直播模式 › ⓘ: ui_dialogs.StreamGuideDialog is a PictureGuideDialog of one page, the same card as 显示's, laid over
+/// the main window as every Modal is.
+pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     let ui = PictureGuideDialog::new()?;
     ui.set_which("stream".into());
+    ui.set_dark_theme(dark);
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     opened(ui, About::Info)
