@@ -30,7 +30,7 @@ fn sections_rows_wording_and_defaults_equal_python() {
     for (section, (key, title, _)) in sections.iter().zip(SECTIONS) {
         assert_eq!(section["key"], key);
         assert_eq!(section["title"], title);
-        let ours = rows::rows(&state, key);
+        let ours: Vec<_> = rows::rows(&state, key).into_iter().filter(|row| !rows::NEW_IN_2.contains(&row.key)).collect();
         let theirs = section["rows"].as_array().unwrap();
         assert_eq!(ours.len(), theirs.len(), "rows of {key}");
         for (row, py) in ours.iter().zip(theirs) {
@@ -75,11 +75,25 @@ fn rows_follow_the_state() {
     state.update_note = "已是最新版本".into();
     let general = rows::rows(&state, "general");
     let values: Vec<&str> = general.iter().map(|r| r.value.as_str()).collect();
-    assert_eq!(values, ["开启", "退出程序", "静音", "跟随系统"]);
+    assert_eq!(values, ["开启", "退出程序", "静音", "跟随系统", ""]);
     assert!(general[0].enabled && general[0].first && !general[1].first);
     let about = rows::rows(&state, "about");
     assert_eq!((about[0].description.as_str(), about[0].label, about[0].note.as_str()), ("当前版本 2.3.4", "有更新", "已是最新版本"));
     assert!(!rows::rows(&fresh(), "general")[0].enabled, "开机启动 grayed where it cannot be set");
+}
+
+#[test]
+fn game_words_row_counts_the_players_words() {
+    let row = |words: &[&str]| {
+        let settings = Settings { game_words: words.iter().map(|w| w.to_string()).collect(), ..Settings::default() };
+        let state = SettingsState::new(&settings, false, false, "v2.0.0");
+        rows::rows(&state, "general").into_iter().find(|r| r.key == rows::GAME_WORDS).expect("游戏词 is a row of 常规")
+    };
+    let none = row(&[]);
+    let shown = (none.name, none.description.as_str(), none.kind, none.label, none.note.as_str());
+    assert_eq!(shown, ("游戏词", "导入时不会推荐成标签", "button", "管理", ""));
+    assert_eq!(row(&["刷分狗", "MVP"]).note, "已加 2 个");
+    assert_eq!(action("game_words", None), Some(Action::ManageGameWords));
 }
 
 #[test]

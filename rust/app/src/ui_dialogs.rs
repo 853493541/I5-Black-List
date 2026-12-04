@@ -7,14 +7,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use data::import::{suggest_tags, ImportRow, Record, TagSuggestion};
+use data::import::{suggest_tags_with, ImportRow, Record, TagSuggestion};
 use data::store::Store;
 use slint::{ComponentHandle, PlatformError};
 
 use crate::dialogs::{models, DialogAction};
 use crate::guestedit::dialogs::{self as edit, GuestFields, ManagerState, Person};
 use crate::ui_events::{Bus, UiEvent};
-use crate::{AddNameDialog, BatchAddDialog, PictureGuideDialog, TagSuggestDialog};
+use crate::{AddNameDialog, BatchAddDialog, GameWordsDialog, PictureGuideDialog, TagSuggestDialog};
 
 /// The width 添加's tag chips wrap in (as the dialogs' own pictures use).
 const NAME_TAG_ROOM: f32 = 392.0;
@@ -32,6 +32,8 @@ pub enum About {
     Me,
     Combo(Option<usize>),
     Scenes,
+    /// 设置 › 游戏词.
+    GameWords,
     Info,
 }
 
@@ -261,7 +263,7 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
 
 /// The suggestions for `records`, or None when there are none (import at once).
 pub fn suggestions(store: &Store, records: &[Record]) -> Option<Vec<TagSuggestion>> {
-    Some(suggest_tags(records, &store.tag_catalog())).filter(|found| !found.is_empty())
+    Some(suggest_tags_with(records, &store.tag_catalog(), &store.settings.game_words)).filter(|found| !found.is_empty())
 }
 
 /// The records with each 标签 that is on added to the rows it was suggested for.
@@ -390,6 +392,55 @@ pub fn scenes(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
         }
     });
     made.map(|opened| Opened { sounding: Some(sounding), ..opened })
+}
+
+/// The room for the words' pills in 游戏词 (480 px card less its 24 px sides).
+pub const GAME_WORD_ROOM: f32 = 432.0;
+
+/// 游戏词 (设置 › 游戏词 › 管理): the player's own game words as pills, a box to add one; a click on a pill takes it
+/// out. Each change goes to the store at once as SetGameWords; the dialog keeps its own copy to show.
+pub fn game_words(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
+    let ui = GameWordsDialog::new()?;
+    let words = Rc::new(RefCell::new(store.settings.game_words.clone()));
+    let show = {
+        let (weak, words) = (ui.as_weak(), words.clone());
+        Rc::new(move || {
+            if let Some(ui) = weak.upgrade() {
+                let chips: Vec<(String, bool)> = words.borrow().iter().map(|w| (w.clone(), true)).collect();
+                ui.set_word_lines(models::tag_lines(&chips, GAME_WORD_ROOM));
+                ui.set_count(words.borrow().len() as i32);
+            }
+        })
+    };
+    show();
+    let (weak, held, again, bus_add) = (ui.as_weak(), words.clone(), show.clone(), bus.clone());
+    ui.on_add(move |typed| {
+        let added = data::import::add_game_word(&mut held.borrow_mut(), &typed);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_error(added.as_ref().err().copied().unwrap_or_default().into());
+            if added.is_ok() {
+                ui.set_text("".into());
+            }
+        }
+        if added.is_ok() {
+            again();
+            bus_add.send(UiEvent::Dialog(DialogAction::SetGameWords(held.borrow().clone())));
+        }
+    });
+    let (weak, held, again, bus_remove) = (ui.as_weak(), words, show, bus.clone());
+    ui.on_remove(move |word| {
+        let removed = data::import::remove_game_word(&mut held.borrow_mut(), &word);
+        if removed {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_error("".into());
+            }
+            again();
+            bus_remove.send(UiEvent::Dialog(DialogAction::SetGameWords(held.borrow().clone())));
+        }
+    });
+    ui.on_done(send(bus, DialogAction::Closed));
+    ui.on_closed(send(bus, DialogAction::Closed));
+    opened(ui, About::GameWords)
 }
 
 /// 显示 › ⓘ: the two modes in pictures.

@@ -189,6 +189,24 @@ fn suggest(people: usize) -> f32 {
     )
 }
 
+/// 游戏词 with none, a few, or the most words at the longest (the pills scroll in their room).
+fn game_words(count: usize, name: &str) -> f32 {
+    let ui = GameWordsDialog::new().expect("built");
+    let words: Vec<String> = (0..count).map(|n| format!("很长的游戏词{n:02}")).collect();
+    let chips: Vec<(String, bool)> = words.iter().map(|w| (w.clone(), true)).collect();
+    ui.set_word_lines(models::tag_lines(&chips, crate::ui_dialogs::GAME_WORD_ROOM));
+    ui.set_count(count as i32);
+    if count >= data::import::MAX_WORDS {
+        ui.set_error("最多加 60 个".into());
+        ui.set_text("刷分狗".into());
+    }
+    // Shown once first: the parts under `if` count in the card's height only once they are made.
+    ui.show().expect("shown");
+    let card = ui.get_card_height();
+    ui.hide().expect("hidden");
+    draw(&ui, card, name)
+}
+
 fn flow(tall: bool) -> f32 {
     let ui = FlowReportDialog::new().expect("built");
     let step = |key: &str, words: &str, seconds: f64| (key.to_string(), words.to_string(), seconds);
@@ -290,6 +308,9 @@ fn every_dialog_draws_and_fits_a_short_screen_with_its_buttons() {
         pictures.set_which(which.into());
         heights.push((which, draw(&pictures, pictures.get_card_height(), which)));
     }
+    heights.push(("game-words", game_words(0, "game-words")));
+    heights.push(("game-words-some", game_words(7, "game-words-some")));
+    heights.push(("game-words-full", game_words(data::import::MAX_WORDS, "game-words-full")));
     heights.push(("flow", flow(false)));
     heights.push(("flow-tall", flow(true)));
     heights.push(("trim", sound_trim()));

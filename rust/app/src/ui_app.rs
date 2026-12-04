@@ -637,6 +637,7 @@ impl MainUi {
                         Dialog::EditMe => ui_dialogs::guest(&store, &self.bus, None, true),
                         Dialog::Combo(index) => ui_dialogs::combo(&store, &self.bus, index),
                         Dialog::SceneManager => ui_dialogs::scenes(&store, &self.bus),
+                        Dialog::GameWords => ui_dialogs::game_words(&store, &self.bus),
                         Dialog::DisplayGuide => ui_dialogs::display_guide(&self.bus),
                         Dialog::StreamGuide => ui_dialogs::stream_guide(&self.bus),
                         _ => return,
@@ -820,6 +821,11 @@ impl MainUi {
                 let made = ui_dialogs::batch(&self.store.borrow(), &self.bus, &text);
                 self.show_current(made);
                 return Some(false);
+            }
+            (UiEvent::Dialog(D::SetGameWords(words)), About::GameWords) => {
+                // 游戏词: saved at once, the dialog stays open; 设置's 游戏词 row shows the new count.
+                saved(self.store.borrow_mut().set_game_words(words.clone()));
+                return Some(true);
             }
             (UiEvent::Dialog(D::Closed), _) | (UiEvent::GuestEdit(G::Close), _) | (UiEvent::Combo(C::Close), _) => {}
             (UiEvent::Scenes(S::Close), _) => {}
