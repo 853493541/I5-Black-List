@@ -21,6 +21,8 @@ export struct GuestRow {
 
 // Where the page's clicks go: src/guests/view.rs turns them into GuestActions.
 export global GuestsBridge {
+    // Where the list was scrolled to, for when the page is made again on a tab switch.
+    in-out property <length> scroll;
     // A word for the player at the foot of the page (ui._say), e.g. why 添加组合 does not open yet; "" for none.
     in-out property <string> notice;
     // 撤销 beside the words, while the change can be taken back.
@@ -173,6 +175,8 @@ export component GuestsPage inherits Rectangle {
                 reject
             }
             scroll := Flickable {
+                // Kept while the page is away (v1.0.1's tabs kept their pages).
+                viewport-y <=> GuestsBridge.scroll;
                 content-height: rows.length * row-h;
                 for row[r] in rows: Rectangle {
                     y: r * row-h;

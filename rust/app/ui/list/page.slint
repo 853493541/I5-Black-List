@@ -22,6 +22,10 @@ export struct ListRow {
 // What Rust fills the page with and what the page asks of Rust (src/list/bind.rs); the window that shows ListPage
 // carries it.
 export global ListData {
+    // Where the table and the 标签 list were scrolled to: the page is made again on every tab switch, and they stay where
+    // they were (v1.0.1's tabs kept their pages).
+    in-out property <length> table-scroll;
+    in-out property <length> tags-scroll;
     // Ctrl+F (ui._focus_search): the search box takes the focus, its words picked, as soon as it is there.
     in-out property <bool> search-wanted;
     // The table's width, for the columns and the +N pills.
@@ -143,6 +147,7 @@ export component ListPage inherits Rectangle {
                 }
             }
             Flickable {
+                viewport-y <=> ListData.tags-scroll;
                 content-height: tag-column.preferred-height;
                 tag-column := VerticalLayout {
                     alignment: start;
@@ -246,6 +251,7 @@ export component ListPage inherits Rectangle {
                         }
                     }
                     list := ListView {
+                        viewport-y <=> ListData.table-scroll;
                         for row[i] in rows: Rectangle {
                             height: 40px;
                             background: i == hover ? p.hover : transparent;

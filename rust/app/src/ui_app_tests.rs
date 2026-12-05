@@ -873,3 +873,49 @@ fn a_click_outside_the_panel_closes_it_and_still_reaches_the_tab() {
     assert_eq!(ui.window.get_page(), 0);
     assert!(!ui.window.get_update_open());
 }
+
+/// 黑名单 and 嘉宾 are made again on every tab switch; their lists come back where they were scrolled to, as
+/// v1.0.1's tabs kept their pages.
+#[test]
+fn the_lists_keep_their_scroll_when_their_tab_comes_back() {
+    use slint::platform::WindowEvent;
+    use slint::ComponentHandle;
+    crate::shots::init();
+    let mut seeded = crate::list::render::seeded("stress");
+    let likes = crate::history::tests_seed_likes();
+    seeded.likes = (0..6).flat_map(|round| likes.iter().map(move |like| (round, like.clone()))).map(|(round, mut like)| {
+        like.name = format!("{}{round}", like.name);
+        like
+    }).collect();
+    let store = Rc::new(RefCell::new(seeded));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    let size = (900.0, 560.0);
+    for (page, scroll) in [(1, (|ui: &MainUi| ui.window.global::<crate::ListData>().get_table_scroll()) as fn(&MainUi) -> f32),
+        (2, |ui: &MainUi| ui.window.global::<crate::GuestsBridge>().get_scroll())]
+    {
+        ui.window.set_page(page);
+        ui.refresh();
+        let top = crate::shots::draw(&ui.window, size, 1.0).unwrap();
+        ui.window.show().unwrap();
+        ui.window.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(600.0, 320.0),
+            delta_x: 0.0,
+            delta_y: -300.0,
+        });
+        // The pointer leaves, so no row is lit by it.
+        ui.window.window().dispatch_event(WindowEvent::PointerExited);
+        let scrolled = scroll(&ui);
+        assert!(scrolled < 0.0, "page {page} scrolls: {scrolled}");
+        let there = crate::shots::draw(&ui.window, size, 1.0).unwrap();
+        assert_ne!(there.rgb, top.rgb, "page {page} moved");
+        ui.window.set_page(0);
+        ui.refresh();
+        crate::shots::draw(&ui.window, size, 1.0).unwrap();
+        ui.window.set_page(page);
+        ui.refresh();
+        let back = crate::shots::draw(&ui.window, size, 1.0).unwrap();
+        assert_eq!(scroll(&ui), scrolled, "page {page}");
+        assert!(back.rgb == there.rgb, "page {page} comes back where it was");
+    }
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
