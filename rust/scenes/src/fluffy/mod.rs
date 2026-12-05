@@ -15,6 +15,8 @@ mod paper;
 pub use crate::np as pcg;
 mod pixels;
 mod sprite;
+mod trace;
+pub mod hook;
 #[cfg(test)]
 mod tests;
 

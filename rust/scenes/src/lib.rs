@@ -34,6 +34,7 @@ pub fn look(key: &str, assets: &std::path::Path) -> overlay::Look {
         "angel" | "champagne" => angel::hook::look(),
         "cyber" => cyber::hook::look(),
         "equation" => equation::hook::look(),
+        "fluffy" => fluffy::hook::look(),
         "claw" => claw::hook::look(assets.to_path_buf()),
         "lace" | "ice" | "stars" => overlay::look_for(key),
         _ => classic::hook::look(),
