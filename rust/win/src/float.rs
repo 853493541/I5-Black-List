@@ -5,7 +5,7 @@
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST,
+    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, SystemParametersInfoW, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST,
     SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
     WS_SYSMENU, WS_THICKFRAME,
@@ -21,6 +21,19 @@ pub fn frameless_at(hwnd: isize, x: i32, y: i32, width: i32, height: i32) -> boo
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         SetWindowLongPtrW(hwnd, GWL_STYLE, style & !frame);
         SetWindowPos(hwnd, None, x, y, width, height, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE).is_ok()
+    }
+}
+
+/// ui_kit.Modal(parent): the dialog `hwnd` belongs to the app's window `owner`, so it stays in front of it, goes with
+/// it when it is minimised, and has no taskbar button of its own. True when `hwnd` is owned by `owner` afterwards.
+pub fn owned_by(hwnd: isize, owner: isize) -> bool {
+    let window = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: sets the owner of a window handle the caller owns to another window of the same app; reads it back.
+    unsafe {
+        if GetWindowLongPtrW(window, GWLP_HWNDPARENT) != owner {
+            SetWindowLongPtrW(window, GWLP_HWNDPARENT, owner);
+        }
+        GetWindowLongPtrW(window, GWLP_HWNDPARENT) == owner
     }
 }
 

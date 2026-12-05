@@ -109,6 +109,7 @@ pub fn set_host(main: &slint::Window) {
 /// the dimming; a card bigger than a small main window keeps its own size, centred on it, so its buttons stay in view
 /// (ui_kit.py: "the dimming grows around it"). Without a known main window it keeps its own size and place.
 pub fn place(dialog: &slint::Window) {
+    belong_to_main(dialog);
     let Some((x, y, width, height)) = HOST.with(std::cell::Cell::get) else { return };
     let own = dialog.size();
     let (w, h) = (width.max(own.width), height.max(own.height));
@@ -124,6 +125,29 @@ pub fn place(dialog: &slint::Window) {
         dialog.set_size(slint::PhysicalSize::new(w, h));
     }
 }
+
+/// ui_kit.Modal(parent): the dialog is the main window's, so it stays in front of it and has no taskbar button of
+/// its own, as a Qt dialog with a parent has none.
+#[cfg(windows)]
+fn belong_to_main(dialog: &slint::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use slint::winit_030::{winit::platform::windows::WindowExtWindows, WinitWindowAccessor};
+    let hwnd = |window: &slint::Window| -> Option<isize> {
+        let handle = window.window_handle();
+        let RawWindowHandle::Win32(raw) = handle.window_handle().ok()?.as_raw() else { return None };
+        Some(raw.hwnd.get())
+    };
+    let Some(main) = MAIN.with(|kept| kept.borrow().as_ref().and_then(slint::Weak::upgrade)) else { return };
+    if let (Some(own), Some(owner)) = (hwnd(dialog), hwnd(main.window())) {
+        if own != owner {
+            win::float::owned_by(own, owner);
+        }
+    }
+    dialog.with_winit_window(|window| window.set_skip_taskbar(true));
+}
+
+#[cfg(not(windows))]
+fn belong_to_main(_dialog: &slint::Window) {}
 
 /// `no-frame` alone left the native caption and border on (CI run 44490460111, style 0x16cf0000): the style is taken
 /// off the window itself, as win::float does for the cards.
