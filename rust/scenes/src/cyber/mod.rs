@@ -16,6 +16,7 @@ mod pics;
 mod sparks;
 mod text;
 mod chrome;
+pub mod hook;
 #[cfg(test)]
 mod tests;
 

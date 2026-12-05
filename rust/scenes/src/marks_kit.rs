@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use overlay::canvas::Canvas;
 use overlay::paint::{hex, RectF};
 use tiny_skia::{
-    BlendMode, Color, FillRule, FilterQuality, GradientStop, IntSize, LineCap, LinearGradient, Paint, Path, PathBuilder, Pixmap,
+    BlendMode, Color, FillRule, FilterQuality, GradientStop, IntSize, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder, Pixmap,
     PixmapPaint, Point, RadialGradient, Shader, SpreadMode, Stroke, Transform,
 };
 
@@ -216,6 +216,58 @@ pub fn along_rounded(r: RectF, radius: f64, share: f64) -> (f64, f64) {
         left -= step;
     }
     points[0]
+}
+
+/// light.mask: what white pens (or fills, for None) cover of each of `w` by `h` pixels, 0..1, drawn through `at`.
+pub fn coverage(w: usize, h: usize, at: Transform, marks: &[(&Path, Option<Stroke>)]) -> Vec<f32> {
+    let Some(mut pm) = Pixmap::new(w as u32, h as u32) else { return vec![0.0; w * h] };
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(255, 255, 255, 255);
+    paint.anti_alias = true;
+    for (path, pen) in marks {
+        match pen {
+            Some(pen) => pm.stroke_path(path, &paint, pen, at, None),
+            None => pm.fill_path(path, &paint, FillRule::Winding, at, None),
+        }
+    }
+    pm.pixels().iter().map(|p| f32::from(p.alpha()) / 255.0).collect()
+}
+
+/// A pen `width` wide with these ends and joins (QPen).
+pub fn pen(width: f64, line_cap: LineCap, line_join: LineJoin) -> Stroke {
+    Stroke { width: width as f32, line_cap, line_join, ..Stroke::default() }
+}
+
+/// A path through `points`, open, or closed back to the first.
+pub fn polyline(points: &[(f64, f64)], closed: bool) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    let (x, y) = *points.first()?;
+    pb.move_to(x as f32, y as f32);
+    for &(x, y) in &points[1..] {
+        pb.line_to(x as f32, y as f32);
+    }
+    if closed {
+        pb.close();
+    }
+    pb.finish()
+}
+
+/// How far along a polyline each of its points is.
+pub fn lengths(points: &[(f64, f64)]) -> Vec<f64> {
+    let mut out = vec![0.0];
+    for w in points.windows(2) {
+        out.push(out[out.len() - 1] + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
+    }
+    out
+}
+
+/// draw.point_at: the point `distance` along a polyline (held at its ends).
+pub fn point_at(points: &[(f64, f64)], run: &[f64], distance: f64) -> (f64, f64) {
+    let d = distance.clamp(0.0, run[run.len() - 1]);
+    let i = run.partition_point(|&r| r < d).clamp(1, run.len() - 1);
+    let (a, b, seg) = (points[i - 1], points[i], run[i] - run[i - 1]);
+    let k = if seg == 0.0 { 0.0 } else { (d - run[i - 1]) / seg };
+    (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
 }
 
 /// light.picture: straight colour per pixel and alpha, both 0..1, as a premultiplied picture `w` by `h`.

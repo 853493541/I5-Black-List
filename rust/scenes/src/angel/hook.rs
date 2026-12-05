@@ -8,8 +8,7 @@ use overlay::canvas::Canvas;
 use overlay::paint::RectF;
 use overlay::{Look, MarkHook};
 use tiny_skia::{
-    BlendMode, FillRule, IntSize, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Rect, SpreadMode, Stroke,
-    Transform,
+    BlendMode, IntSize, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Rect, SpreadMode, Transform,
 };
 
 use super::gild::gild_shaded;
@@ -84,24 +83,12 @@ fn rect_f(x: f64, y: f64, w: f64, h: f64) -> RectF {
     RectF::new(x as f32, y as f32, w as f32, h as f32)
 }
 
-/// light.mask: what white pens `width` wide (or fills, for None) cover of each pixel, 0..1, over `w` by `h` pixels
-/// at `scale` pixels to the point from `origin`.
+/// light.mask over `w` by `h` pixels at `scale` pixels to the point from `origin`: round pens `width` wide, or fills
+/// for None.
 fn mask(w: usize, h: usize, scale: f64, origin: (f64, f64), marks: &[(&Path, Option<f64>)]) -> Grid {
-    let Some(mut pm) = Pixmap::new(w as u32, h as u32) else { return Grid::new(w, h) };
     let at = Transform::from_row(scale as f32, 0.0, 0.0, scale as f32, (-origin.0 * scale) as f32, (-origin.1 * scale) as f32);
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(255, 255, 255, 255);
-    paint.anti_alias = true;
-    for (path, width) in marks {
-        match width {
-            Some(width) => {
-                let pen = Stroke { width: *width as f32, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
-                pm.stroke_path(path, &paint, &pen, at, None);
-            }
-            None => pm.fill_path(path, &paint, FillRule::Winding, at, None),
-        }
-    }
-    Grid { w, h, v: pm.pixels().iter().map(|p| f32::from(p.alpha()) / 255.0).collect() }
+    let pens: Vec<(&Path, Option<tiny_skia::Stroke>)> = marks.iter().map(|&(p, w)| (p, w.map(|w| kit::pen(w, LineCap::Round, LineJoin::Round)))).collect();
+    Grid { w, h, v: kit::coverage(w, h, at, &pens) }
 }
 
 /// angel._ring_lines: the frame (molding, a fine line within it, a quatrefoil at each corner, a crest over the middle
