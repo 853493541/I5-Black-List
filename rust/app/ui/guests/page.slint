@@ -176,7 +176,7 @@ export component GuestsPage inherits Rectangle {
             }
             scroll := Flickable {
                 // Kept while the page is away (v1.0.1's tabs kept their pages).
-                viewport-y <=> GuestsBridge.scroll;
+                content-y <=> GuestsBridge.scroll;
                 content-height: rows.length * row-h;
                 for row[r] in rows: Rectangle {
                     y: r * row-h;

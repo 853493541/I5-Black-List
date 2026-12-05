@@ -147,7 +147,7 @@ export component ListPage inherits Rectangle {
                 }
             }
             Flickable {
-                viewport-y <=> ListData.tags-scroll;
+                content-y <=> ListData.tags-scroll;
                 content-height: tag-column.preferred-height;
                 tag-column := VerticalLayout {
                     alignment: start;
@@ -251,7 +251,7 @@ export component ListPage inherits Rectangle {
                         }
                     }
                     list := ListView {
-                        viewport-y <=> ListData.table-scroll;
+                        content-y <=> ListData.table-scroll;
                         for row[i] in rows: Rectangle {
                             height: 40px;
                             background: i == hover ? p.hover : transparent;
