@@ -161,6 +161,57 @@ fn a_dialog_opens_with_the_keys_in_its_first_box_and_enter_cancels_a_confirm() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
+/// Ctrl+N and Ctrl+I work from any page (ui._add_shortcuts), and v1.0.1's one toast over the window said 已添加 with
+/// 撤销 wherever it was: 记录, 嘉宾 and 设置 show it on their own toast, and its 撤销 takes the name back off.
+#[test]
+fn an_add_from_another_page_says_so_there_with_undo() {
+    use slint::ComponentHandle;
+    use crate::dialogs::DialogAction as D;
+    let (ui, store) = ui_with_store();
+    let notice = |page: i32| -> (String, bool) {
+        match page {
+            0 => {
+                let data = ui.window.global::<crate::HistoryData>();
+                (data.get_notice().to_string(), data.get_notice_undo())
+            }
+            2 => {
+                let data = ui.window.global::<crate::GuestsBridge>();
+                (data.get_notice().to_string(), data.get_notice_undo())
+            }
+            _ => (ui.window.get_settings_notice().to_string(), ui.window.get_settings_notice_undo()),
+        }
+    };
+    let undo = |page: i32| {
+        match page {
+            0 => ui.window.global::<crate::HistoryData>().invoke_undo(),
+            2 => ui.window.global::<crate::GuestsBridge>().invoke_undo(),
+            _ => ui.window.invoke_settings_undo(),
+        }
+        ui.pump();
+    };
+    for (page, name) in [(0, "记录来的路人"), (2, "嘉宾页的路人"), (3, "设置页的路人")] {
+        ui.window.set_page(page);
+        step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
+        step(&ui, UiEvent::Dialog(D::SaveName { name: name.into(), tags: Vec::new(), detail: String::new() }));
+        assert!(store.borrow().entry_index(name).is_some(), "{name} added");
+        assert_eq!(notice(page), (format!("已添加「{name}」"), true), "on page {page}");
+        assert_eq!(ui.window.global::<crate::ListData>().get_notice(), "", "not on 黑名单 out of sight");
+        undo(page);
+        assert!(store.borrow().entry_index(name).is_none(), "撤销 on page {page} takes {name} off");
+        assert_eq!(notice(page), ("已撤销".to_string(), false));
+    }
+    // Ctrl+I on 设置: 批量导入's toast there too.
+    ui.window.set_page(3);
+    step(&ui, UiEvent::List(ListAction::AddMany));
+    let records: Vec<data::import::Record> = ["导入的甲", "导入的乙"].iter().map(|n| (n.to_string(), Vec::new(), String::new(), -1)).collect();
+    step(&ui, UiEvent::Dialog(D::ImportChecked(records)));
+    let (said, offered) = notice(3);
+    assert!(said.starts_with("已添加") && offered, "{said}");
+    undo(3);
+    assert!(store.borrow().entry_index("导入的甲").is_none());
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
+
 /// 批量导入 with a shared 原因 goes on to 确认导入; its 导入 adds the people with the 标签 still on.
 #[test]
 fn batch_import_goes_through_the_tag_question() {

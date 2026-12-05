@@ -38,6 +38,9 @@ export component SettingsPage inherits Rectangle {
     in property <[RowData]> about-rows;
     // The toast (ui._say): 已存到桌面：…, 开机启动没设上.
     in property <string> notice;
+    // 撤销 beside it: the 黑名单's, after 添加 or 批量导入 by Ctrl+N / Ctrl+I here.
+    in property <bool> notice-undo;
+    callback undo();
     callback section-chosen(string);
     callback chosen(string, string);
     callback pressed(string);
@@ -84,7 +87,16 @@ export component SettingsPage inherits Rectangle {
         toast-row := HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
+            spacing: 16px;
             Text { vertical-alignment: center; text: notice; font-size: 14px; color: #ffffff; }
+            if notice-undo: Text {
+                vertical-alignment: center;
+                text: "撤销";
+                font-size: 14px;
+                font-weight: 600;
+                color: #86b8f4;
+                TouchArea { mouse-cursor: pointer; clicked => { root.undo(); } }
+            }
         }
     }
 }

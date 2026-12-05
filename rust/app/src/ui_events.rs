@@ -40,6 +40,8 @@ pub enum UiEvent {
     Update(Effect),
     /// 移到黑名单's yes: the 添加 / 编辑 that waited on it is saved, its 嘉宾 moved over.
     SaveMoved(NameSave),
+    /// 撤销 on 设置's toast: the 黑名单's, after 添加 or 批量导入 by Ctrl+N / Ctrl+I there.
+    UndoList,
 }
 
 /// A 添加 (edit None) or 编辑 (the entry's index) of a 黑名单 name, as its dialog saved it.

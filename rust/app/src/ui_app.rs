@@ -54,6 +54,8 @@ pub struct MainUi {
     /// What 记录's toast's 撤销 takes back (a ♥: the 嘉宾, a 🚫: the 黑名单), and that toast's timer.
     history_undo: std::cell::Cell<Option<SeatAdded>>,
     history_toast: slint::Timer,
+    /// The page other than 黑名单 whose toast offers the 黑名单's 撤销 (添加 or 批量导入 saved there by Ctrl+N / Ctrl+I).
+    list_undo_on: std::cell::Cell<Option<crate::shell::Page>>,
     /// The dialogs open now, kept alive while they show.
     dialogs: RefCell<Vec<Box<dyn std::any::Any>>>,
     /// The dialog open now that answers on the bus (添加, 批量导入, 嘉宾, 组合, 场景管理, the guides).
@@ -139,6 +141,8 @@ impl MainUi {
             }
         });
         let settings = bus.clone();
+        window.on_settings_undo(move || settings.send(UiEvent::UndoList));
+        let settings = bus.clone();
         window.on_settings_pressed(move |row| {
             if let Some(action) = crate::settings::action(&row, None) {
                 settings.send(UiEvent::Settings(action));
@@ -158,6 +162,7 @@ impl MainUi {
             history: RefCell::default(),
             history_undo: std::cell::Cell::new(None),
             history_toast: slint::Timer::default(),
+            list_undo_on: std::cell::Cell::new(None),
             dialogs: RefCell::default(),
             current: RefCell::default(),
             asking: Rc::default(),
@@ -493,12 +498,7 @@ impl MainUi {
                         Some(before) => before.put_back(&mut self.store.borrow_mut()),
                         None => return false,
                     },
-                    Some(SeatAdded::Ban) => {
-                        let mut store = self.store.borrow_mut();
-                        let undone = self.list.apply(&mut store, &mut self.undo.borrow_mut(), &ListAction::Undo).map(|_| ());
-                        self.list.drop_toast(&self.window);
-                        undone
-                    }
+                    Some(SeatAdded::Ban) => self.undo_list_here(),
                     None => return false,
                 };
                 if let Err(error) = restored {
@@ -539,6 +539,7 @@ impl MainUi {
     }
 
     fn guests_toast_for(&self, text: &str, undo: bool) {
+        self.forget_list_undo_on(crate::shell::Page::Guests);
         let bridge = self.window.global::<crate::GuestsBridge>();
         bridge.set_notice(text.into());
         bridge.set_notice_undo(undo);
@@ -555,7 +556,8 @@ impl MainUi {
 
     /// A 嘉宾 or 组合 changed with no 撤销 of its own: an older 撤销 would put it back too, so it goes (toast.drop).
     fn drop_guests_undo(&self) {
-        if self.guests_undo.borrow_mut().take().is_some() {
+        let list = self.forget_list_undo_on(crate::shell::Page::Guests);
+        if self.guests_undo.borrow_mut().take().is_some() || list {
             let bridge = self.window.global::<crate::GuestsBridge>();
             if bridge.get_notice_undo() {
                 self.guests_toast.stop();
@@ -567,6 +569,13 @@ impl MainUi {
 
     /// 撤销 on the 嘉宾 toast (ui_likes._put_back, _combos_back).
     fn undo_guests(&self) -> bool {
+        if self.forget_list_undo_on(crate::shell::Page::Guests) {
+            if let Err(error) = self.undo_list_here() {
+                eprintln!("undo: {error}");
+            }
+            self.say_guests("已撤销");
+            return true;
+        }
         let Some(before) = self.guests_undo.borrow_mut().take() else { return false };
         let restored = before.put_back(&mut self.store.borrow_mut());
         if let Err(error) = restored {
@@ -578,13 +587,100 @@ impl MainUi {
 
     /// A toast at the foot of 设置 (ui._say) that goes after a few seconds: 已存到桌面：…, 开机启动没设上.
     pub fn say_settings(&self, text: &str) {
+        self.settings_toast_for(text, false);
+    }
+
+    fn settings_toast_for(&self, text: &str, undo: bool) {
+        self.forget_list_undo_on(crate::shell::Page::Settings);
         self.window.set_settings_notice(text.into());
+        self.window.set_settings_notice_undo(undo);
         let window = self.window.as_weak();
-        self.settings_toast.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(bind::toast_ms(false)), move || {
+        self.settings_toast.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(bind::toast_ms(undo)), move || {
             if let Some(window) = window.upgrade() {
                 window.set_settings_notice("".into());
+                window.set_settings_notice_undo(false);
             }
         });
+    }
+
+    /// 添加's and 批量导入's toast (ui._say), on the page in view as v1.0.1's one toast over the window was: Ctrl+N and
+    /// Ctrl+I open them from any page, and 撤销 there takes the 黑名单 back.
+    fn say_list(&self, outcome: &ops::Outcome) {
+        use crate::shell::Page;
+        let page = Page::from_index(self.window.get_page());
+        if page != Some(Page::Blacklist) && page.is_some() {
+            // The 黑名单's own toast offered an older 撤销: this change's goes on the page in view.
+            self.list.drop_toast(&self.window);
+        }
+        match page {
+            Some(Page::History) => self.say_history(&outcome.say, outcome.undo.then_some(SeatAdded::Ban)),
+            Some(Page::Guests) => {
+                self.guests_undo.borrow_mut().take();
+                self.guests_toast_for(&outcome.say, outcome.undo);
+                self.list_undo_on.set(outcome.undo.then_some(Page::Guests));
+            }
+            Some(Page::Settings) => {
+                self.settings_toast_for(&outcome.say, outcome.undo);
+                self.list_undo_on.set(outcome.undo.then_some(Page::Settings));
+            }
+            _ => self.list.say(&self.window, outcome),
+        }
+    }
+
+    /// The 黑名单 changed with no 撤销 of its own: a toast anywhere that offers the older one goes (toast.drop).
+    fn drop_list_toast(&self) {
+        use crate::shell::Page;
+        self.list.drop_toast(&self.window);
+        if self.history_undo.get() == Some(SeatAdded::Ban) {
+            self.history_undo.set(None);
+            self.history_toast.stop();
+            let data = self.window.global::<crate::HistoryData>();
+            data.set_notice("".into());
+            data.set_notice_undo(false);
+        }
+        match self.list_undo_on.take() {
+            Some(Page::Guests) => {
+                self.guests_toast.stop();
+                let bridge = self.window.global::<crate::GuestsBridge>();
+                bridge.set_notice("".into());
+                bridge.set_notice_undo(false);
+            }
+            Some(Page::Settings) => {
+                self.settings_toast.stop();
+                self.window.set_settings_notice("".into());
+                self.window.set_settings_notice_undo(false);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `page`'s toast offered the 黑名单's 撤销; it offers it no more.
+    fn forget_list_undo_on(&self, page: crate::shell::Page) -> bool {
+        if self.list_undo_on.get() == Some(page) {
+            self.list_undo_on.set(None);
+            return true;
+        }
+        false
+    }
+
+    /// The 黑名单's 撤销 from another page's toast: the list as it was, and its own toast goes.
+    fn undo_list_here(&self) -> std::io::Result<()> {
+        let mut store = self.store.borrow_mut();
+        let undone = self.list.apply(&mut store, &mut self.undo.borrow_mut(), &ListAction::Undo).map(|_| ());
+        self.list.drop_toast(&self.window);
+        undone
+    }
+
+    /// 撤销 on 设置's toast: only ever the 黑名单's.
+    fn undo_settings(&self) -> bool {
+        if !self.forget_list_undo_on(crate::shell::Page::Settings) {
+            return false;
+        }
+        if let Err(error) = self.undo_list_here() {
+            eprintln!("undo: {error}");
+        }
+        self.say_settings("已撤销");
+        true
     }
 
     /// A check reached 记录 (ui._history_after_check): the pages show it, 记录 its newest check.
@@ -679,6 +775,9 @@ impl MainUi {
     fn apply(&self, event: &UiEvent) -> Option<bool> {
         if let UiEvent::SaveMoved(save) = event {
             return Some(self.save_name(save));
+        }
+        if let UiEvent::UndoList = event {
+            return Some(self.undo_settings());
         }
         if let UiEvent::History(action @ (HistoryAction::AddSeat { .. } | HistoryAction::CopySeat { .. } | HistoryAction::Undo)) =
             event
@@ -1087,7 +1186,8 @@ impl MainUi {
                 Ok(Some(entry)) => {
                     *self.undo.borrow_mut() = kept;
                     let say = format!("已添加「{}」", ops::listed(&store, &entry.name));
-                    self.list.say(&self.window, &ops::Outcome { say, undo: true, pick_tag: None });
+                    drop(store);
+                    self.say_list(&ops::Outcome { say, undo: true, pick_tag: None });
                 }
                 Ok(None) => {}
                 Err(error) => eprintln!("save: {error}"),
@@ -1097,7 +1197,7 @@ impl MainUi {
                     eprintln!("save: {error}");
                 }
                 self.undo.borrow_mut().drop_it();
-                self.list.drop_toast(&self.window);
+                self.drop_list_toast();
             }
         }
         true
@@ -1110,7 +1210,7 @@ impl MainUi {
             .collect();
         let outcome = ops::import(&mut self.store.borrow_mut(), &mut self.undo.borrow_mut(), &rows);
         match outcome {
-            Ok(outcome) => self.list.say(&self.window, &outcome),
+            Ok(outcome) => self.say_list(&outcome),
             Err(error) => eprintln!("import: {error}"),
         }
     }

@@ -50,6 +50,8 @@ fn a_guests_name_moves_to_the_list_only_when_asked() {
     use crate::dialogs::DialogAction as D;
     let (ui, store) = ui_with_store();
     store.borrow_mut().likes = crate::history::tests_seed_likes();
+    // On 黑名单, where its own toast says it (from another page, that page's toast does).
+    ui.window.set_page(1);
     let (entries, likes) = (store.borrow().entries.len(), store.borrow().likes.len());
     step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
     let save = D::SaveName { name: "心动小鹿".into(), tags: Vec::new(), detail: String::new() };
