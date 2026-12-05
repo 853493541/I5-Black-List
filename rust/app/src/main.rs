@@ -338,6 +338,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let pages = ui.clone();
     let mut updates = update_port::UpdatePort::default();
     let (mut settle, started) = (shell::Settle::default(), std::time::Instant::now());
+    let mut recorded = 0;
     let mut hotkeys = {
         let settings = &store.borrow().settings;
         (settings.hotkey.clone(), settings.effect_hotkey.clone())
@@ -390,6 +391,11 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             }
         }
         let mut asks = pumped.borrow_mut().pump();
+        let checks_recorded = pumped.borrow().flow.recorded;
+        if checks_recorded != recorded {
+            recorded = checks_recorded;
+            pages.history_after_check();
+        }
         // A version found at start or by 检查更新 installs; one found while open is 有更新, 发现新版本 the first time.
         if pumped.borrow_mut().take_install_due() {
             updates.install(&mut pumped.borrow_mut());

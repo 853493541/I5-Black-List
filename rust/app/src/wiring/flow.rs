@@ -139,6 +139,8 @@ pub struct Flow {
     /// What happened, in the log's words.
     pub log: Vec<String>,
     pub check_number: u32,
+    /// Checks that reached 记录: the page shows the newest each time (ui._history_after_check).
+    pub recorded: u32,
     busy: bool,
     manual: bool,
     live: bool,
@@ -172,6 +174,7 @@ impl Flow {
             problem: None,
             log: Vec::new(),
             check_number: 0,
+            recorded: 0,
             busy: false,
             manual: false,
             live: false,
@@ -464,6 +467,7 @@ impl Flow {
             self.say(format!("Check {}: no names read, nothing for 记录.", self.check_number));
         } else {
             let saved = self.ports.records.add_scan(&result, elapsed);
+            self.recorded += 1;
             self.say(format!("Check {}: 记录 {saved}.", self.check_number));
             if saved == "filled" {
                 self.ports.records.apply_filled(&mut result);

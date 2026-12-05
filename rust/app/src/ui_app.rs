@@ -587,6 +587,12 @@ impl MainUi {
         });
     }
 
+    /// A check reached 记录 (ui._history_after_check): the pages show it, 记录 its newest check.
+    pub fn history_after_check(&self) {
+        self.history.borrow_mut().picked = 0;
+        self.refresh();
+    }
+
     /// 有更新 and 检查更新 as the runner has them, shown at once when they changed.
     pub fn set_update(&self, shown: UpdateShown) {
         if *self.update.borrow() != shown {
@@ -688,7 +694,11 @@ impl MainUi {
                     closed.insert(day.clone());
                 }
             }
-            UiEvent::History(HistoryAction::Delete(scan)) => store.remove_scan(*scan),
+            UiEvent::History(HistoryAction::Delete(scan)) => {
+                store.remove_scan(*scan);
+                // The check that takes its place is shown (ui._delete_scan's _reload_history(index)).
+                self.history.borrow_mut().picked = *scan;
+            }
             UiEvent::History(HistoryAction::Clear) => {
                 store.clear_scans();
                 self.history.borrow_mut().picked = 0;

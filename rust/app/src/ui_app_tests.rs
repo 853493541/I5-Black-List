@@ -411,6 +411,39 @@ fn the_picked_tag_is_renamed_with_f2_and_removed_with_delete() {
     assert_eq!(ui.dialogs.borrow().len(), asked + 1, "Delete asks first");
 }
 
+/// 记录 after a check shows that check (ui._history_after_check: _reload_history() picks the newest); a check
+/// removed shows the one that takes its place (_delete_scan: _reload_history(index)).
+#[test]
+fn records_show_a_new_check_and_after_a_delete_the_check_in_its_place() {
+    use slint::Global;
+    crate::shots::init();
+    let mut seeded = crate::list::render::seeded("normal");
+    let first = seeded.scans[0].clone();
+    let at = chrono::DateTime::parse_from_rfc3339(&first.at).unwrap();
+    for minutes in 1..5 {
+        let at = (at - chrono::Duration::minutes(minutes * 5)).format("%Y-%m-%dT%H:%M:%S%:z").to_string();
+        seeded.scans.push(data::store::scans::Scan { at, ..first.clone() });
+    }
+    let store = Rc::new(RefCell::new(seeded));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    ui.window.set_page(0);
+    ui.refresh();
+    let data = crate::HistoryData::get(&ui.window);
+    data.invoke_picked_scan(3);
+    ui.pump();
+    assert_eq!(data.get_picked(), 3);
+    store.borrow_mut().add_scan(&[data::store::scans::Seat { seat: 1, name: "新来的".into(), unclear: false }], None);
+    ui.history_after_check();
+    assert_eq!(data.get_picked(), 0, "the new check is shown");
+    data.invoke_picked_scan(4);
+    ui.pump();
+    let later = store.borrow().scans[2].at.clone();
+    data.invoke_delete_scan(1);
+    ui.pump();
+    assert_eq!(data.get_picked(), 1, "the check now in the removed one's place");
+    assert_eq!(store.borrow().scans[1].at, later);
+}
+
 /// 记录's list of checks (ui._build_history_row, _list_key): × on a time removes that check; Delete on the time
 /// clicked last does too.
 #[test]

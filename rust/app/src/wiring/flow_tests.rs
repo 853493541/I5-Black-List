@@ -703,3 +703,12 @@ fn in_basic_mode_nothing_is_made_ahead() {
     rig.flow.warm_ahead_when_due(3.0, || Rect { x: 0, y: 0, w: 1920, h: 1080 });
     assert!(rig.calls().is_empty(), "no scene over the game in 基础模式");
 }
+
+#[test]
+fn a_check_with_names_read_reaches_the_records_page() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0])), Ok(no_lobby())]);
+    rig.press(0.0);
+    assert_eq!(rig.flow.recorded, 1, "记录 shows it");
+    rig.press(5.0);
+    assert_eq!(rig.flow.recorded, 1, "no lobby: nothing new in 记录");
+}
