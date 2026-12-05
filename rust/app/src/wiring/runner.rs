@@ -532,7 +532,7 @@ impl Runner {
 /// Where the 场景 hotkey plays with no lobby found yet (ui._quick_place): with 直播模式 in the window 直播姬 shows the
 /// game with, else in the window under the pointer, else on the pointer's screen; one screen, never the whole desktop.
 #[cfg(windows)]
-fn quick_place(stream_mode: bool) -> (super::stubs::Rect, String) {
+fn quick_place(stream_mode: bool) -> (super::stubs::Rect, String, super::stubs::Rect) {
     use pipeline::game_area::{cursor_pos, inner_rect_of, monitor_at, window_rect_at};
     use win::livehime::{desktop, game_capture, SceneWatch};
     let stream = stream_mode.then(|| SceneWatch::new(None).scene()).flatten().and_then(|scene| {
@@ -544,12 +544,17 @@ fn quick_place(stream_mode: bool) -> (super::stubs::Rect, String) {
     });
     let (x, y) = cursor_pos().unwrap_or((0, 0));
     let screen = monitor_at(x, y).map_or_else(|| super::area::from_ltrb([0, 0, 1920, 1080]), super::area::from_ltrb);
-    super::area::quick_place(stream, screen, window_rect_at(x, y, &[], true))
+    // 直播画面 mirrors the window 直播姬 captures, else the pointer's screen.
+    let frame = stream.as_ref().map_or(screen, |(window, ..)| *window);
+    let (game, where_) = super::area::quick_place(stream, screen, window_rect_at(x, y, &[], true));
+    (game, where_, frame)
 }
 
 #[cfg(not(windows))]
-fn quick_place(_stream_mode: bool) -> (super::stubs::Rect, String) {
-    super::area::quick_place(None, super::stubs::Rect { x: 0, y: 0, w: 1920, h: 1080 }, None)
+fn quick_place(_stream_mode: bool) -> (super::stubs::Rect, String, super::stubs::Rect) {
+    let screen = super::stubs::Rect { x: 0, y: 0, w: 1920, h: 1080 };
+    let (game, where_) = super::area::quick_place(None, screen, None);
+    (game, where_, screen)
 }
 
 #[cfg(test)]

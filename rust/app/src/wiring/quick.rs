@@ -30,19 +30,19 @@ impl Flow {
     }
 
     /// Plays `scene` over the last lobby's game, else where `place` finds the game (ui._quick_place: the window
-    /// 直播姬 shows it with, the window under the pointer, or the pointer's screen) and what that is; pressed again it
-    /// starts over. True when it played.
-    pub fn quick_play(&mut self, scene: &str, place: impl FnOnce() -> (Rect, String), now: f64) -> bool {
+    /// 直播姬 shows it with, the window under the pointer, or the pointer's screen), what that is, and the window
+    /// 直播画面 mirrors (直播姬's capture, or the pointer's screen); pressed again it starts over. True when it played.
+    pub fn quick_play(&mut self, scene: &str, place: impl FnOnce() -> (Rect, String, Rect), now: f64) -> bool {
         if let Some(why) = self.quick_refusal() {
             self.log.push(format!("场景 hotkey: nothing played ({why})."));
             return false;
         }
         self.end_quick();
-        let (game, button, where_) = match self.last_game {
-            Some((game, button)) => (game, button, "the last lobby's game".to_string()),
+        let (game, button, where_, frame) = match self.last_game {
+            Some((game, button)) => (game, button, "the last lobby's game".to_string(), self.last_frame),
             None => {
-                let (game, where_) = place();
-                (game, button_on(game), where_)
+                let (game, where_, frame) = place();
+                (game, button_on(game), where_, Some(frame))
             }
         };
         let marks = CheckResult {
@@ -50,6 +50,7 @@ impl Flow {
             button_box: Some(button),
             game_box: Some(game),
             game_area: Some(game),
+            window_frame: frame,
             ..CheckResult::default()
         };
         self.ports.overlay.dress(scene);

@@ -24,6 +24,10 @@ pub trait Screen: Send {
     fn game_area(&mut self, _result: &CheckResult, _order: &[isize]) -> Option<super::stubs::Rect> {
         None
     }
+    /// The game's whole window for 直播画面 (ui._window_frame(innermost=False)); None: the game's picture stands in.
+    fn window_frame(&mut self, _result: &CheckResult, _order: &[isize]) -> Option<super::stubs::Rect> {
+        None
+    }
 }
 
 /// The screens of this PC. Off Windows there is nothing to copy.
@@ -46,6 +50,13 @@ impl Screen for RealScreen {
         let (x, y) = super::area::middle(button);
         let screen = super::area::from_ltrb(monitor_at(x, y)?);
         Some(super::area::game_area(window_rect_at(x, y, order, true), result.game_box, button, screen))
+    }
+    fn window_frame(&mut self, result: &CheckResult, order: &[isize]) -> Option<super::stubs::Rect> {
+        use pipeline::game_area::{monitor_at, window_rect_at};
+        let button = result.button_box?;
+        let (x, y) = super::area::middle(button);
+        let screen = super::area::from_ltrb(monitor_at(x, y)?);
+        Some(super::area::window_frame(window_rect_at(x, y, order, false), button, screen))
     }
 }
 
@@ -94,6 +105,7 @@ fn run_job(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done
             let checked = screen.displays().and_then(|frames| check_frames(&frames, checker));
             Done::Checked(checked.map(|mut result| {
                 result.game_area = screen.game_area(&result, &order).or(result.game_area);
+                result.window_frame = screen.window_frame(&result, &order).or(result.window_frame);
                 result
             }))
         }

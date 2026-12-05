@@ -175,7 +175,10 @@ mod windows {
             }
         }
 
-        fn checking(&mut self, button: Rect) {
+        fn checking(&mut self, button: Rect, target: Target) {
+            if target != Target::Screen {
+                return;
+            }
             self.glow([0; 4], false);
             let Some(window) = self.window() else { return };
             let at = ltrb(button);

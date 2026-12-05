@@ -38,8 +38,8 @@ impl Overlay for Fake {
     fn hide(&mut self) {
         self.note("overlay hide".into());
     }
-    fn checking(&mut self, _button: Rect) {
-        self.note("overlay checking".into());
+    fn checking(&mut self, _button: Rect, target: Target) {
+        self.note(if target == Target::Screen { "overlay checking".into() } else { format!("overlay checking {target:?}") });
     }
 }
 
@@ -181,6 +181,7 @@ fn lobby(names: &[&str], hits: &[usize]) -> CheckResult {
         button_box: Some(Rect { x: 100, y: 100, w: 800, h: 450 }),
         game_box: Some(Rect { x: 0, y: 0, w: 1920, h: 1080 }),
         game_area: None,
+        window_frame: None,
         message: String::new(),
         seats: Vec::new(),
         // The pipeline matches the 嘉宾: here, 心动小鹿 at a seat that is no 黑名单 player's.
@@ -470,7 +471,7 @@ fn checking_shows_on_the_button_once_the_lobby_is_placed_and_on_marks_already_up
 fn the_scene_hotkey_plays_over_the_last_lobby_and_ends_on_its_own() {
     let mut rig = Rig::new(Mode { disclaimer: false, ..full() }, Vec::new());
     let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };
-    let place = || (screen, "the screen under the pointer".to_string());
+    let place = || (screen, "the screen under the pointer".to_string(), screen);
     assert!(!rig.flow.quick_play("stars", place, 0.0), "not before 使用声明");
     rig.flow.set_mode(full());
     rig.calls();
@@ -489,7 +490,8 @@ fn the_scene_hotkey_plays_over_the_last_lobby_and_ends_on_its_own() {
 #[test]
 fn the_scene_hotkeys_marks_wait_for_a_scene_that_started_late() {
     let mut rig = Rig::new(full(), Vec::new());
-    let place = || (Rect { x: 0, y: 0, w: 1920, h: 1080 }, "the screen under the pointer".to_string());
+    let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+    let place = || (screen, "the screen under the pointer".to_string(), screen);
     assert!(rig.flow.quick_play("stars", place, 0.0));
     rig.calls();
     let over = stage::clock::duration("stars") + 1.2;
@@ -505,7 +507,8 @@ fn the_scene_hotkeys_marks_wait_for_a_scene_that_started_late() {
 #[test]
 fn the_scene_hotkeys_play_cut_short_stops_its_music_unless_the_scene_manager_took_it() {
     let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0])), Ok(lobby(&["示例坏人"], &[0]))]);
-    let place = || (Rect { x: 0, y: 0, w: 1920, h: 1080 }, "the screen under the pointer".to_string());
+    let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+    let place = || (screen, "the screen under the pointer".to_string(), screen);
     assert!(rig.flow.quick_play("stars", place, 0.0));
     rig.calls();
     // 基础模式, 清空数据 and the stream's own end ask for it (ui_wiring): the music goes with the marks.

@@ -38,6 +38,17 @@ pub fn game_area(found: Option<ScreenRect>, estimate: Option<Rect>, button: Rect
     }
 }
 
+/// ui._window_frame(innermost=False): the game's whole window `found` under the lobby's button, what a 窗口捕捉
+/// captures, even partly off its screen; the whole screen when nothing is found, or what is found is not much bigger
+/// than the button where it is on the screen (a tooltip, a stray control).
+pub fn window_frame(found: Option<ScreenRect>, button: Rect, screen: Rect) -> Rect {
+    let Some(found) = found.map(from_ltrb) else { return screen };
+    match intersect(found, screen) {
+        Some(shown) if shown.w >= 3 * button.w && shown.h >= 3 * button.h => found,
+        _ => screen,
+    }
+}
+
 /// ui._game_part: a window found, cut to `within`; None when there is none, or it is too small a part of `within`
 /// to be the game.
 pub fn game_part(found: Option<ScreenRect>, within: Rect) -> Option<Rect> {
@@ -111,6 +122,16 @@ mod tests {
         // Off Windows nothing is found: the lobby's own estimate.
         let estimate = Rect { x: -1920, y: 0, w: 1920, h: 1080 };
         assert_eq!(game_area(None, Some(estimate), BUTTON, LEFT_SCREEN), estimate);
+    }
+
+    #[test]
+    fn the_stream_mirrors_the_games_whole_window_even_partly_off_its_screen() {
+        // MuMu with its bar and frame, hanging off the left screen's right edge.
+        let window = [-1000, 60, 200, 775];
+        let button = Rect { x: -657, y: 568, w: 300, h: 50 };
+        assert_eq!(window_frame(Some(window), button, LEFT_SCREEN), Rect { x: -1000, y: 60, w: 1200, h: 715 });
+        assert_eq!(window_frame(None, BUTTON, LEFT_SCREEN), LEFT_SCREEN);
+        assert_eq!(window_frame(Some([-1400, 740, -800, 860]), BUTTON, LEFT_SCREEN), LEFT_SCREEN, "a tooltip");
     }
 
     #[test]

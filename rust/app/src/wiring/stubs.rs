@@ -43,6 +43,10 @@ pub struct CheckResult {
     /// Where the game is drawn, for the border and the scenes (ui._game_area): the window under the button, cut to its
     /// screen; None where no window was asked (off Windows, tests), and the lobby's `game_box` places them.
     pub game_area: Option<Rect>,
+    /// The game's whole window, what a 窗口捕捉 captures (an emulator with its frame, or the screen of a full-screen
+    /// game), not cut to its screen (ui._window_frame(innermost=False)): what 直播画面 mirrors. None where no window
+    /// was asked (off Windows, tests): the game's picture stands in.
+    pub window_frame: Option<Rect>,
     pub message: String,
     /// Every seat as the marks show it, on the virtual desktop.
     pub seats: Vec<SeatMark>,
@@ -130,8 +134,9 @@ pub trait Overlay {
     fn dress(&mut self, _scene: &str) {}
     /// One turn of the window's timer.
     fn tick(&mut self) {}
-    /// The gold 检查中 block on 准备案件还原 while a check reads the names.
-    fn checking(&mut self, _button: Rect) {}
+    /// The gold 检查中 block on 准备案件还原 while a check reads the names, on the screen (`target` Screen) or only for
+    /// 直播画面, which shows none of the lobby's marks meanwhile.
+    fn checking(&mut self, _button: Rect, _target: Target) {}
     /// The 400 ms glance: the marks move with the game's window.
     fn follow(&mut self) {}
     fn show(&mut self, game_rect: Rect, result: &CheckResult, look: Look, target: Target);

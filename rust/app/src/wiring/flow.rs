@@ -151,6 +151,8 @@ pub struct Flow {
     played: Option<Greeting>,
     /// The last lobby's game and button, as a check found them (the 场景 hotkey plays there).
     pub(super) last_game: Option<(Rect, Rect)>,
+    /// That game's whole window, what 直播画面 mirrors (ui._frame_stream).
+    pub(super) last_frame: Option<Rect>,
     /// When the 场景 hotkey's play ends.
     pub(super) quick_until: Option<f64>,
     /// Whether a Direct3D game holds the screen in exclusive full screen (game_area.exclusive_fullscreen).
@@ -190,6 +192,7 @@ impl Flow {
             check_started: None,
             played: None,
             last_game: None,
+            last_frame: None,
             quick_until: None,
             exclusive_fullscreen: pipeline::game_area::exclusive_fullscreen,
             tune_waiting: None,
@@ -350,9 +353,9 @@ impl Flow {
         if !self.rescan {
             // 没有找到大厅 in 完整模式 too comes on the screen the press was made on.
             self.ports.notice.pressed();
-            if let (true, Some(Target::Screen), Some((_, button))) = (self.panel_shown, self.mode.target(), self.last_game) {
-                // The marks up turn into 检查中 at once.
-                self.ports.overlay.checking(button);
+            if let (true, Some(target), Some((_, button))) = (self.panel_shown, self.mode.target(), self.last_game) {
+                // The marks up turn into 检查中 at once (only for 直播画面 in 基础模式, which then shows none of them).
+                self.ports.overlay.checking(button, target);
             }
             self.status = Status::Checking;
             if self.mode.safe {
@@ -555,6 +558,7 @@ impl Flow {
         // The window the game is drawn in, cut to its screen; the lobby's estimate where none was found.
         let area = result.game_area.or(result.game_box).unwrap_or(game);
         self.last_game = Some((area, game));
+        self.last_frame = result.window_frame;
         self.ports.overlay.dress(&greeting.scene);
         self.ports.overlay.show(game, result, look, target);
         self.panel_shown = true;
@@ -577,12 +581,13 @@ impl Flow {
 
     /// The check found the lobby and its button, before reading the names (_on_lobby_placed): 检查中 on it.
     pub fn lobby_placed(&mut self, button: Rect) {
-        // Only over the game: in 基础模式 with 直播模式 nothing goes on the screen (ui.py: the panel is
-        // WA_DontShowOnScreen there), so no 检查中 either.
-        if !self.live || !self.busy || self.mode.target() != Some(Target::Screen) {
+        // In 基础模式 with 直播模式 nothing goes on the screen (ui.py: the panel is WA_DontShowOnScreen there), so no
+        // 检查中 either; 直播画面 shows none of the last lobby's marks meanwhile.
+        let Some(target) = self.mode.target() else { return };
+        if !self.live || !self.busy {
             return;
         }
-        self.ports.overlay.checking(button);
+        self.ports.overlay.checking(button, target);
     }
 
     /// Everything over the game comes down (_hide_panel_after_title).

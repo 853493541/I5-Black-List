@@ -33,8 +33,13 @@ pub struct WithStream {
     face: Option<overlay::text::Face>,
     /// Where 直播姬 has the game, as read at the last check.
     follows: Option<Follows>,
-    /// The marks the last check showed (the ring, the badge, the 嘉宾 card), placed in 直播画面.
-    marks: Vec<MirrorMark>,
+    /// When 直播姬's layout was last read (ui_stream._follow_timer, every FOLLOW_MS): a capture moved there shows
+    /// at once, not at the next check.
+    followed: Option<Instant>,
+    /// The lobby's marks as last shown, 直播模式 on or not: mirrored as soon as 直播画面 opens.
+    shown: Option<Shown>,
+    /// The marks the last check showed (the ring, the badge, the 嘉宾 card), as on the screen.
+    marks: Vec<Drawn>,
     /// What they were drawn for, while they move (a scene's moving ring, badge and card), and when they were drawn.
     moving: Option<MovingMarks>,
     /// The red glow round the game's screen while 黑名单 players are shown (ui_stream._glow).
@@ -42,8 +47,30 @@ pub struct WithStream {
     /// The 嘉宾 scene's frames (ui_stream._borders), the number of the one taken last, and it placed.
     feed: Feed,
     taken: u64,
-    border: Option<MirrorMark>,
+    border: Option<Drawn>,
 }
+
+/// What a check showed, for 直播画面 to mirror.
+#[derive(Clone)]
+struct Shown {
+    game: Rect,
+    screen: Rect,
+    frame: Rect,
+    result: CheckResult,
+    look: Look,
+}
+
+/// A picture as it is on the screen: its corner and size in screen pixels. Placed in 直播画面 as 直播姬 shows the game
+/// now (compose), so a move there moves it.
+#[derive(Clone)]
+struct Drawn {
+    at: (i32, i32),
+    size: (u32, u32),
+    picture: slint::Image,
+}
+
+/// How often 直播姬's layout is read again (ui_stream.FOLLOW_MS).
+const FOLLOW_MS: u128 = 3_000;
 
 /// Marks that move, as shown: drawn again every 45 ms (ui_stream._step copies them as they are on the screen).
 struct MovingMarks {
@@ -115,6 +142,8 @@ impl WithStream {
             look: overlay::rose(),
             face: overlay::text::Face::system(),
             follows: None,
+            followed: None,
+            shown: None,
             marks: Vec::new(),
             moving: None,
             glow: None,
@@ -166,6 +195,10 @@ impl WithStream {
             spot.height,
             through.unwrap_or(false)
         ));
+        // Turned on with marks up: they show in it now, not at the next check (ui_stream mirrors what shows).
+        if let Some(shown) = self.shown.clone() {
+            self.mirror(&shown);
+        }
     }
 
     fn close_window(&mut self) {
@@ -205,7 +238,8 @@ impl WithStream {
     /// The marks into 直播画面, where 直播姬 shows the game, over the red glow while 黑名单 players are shown. Nothing
     /// for a lobby with no one listed and no 场景 (ui_stream._marks: the ring only with a 嘉宾, a 黑名单 player or
     /// 我's 场景 there).
-    fn mirror(&mut self, game: Rect, screen: Rect, result: &CheckResult, look: Look) {
+    fn mirror(&mut self, shown: &Shown) {
+        let Shown { game, screen, frame, ref result, look } = *shown;
         let mine = look == Look::Liked && result.likes.is_empty();
         let marked = look != Look::Clear;
         let shown = overlay_result(result);
@@ -215,11 +249,13 @@ impl WithStream {
         if !self.open {
             self.open_window();
         }
-        let area = MirrorRect::new(game.x, game.y, game.w, game.h);
+        // The game's whole window, what 直播姬's 窗口捕捉 shows (ui_stream._source).
+        let area = MirrorRect::new(frame.x, frame.y, frame.w, frame.h);
         if self.area != Some(area) {
             self.place_at(area);
         }
         self.follows = self.follows();
+        self.followed = Some(now);
         if glows(result) {
             self.show_glow(MirrorRect::new(screen.x, screen.y, screen.w, screen.h));
         } else {
@@ -233,19 +269,29 @@ impl WithStream {
         self.compose();
     }
 
+    /// A check runs (_start, _on_lobby_placed: the ring turns into 检查中, the cards go, the glow fades): 直播画面
+    /// shows none of the last lobby's marks meanwhile.
+    fn checking_mirror(&mut self) {
+        self.shown = None;
+        self.marks.clear();
+        self.moving = None;
+        self.leave_glow();
+        self.compose();
+    }
+
     /// The marks at moment `at`, placed in 直播画面.
     fn draw_marks(&mut self, game: Rect, result: &overlay::CheckResult, mine: bool, at: overlay::Moment) {
         let extras = overlay::Extras { checking: None, mine };
-        let style = overlay::Style { look: &self.look, face: self.face.as_ref(), at, ratio: 1.0 };
+        // As big as on the game's screen: at 150 % the marks there are drawn half as big again (ui_stream copies them).
+        let ratio = screen_ratio(MirrorRect::new(game.x, game.y, game.w, game.h));
+        let style = overlay::Style { look: &self.look, face: self.face.as_ref(), at, ratio };
         // Never the card with the 黑名单 names: viewers see the marks, not who is on the list.
         let frame = overlay::render_without(result, extras, ltrb(game), &style, &["hit_card"]);
         self.marks.clear();
         if let Some(frame) = frame {
             let (width, height) = (frame.pixmap.width(), frame.pixmap.height());
             let picture = slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&straight(frame.pixmap.data()), width, height));
-            if let Some(mark) = self.placed((frame.x, frame.y), (width, height), picture, 1.0) {
-                self.marks.push(mark);
-            }
+            self.marks.push(Drawn { at: (frame.x, frame.y), size: (width, height), picture });
         }
     }
 
@@ -298,13 +344,8 @@ impl WithStream {
             return false;
         }
         self.taken = number;
-        self.border = shot.and_then(|shot| self.border_from(&shot));
+        self.border = shot.map(|shot| border_from(&shot));
         true
-    }
-
-    fn border_from(&self, shot: &SceneShot) -> Option<MirrorMark> {
-        let picture = slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&shot.rgba, shot.width, shot.height));
-        self.placed((shot.area[0], shot.area[1]), (shot.width, shot.height), picture, 1.0)
     }
 
     /// 直播画面 as it is now (ui_stream.paintEvent): the glow under the border, the border under the marks.
@@ -314,7 +355,9 @@ impl WithStream {
             let size = (glow.area.width.max(1) as u32, glow.area.height.max(1) as u32);
             self.placed((glow.area.x, glow.area.y), size, glow.picture.clone(), opacity)
         });
-        let all: Vec<MirrorMark> = glow.into_iter().chain(self.border.clone()).chain(self.marks.iter().cloned()).collect();
+        let drawn = self.border.iter().chain(&self.marks);
+        let placed: Vec<MirrorMark> = drawn.filter_map(|d| self.placed(d.at, d.size, d.picture.clone(), 1.0)).collect();
+        let all: Vec<MirrorMark> = glow.into_iter().chain(placed).collect();
         let Some(window) = self.window.as_ref() else { return };
         if all.is_empty() {
             if window.get_marks().row_count() > 0 {
@@ -337,17 +380,30 @@ impl WithStream {
             self.glow = None;
         }
         let moved = self.move_marks();
-        if self.take_border() || breathing || moved {
+        // 直播姬's layout read again now and then: a capture moved or added there is followed at once.
+        let refollowed = self.followed.is_none_or(|at| at.elapsed().as_millis() >= FOLLOW_MS) && {
+            self.followed = Some(Instant::now());
+            let follows = self.follows();
+            std::mem::replace(&mut self.follows, follows) != self.follows
+        };
+        if self.take_border() || breathing || moved || refollowed {
             self.compose();
         }
     }
 
     fn hide_mirror(&mut self) {
+        self.shown = None;
         self.marks.clear();
         self.moving = None;
         self.leave_glow();
         self.compose();
     }
+}
+
+/// The 嘉宾 scene's frame as it is on the screen.
+fn border_from(shot: &SceneShot) -> Drawn {
+    let picture = slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&shot.rgba, shot.width, shot.height));
+    Drawn { at: (shot.area[0], shot.area[1]), size: (shot.width, shot.height), picture }
 }
 
 /// The monitors in screen pixels, the primary first; none off Windows.
@@ -408,8 +464,9 @@ impl Overlay for WithStream {
         self.step();
         self.screen.tick();
     }
-    fn checking(&mut self, button: Rect) {
-        self.screen.checking(button);
+    fn checking(&mut self, button: Rect, target: Target) {
+        self.screen.checking(button, target);
+        self.checking_mirror();
     }
     fn follow(&mut self) {
         self.screen.follow();
@@ -418,10 +475,12 @@ impl Overlay for WithStream {
         if target == Target::Screen {
             self.screen.show(game_rect, result, look, target);
         }
+        let game = result.game_box.unwrap_or(game_rect);
+        let shown = Shown { game, screen: result.game_area.unwrap_or(game), frame: result.window_frame.unwrap_or(game), result: result.clone(), look };
         if self.streaming() {
-            let game = result.game_box.unwrap_or(game_rect);
-            self.mirror(game, result.game_area.unwrap_or(game), result, look);
+            self.mirror(&shown);
         }
+        self.shown = Some(shown);
     }
     fn hide(&mut self) {
         self.screen.hide();
@@ -594,6 +653,54 @@ mod tests {
         assert_eq!(marks(&stream).len(), 2, "the glow and the ring");
         stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &clean, Look::Clear, Target::Stream);
         assert!(marks(&stream).iter().all(|mark| mark.opacity < 1.0), "only the glow fading out: {}", marks(&stream).len());
+    }
+
+    #[test]
+    fn a_check_takes_the_last_lobbys_marks_out_of_the_stream() {
+        let (mut stream, _feed) = streaming();
+        stream.tick();
+        let button = Rect { x: 700, y: 900, w: 500, h: 90 };
+        stream.show(button, &hit_lobby(true), Look::Hit, Target::Stream);
+        assert_eq!(marks(&stream).len(), 2, "the glow and the ring");
+        // The next check starts: the ring turns into 检查中 on the screen, and 直播画面 shows none of the old lobby.
+        stream.checking(button, Target::Stream);
+        assert!(marks(&stream).iter().all(|mark| mark.opacity < 1.0), "only the glow fading out");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        stream.tick();
+        assert!(marks(&stream).is_empty());
+    }
+
+    #[test]
+    fn turning_on_the_stream_mirrors_the_marks_already_up() {
+        let (mut stream, _feed) = streaming();
+        stream.store.borrow_mut().settings.stream_mode.clear();
+        stream.tick();
+        assert!(!stream.open);
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &hit_lobby(false), Look::Liked, Target::Screen);
+        // 直播模式 turned on with the marks still up: they show at once, not at the next check.
+        stream.store.borrow_mut().settings.stream_mode = "on".into();
+        stream.tick();
+        assert!(stream.open);
+        assert_eq!(marks(&stream).len(), 1, "the ring");
+        // Taken down meanwhile: nothing to mirror next time.
+        stream.store.borrow_mut().settings.stream_mode.clear();
+        stream.tick();
+        stream.hide();
+        stream.store.borrow_mut().settings.stream_mode = "on".into();
+        stream.tick();
+        assert!(marks(&stream).is_empty());
+    }
+
+    #[test]
+    fn the_stream_covers_the_games_whole_window_not_just_its_picture() {
+        let (mut stream, _feed) = streaming();
+        stream.tick();
+        // MuMu's window with its title bar and side bar; the game's picture inside it.
+        let mut lobby = hit_lobby(false);
+        lobby.game_box = Some(Rect { x: 191, y: 120, w: 1500, h: 844 });
+        lobby.window_frame = Some(Rect { x: 191, y: 83, w: 1538, h: 914 });
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &lobby, Look::Liked, Target::Stream);
+        assert_eq!(stream.area, Some(HER_GAME));
     }
 
     #[test]
