@@ -234,18 +234,21 @@ pub fn menu_action(scan: usize, seat: usize, name: &str, tone: Tone, label: &str
     })
 }
 
-/// 复制名字 (ui._copy_text): the name itself for the clipboard (a 黑名单 or 嘉宾 player's as listed, though the seat
-/// shows it masked or by its 昵称), and the toast's words, masked as the page masks it.
+/// 复制名字 (ui._copy_text): the name as read off the screen, less the game's … (the seat's title, though it shows a
+/// 昵称, the list's spelling or a masked name), and the toast's words, masked as the page masks it.
 pub fn copy(store: &Store, scan: usize, seat: usize) -> Option<(String, String)> {
-    let (shown, tone, index, _) = read_seats(store, scan).into_iter().nth(seat)?;
-    let text = match (tone, index) {
-        (Tone::Unclear, _) => return None,
-        (Tone::Hit, Some(index)) => store.entries[index].name.clone(),
-        (Tone::Like, Some(index)) => store.likes[index].name.clone(),
-        _ => store.scans[scan].names[seat].name.clone(),
+    let (_, tone, _, _) = read_seats(store, scan).into_iter().nth(seat)?;
+    if tone == Tone::Unclear {
+        return None;
+    }
+    let read = &store.scans[scan].names[seat].name;
+    let text = match common::text::split_ellipsis(read).0 {
+        cut if cut.is_empty() => read.clone(),
+        cut => cut,
     };
-    let say = if tone == Tone::Hit { shown } else { text.clone() };
-    Some((text.clone(), format!("已复制「{say}」")))
+    let streaming = !store.settings.stream_mode.is_empty() && store.settings.stream_mode != "off";
+    let say = if tone == Tone::Hit && streaming { crate::list::model::masked_name(&text) } else { text.clone() };
+    Some((text, format!("已复制「{say}」")))
 }
 
 /// ♥ on a stranger's seat (ui._like_seat): on 嘉宾 at once, on 随机; a 黑名单 name stays there. The toast's words and

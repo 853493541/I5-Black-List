@@ -134,7 +134,7 @@ fn guest_dialog_saves_and_deletes_toast_with_undo() {
     step(&ui, UiEvent::Guests(GuestAction::EditCombo(0)));
     step(&ui, UiEvent::Combo(C::Delete));
     assert!(store.borrow().combos.is_empty());
-    assert_eq!(guests_toast(&ui), ("已删除组合「心动小鹿 + 心动星星」".to_string(), true));
+    assert_eq!(guests_toast(&ui), ("已删除组合「小鹿 + 心动星星」".to_string(), true));
     guests_undo(&ui);
     assert_eq!(store.borrow().combos.len(), 1, "撤销 puts the 组合 back");
 

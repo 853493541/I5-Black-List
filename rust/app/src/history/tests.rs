@@ -148,6 +148,11 @@ fn a_strangers_seat_offers_its_adds_and_each_seat_its_menu() {
     let (text, say) = copy(&store, 0, bad).unwrap();
     assert_eq!(text, "示例坏人");
     assert!(!say.contains("示例坏人"), "{say}");
+    // The name as read, without the game's …, not the list's spelling it matched (ui._set_history_seat's title).
+    store.settings.stream_mode.clear();
+    store.scans[0].names[bad].name = "一个名字特别特别长的…".into();
+    assert_eq!(seats(&store, 0)[bad], ("一个名字特别特别长的玩家".to_string(), Tone::Hit), "the seat shows the list's whole name");
+    assert_eq!(copy(&store, 0, bad), Some(("一个名字特别特别长的".into(), "已复制「一个名字特别特别长的」".into())));
     let _ = std::fs::remove_dir_all(&store.root);
 }
 
