@@ -188,6 +188,23 @@ pub trait Player {
     fn music_turn(&mut self) -> Option<u64> {
         self.music().map(|music| music.turn())
     }
+    /// Whether this lobby's music plays (ThemeMusic.lobby / mine, now=false): not when the same lobby was greeted
+    /// within a minute. me: 我's 场景, `players` the names read (a player joining or a name misread hears it once
+    /// too); else the 嘉宾 there. Where there is no music, it would.
+    fn greets(&mut self, me: bool, players: &[String], scene: &str) -> bool {
+        match self.music() {
+            Some(music) if me => !music.mine(players, scene, false).is_empty(),
+            Some(music) => !music.lobby(players, scene, false).is_empty(),
+            None => true,
+        }
+    }
+    /// The last greeting was never heard (its scene came down before it showed): checked again, that lobby is
+    /// greeted as new.
+    fn ungreet(&mut self) {
+        if let Some(music) = self.music() {
+            music.ungreet();
+        }
+    }
     /// The music stops.
     fn stop_tune(&mut self) {
         if let Some(music) = self.music() {

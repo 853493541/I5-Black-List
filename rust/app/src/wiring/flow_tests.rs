@@ -15,7 +15,15 @@ use win::frame::Frame;
 type Calls = Rc<RefCell<Vec<String>>>;
 
 /// The overlay, the corner message and the music; the music's turn (ThemeMusic::turn) moves on with each tune.
-struct Fake(Calls, Rc<Cell<u64>>);
+struct Fake(Calls, Rc<Cell<u64>>, Rc<Heard>);
+
+/// The music's memory of lobbies greeted (ThemeMusic.lobby / mine): the same players again are the same lobby within
+/// a minute until `last` is cleared (a minute passed); `ungreeted` counts greetings taken back.
+#[derive(Default)]
+struct Heard {
+    last: RefCell<Option<Vec<String>>>,
+    ungreeted: Cell<usize>,
+}
 
 impl Fake {
     fn note(&self, call: String) {
@@ -95,6 +103,13 @@ impl Player for Fake {
     fn stop_tune(&mut self) {
         self.note("tune stopped".into());
     }
+    fn greets(&mut self, _me: bool, players: &[String], _scene: &str) -> bool {
+        self.2.last.replace(Some(players.to_vec())).as_deref() != Some(players)
+    }
+    fn ungreet(&mut self) {
+        self.2.last.replace(None);
+        self.2.ungreeted.set(self.2.ungreeted.get() + 1);
+    }
     fn play_alert(&mut self) {
         self.note("alert".into());
     }
@@ -147,6 +162,7 @@ struct Rig {
     slow: Rc<Slow>,
     /// The music's turn: moved on by hand, something else (▶ on 场景管理) took the music.
     turn: Rc<Cell<u64>>,
+    heard: Rc<Heard>,
     _dir: tempfile::TempDir,
 }
 
@@ -198,17 +214,18 @@ impl Rig {
         let playing: Rc<Cell<bool>> = Rc::default();
         let slow: Rc<Slow> = Rc::default();
         let turn: Rc<Cell<u64>> = Rc::default();
+        let heard: Rc<Heard> = Rc::default();
         let ports = Ports {
-            overlay: Box::new(Fake(calls.clone(), turn.clone())),
-            notice: Box::new(Fake(calls.clone(), turn.clone())),
+            overlay: Box::new(Fake(calls.clone(), turn.clone(), heard.clone())),
+            notice: Box::new(Fake(calls.clone(), turn.clone(), heard.clone())),
             scenes: Box::new(FakeScenes(calls.clone(), playing.clone(), slow.clone())),
-            player: Box::new(Fake(calls.clone(), turn.clone())),
+            player: Box::new(Fake(calls.clone(), turn.clone(), heard.clone())),
             records: Box::new(StoreRecords::new(store.clone(), 0)),
         };
         let frame = sample();
         let size = (frame.width, frame.height);
         let checker = Scripted { checks: checks.into(), glances: VecDeque::new(), size };
-        Rig { flow: Flow::new(mode, ports), calls, store, screen: SampleScreen(frame), checker, playing, slow, turn, _dir: dir }
+        Rig { flow: Flow::new(mode, ports), calls, store, screen: SampleScreen(frame), checker, playing, slow, turn, heard, _dir: dir }
     }
 
     /// Does a job and every job it leads to, the way the worker thread would.
@@ -775,4 +792,39 @@ fn a_check_with_names_read_reaches_the_records_page() {
     assert_eq!(rig.flow.recorded, 1, "记录 shows it");
     rig.press(5.0);
     assert_eq!(rig.flow.recorded, 1, "no lobby: nothing new in 记录");
+}
+
+// A lobby's music once a minute (ThemeMusic.lobby / mine, third check smaller).
+
+#[test]
+fn the_same_lobby_within_a_minute_gets_its_scene_again_but_not_its_music() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动小鹿"], &[])), Ok(lobby(&["心动小鹿"], &[]))]);
+    rig.press(0.0);
+    assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen", "tune stars"]);
+    // The lobby left and came back: its scene plays again, its music was heard a moment ago.
+    rig.flow.hide_marks();
+    rig.calls();
+    rig.press(10.0);
+    assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen"]);
+}
+
+#[test]
+fn checked_again_a_minute_later_with_its_marks_up_its_music_plays_again() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动小鹿"], &[])), Ok(lobby(&["心动小鹿"], &[]))]);
+    rig.press(0.0);
+    rig.calls();
+    rig.playing.set(false);
+    rig.heard.last.replace(None);
+    rig.press(70.0);
+    assert_eq!(rig.calls(), ["overlay checking", "overlay Liked Screen 0", "tune stars"], "no second scene: it played for this lobby");
+}
+
+#[test]
+fn a_greeting_dropped_unheard_is_taken_back() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动小鹿"], &[]))]);
+    rig.slow.slow.set(true);
+    rig.press(0.0);
+    rig.calls();
+    rig.flow.hide_marks();
+    assert_eq!(rig.heard.ungreeted.get(), 1, "its music never started: checked again, it is greeted as new");
 }

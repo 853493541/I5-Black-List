@@ -159,6 +159,8 @@ pub struct Flow {
     tune_waiting: Option<String>,
     /// The music's turn as that music was asked for: moved on, ▶ on 场景管理 took the music meanwhile.
     tune_turn: Option<u64>,
+    /// The music waiting greets a lobby (not the 场景 hotkey's): dropped unheard, that lobby is greeted as new.
+    pub(super) tune_greets: bool,
     /// The music's turn once the 场景 hotkey's play had its music: moved on, it is another's since.
     pub(super) quick_turn: Option<u64>,
     /// When the scenes whose pictures take a while are made ahead next (ui._ahead_timer).
@@ -192,6 +194,7 @@ impl Flow {
             exclusive_fullscreen: pipeline::game_area::exclusive_fullscreen,
             tune_waiting: None,
             tune_turn: None,
+            tune_greets: false,
             quick_turn: None,
             ahead_at: None,
         }
@@ -234,6 +237,7 @@ impl Flow {
     pub fn scenes_ticked(&mut self) {
         if self.tune_waiting.is_some() && !self.ports.scenes.waiting() {
             if let Some(tune) = self.tune_waiting.take() {
+                self.tune_greets = false;
                 if self.ports.player.music_turn() == self.tune_turn {
                     self.ports.player.play_tune(&tune);
                     if self.quick_until.is_some() {
@@ -248,7 +252,8 @@ impl Flow {
     /// is not greeted, so checked again it gets its scene and music (_love_dropped).
     pub(super) fn stop_scene(&mut self) {
         self.ports.scenes.stop();
-        if self.tune_waiting.take().is_some() {
+        if self.tune_waiting.take().is_some() && std::mem::take(&mut self.tune_greets) {
+            self.ports.player.ungreet();
             self.played = None;
         }
     }
@@ -513,9 +518,14 @@ impl Flow {
         }
         let greets = !greeting.who.is_empty();
         let fresh = greets && self.played.is_none();
+        // Its music, checked again too, unless the same lobby heard it within a minute (ThemeMusic.lobby / mine).
+        let me = greeting.who == "me";
+        let players: Vec<String> =
+            if me { result.names.iter().filter(|slot| !slot.unclear).map(|slot| slot.visible.clone()).collect() } else { likes.clone() };
+        let music = greets && self.ports.player.greets(me, &players, &greeting.scene);
         // The music starts with the scene over the game; with none to show, at once.
         let scene_shows = self.mode.target().is_some() && result.button_box.is_some();
-        if fresh && !scene_shows {
+        if music && !scene_shows {
             self.ports.player.play_tune(&greeting.scene);
         }
         let unclear = result.names.iter().filter(|slot| slot.unclear).count();
@@ -553,7 +563,13 @@ impl Flow {
         }
         if fresh {
             self.ports.scenes.play(&greeting.scene, Stage { game: area, button: game, target });
+        }
+        if music {
+            // With its scene; checked again once that played, at once (or once one still being made shows).
             self.tune_with_scene(&greeting.scene);
+            self.tune_greets = self.tune_waiting.is_some();
+        }
+        if fresh {
             self.played = Some(greeting);
         }
         self.say(format!("Check {} shown: {look:?}.", self.check_number));

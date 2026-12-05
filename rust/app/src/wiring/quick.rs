@@ -56,6 +56,7 @@ impl Flow {
         self.ports.overlay.show(button, &marks, Look::Liked, Target::Screen);
         self.ports.scenes.play(scene, Stage { game, button, target: Target::Screen });
         self.tune_with_scene(scene);
+        self.tune_greets = false;
         // The music is the play's now, not 场景管理's preview's (that sees the music move on and lets it be).
         self.quick_turn = self.ports.player.music_turn();
         self.quick_until = Some(now + stage::clock::duration(scene) + QUICK_HOLD_S);
