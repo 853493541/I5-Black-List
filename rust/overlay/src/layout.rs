@@ -4,6 +4,7 @@
 use crate::canvas::Canvas;
 use crate::cards::{hit_card, like_card, like_top, Person};
 use crate::marks::{badge, panel, Mode, Style};
+use crate::look::Look;
 use crate::paint::{py_round, GLOW};
 
 /// The 准备案件还原 cover reaches this far past the button on each side (_COVER_OUTSET).
@@ -71,6 +72,21 @@ pub struct Placed {
     pub what: &'static str,
     pub at: Rect,
     pub canvas: Canvas,
+}
+
+/// Whether the marks move, so they are drawn again about 30 times a second: the glint crossing 检查中, or a scene's
+/// look that draws its marks moving (MARKS_ANIMATED) on what it draws (ui_overlay: the rose ring and the heart badge in
+/// 嘉宾's or 我's lobby, the 嘉宾 card wherever it shows).
+pub fn moves(result: &CheckResult, extras: Extras, look: &Look) -> bool {
+    if extras.checking.is_some() {
+        return true;
+    }
+    if !look.marks.as_ref().is_some_and(|marks| marks.animated()) {
+        return false;
+    }
+    let hits = result.seats.iter().any(|seat| matches!(seat.kind, SeatKind::Blacklist { .. }));
+    let likes = result.seats.iter().any(|seat| seat.kind == SeatKind::Guest);
+    likes || (!hits && extras.mine)
 }
 
 /// The marks for a check, bottom to top, as the app lays them out on a screen whose free area is `area`.

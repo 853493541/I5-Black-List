@@ -208,11 +208,25 @@ pub struct Overlay {
     shown: Option<([i32; 2], [i32; 4])>,
     /// The picture shown, kept to fade it in.
     pixmap: Option<Pixmap>,
+    /// Marks that move (the 检查中 glint, a scene's moving ring, badge and card), drawn again while they show.
+    moving: Option<Moving>,
+}
+
+/// What marks that move were shown for, so they can be drawn again at a later moment.
+struct Moving {
+    game_rect: [i32; 4],
+    result: CheckResult,
+    look: Look,
+    checking: Option<String>,
+    mine: bool,
+    since: std::time::Instant,
+    drawn: std::time::Instant,
+    opacity: u8,
 }
 
 impl Overlay {
     pub fn new() -> Result<Overlay> {
-        Ok(Overlay { window: LayeredWindow::new()?, face: Face::system(), shown: None, pixmap: None })
+        Ok(Overlay { window: LayeredWindow::new()?, face: Face::system(), shown: None, pixmap: None, moving: None })
     }
 
     pub fn window(&self) -> &LayeredWindow {
@@ -237,6 +251,7 @@ impl Overlay {
 
     /// As `show_with`, at `opacity` (0 to 255); `set_opacity` then fades it in.
     pub fn show_faded(&mut self, game_rect: [i32; 4], result: &CheckResult, look: &Look, extras: Extras, opacity: u8) -> Result<bool> {
+        self.moving = None;
         let (area, ratio) = monitor(game_rect);
         let style = Style { look, face: self.face.as_ref(), at: Moment::default(), ratio };
         let Some(frame) = crate::render(result, extras, area, &style) else {
@@ -246,11 +261,40 @@ impl Overlay {
         self.window.update(frame.x, frame.y, &frame.pixmap, opacity)?;
         self.shown = Some(([frame.x, frame.y], game_rect));
         self.pixmap = Some(frame.pixmap);
+        if crate::layout::moves(result, extras, look) {
+            let now = std::time::Instant::now();
+            let (checking, mine) = (extras.checking.map(str::to_string), extras.mine);
+            self.moving = Some(Moving { game_rect, result: result.clone(), look: look.clone(), checking, mine, since: now, drawn: now, opacity });
+        }
         Ok(true)
+    }
+
+    /// Marks that move drawn at this moment (ui_overlay: the glint's 1.6 s loop, _MarkClock's 33 ms repaint), where
+    /// the game is now. Call it on the app's timer; marks that do not move are left as they are.
+    pub fn step(&mut self) -> Result<()> {
+        let (Some(moving), Some((_, now))) = (self.moving.as_mut(), self.shown) else { return Ok(()) };
+        if moving.drawn.elapsed().as_millis() < crate::marks::MOVE_MS {
+            return Ok(());
+        }
+        moving.drawn = std::time::Instant::now();
+        let (area, ratio) = monitor(moving.game_rect);
+        let style = Style { look: &moving.look, face: self.face.as_ref(), at: Moment::after(moving.since.elapsed().as_secs_f32()), ratio };
+        let extras = Extras { checking: moving.checking.as_deref(), mine: moving.mine };
+        let Some(frame) = crate::render(&moving.result, extras, area, &style) else { return Ok(()) };
+        // Laid out where the game was; moved by as much as the game has moved since (follow).
+        let (dx, dy) = (now[0] - moving.game_rect[0], now[1] - moving.game_rect[1]);
+        let at = [frame.x + dx, frame.y + dy];
+        self.window.update(at[0], at[1], &frame.pixmap, moving.opacity)?;
+        self.shown = Some((at, now));
+        self.pixmap = Some(frame.pixmap);
+        Ok(())
     }
 
     /// The picture shown, again at `opacity` (the 120 ms fade-in's steps).
     pub fn set_opacity(&mut self, opacity: u8) -> Result<()> {
+        if let Some(moving) = self.moving.as_mut() {
+            moving.opacity = opacity;
+        }
         if let (Some(([x, y], _)), Some(pixmap)) = (self.shown, self.pixmap.as_ref()) {
             self.window.update(x, y, pixmap, opacity)?;
         }
@@ -273,6 +317,7 @@ impl Overlay {
         self.window.hide();
         self.shown = None;
         self.pixmap = None;
+        self.moving = None;
     }
 
     pub fn is_shown(&self) -> bool {

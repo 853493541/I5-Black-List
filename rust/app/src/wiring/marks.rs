@@ -207,6 +207,10 @@ mod windows {
             if let Some(Err(error)) = breathed {
                 self.failed(format!("Overlay: glow: {error}"));
             }
+            // The 检查中 glint, and the marks a scene draws moving.
+            if let Some(Err(error)) = self.window.as_mut().map(overlay::window::Overlay::step) {
+                self.failed(format!("Overlay: marks not moved: {error}"));
+            }
             let (Some(since), Some(window)) = (self.fading, self.window.as_mut()) else { return };
             let opacity = fade_opacity(since.elapsed().as_millis());
             if opacity.is_none() {

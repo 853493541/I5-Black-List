@@ -190,3 +190,68 @@ fn the_stream_picture_leaves_out_the_card_with_the_names() {
     let same = render_without(&r, Extras::default(), [0, 0, 1920, 1080], &style, &[]).unwrap();
     assert_eq!(same.pixmap.data(), all.pixmap.data());
 }
+
+/// A scene whose ring moves (MARKS_ANIMATED): its color follows the clock.
+struct Pulse;
+
+impl MarkHook for Pulse {
+    fn ring(&self, canvas: &mut Canvas, cover: RectF, t: f32) -> bool {
+        let p = overlay::paint::rrect(cover, 0.0).unwrap();
+        let level = ((t * 100.0) as u32 % 255) as u8;
+        canvas.fill(&p, tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(level, 255, 0, 255)));
+        true
+    }
+    fn animated(&self) -> bool {
+        true
+    }
+}
+
+fn pulse() -> Look {
+    Look { marks: Some(Arc::new(Pulse)), ..look_for("lace") }
+}
+
+#[test]
+fn the_glint_loops_every_1_6_seconds_and_the_scene_clock_runs_on() {
+    let at = Moment::after(0.4);
+    assert!((at.phase - 0.25).abs() < 1e-4 && (at.t - 0.4).abs() < 1e-6);
+    let again = Moment::after(2.0);
+    assert!((again.phase - 0.25).abs() < 1e-3, "{}", again.phase);
+    assert!((again.t - 2.0).abs() < 1e-6);
+}
+
+#[test]
+fn checking_and_a_moving_scenes_ring_badge_and_card_move_and_the_rest_stay() {
+    use overlay::layout::moves;
+    let (lace, pulse) = (look_for("lace"), pulse());
+    let checking = Extras { checking: Some("检查中"), mine: false };
+    let nobody = result(vec![seat("路过的猫", SeatKind::None)], BUTTON);
+    let guest = result(vec![seat("心动小鹿", SeatKind::Guest)], BUTTON);
+    let hit = result(vec![bad("示例坏人")], BUTTON);
+    let both = result(vec![bad("示例坏人"), seat("心动小鹿", SeatKind::Guest)], BUTTON);
+    assert!(moves(&nobody, checking, &lace), "the 检查中 glint");
+    assert!(!moves(&guest, Extras::default(), &lace), "the rose look stands still");
+    assert!(moves(&guest, Extras::default(), &pulse), "the ring, the heart and the card");
+    assert!(moves(&nobody, Extras { checking: None, mine: true }, &pulse), "我's ring and heart");
+    assert!(!moves(&nobody, Extras::default(), &pulse), "the green ring is the app's own");
+    assert!(!moves(&hit, Extras::default(), &pulse), "the red ring is the app's own");
+    assert!(moves(&both, Extras::default(), &pulse), "the 嘉宾 card moves beside the red ring");
+}
+
+#[test]
+fn the_glint_crosses_the_gold_block_and_a_moving_ring_changes() {
+    let Some(face) = face() else { return };
+    let area = [0, 0, 1920, 1040];
+    let draw = |r: &CheckResult, extras: Extras, look: &Look, secs: f32| {
+        let style = Style { look, face: Some(&face), at: Moment::after(secs), ratio: 1.0 };
+        render(r, extras, area, &style).unwrap().pixmap.data().to_vec()
+    };
+    let nobody = result(vec![seat("路过的猫", SeatKind::None)], BUTTON);
+    let checking = Extras { checking: Some("检查中"), mine: false };
+    let lace = look_for("lace");
+    // 0.2 s in the glint is on its way across; at 1.4 s it rests until the next turn.
+    assert_ne!(draw(&nobody, checking, &lace, 0.2), draw(&nobody, checking, &lace, 1.4));
+    assert_eq!(draw(&nobody, checking, &lace, 1.2), draw(&nobody, checking, &lace, 1.4), "resting");
+    let guest = result(vec![seat("心动小鹿", SeatKind::Guest)], BUTTON);
+    let pulse = pulse();
+    assert_ne!(draw(&guest, Extras::default(), &pulse, 0.0), draw(&guest, Extras::default(), &pulse, 1.0));
+}

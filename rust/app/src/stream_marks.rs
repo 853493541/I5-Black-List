@@ -35,12 +35,23 @@ pub struct WithStream {
     follows: Option<Follows>,
     /// The marks the last check showed (the ring, the badge, the 嘉宾 card), placed in 直播画面.
     marks: Vec<MirrorMark>,
+    /// What they were drawn for, while they move (a scene's moving ring, badge and card), and when they were drawn.
+    moving: Option<MovingMarks>,
     /// The red glow round the game's screen while 黑名单 players are shown (ui_stream._glow).
     glow: Option<MirrorGlow>,
     /// The 嘉宾 scene's frames (ui_stream._borders), the number of the one taken last, and it placed.
     feed: Feed,
     taken: u64,
     border: Option<MirrorMark>,
+}
+
+/// Marks that move, as shown: drawn again every 45 ms (ui_stream._step copies them as they are on the screen).
+struct MovingMarks {
+    game: Rect,
+    result: overlay::CheckResult,
+    mine: bool,
+    since: Instant,
+    drawn: Instant,
 }
 
 /// The glow in 直播画面: painted once for the game's screen, faded in, breathing, faded out (overlay::glow::opacity),
@@ -105,6 +116,7 @@ impl WithStream {
             face: overlay::text::Face::system(),
             follows: None,
             marks: Vec::new(),
+            moving: None,
             glow: None,
             feed,
             taken: 0,
@@ -159,6 +171,7 @@ impl WithStream {
     fn close_window(&mut self) {
         self.open = false;
         self.marks.clear();
+        self.moving = None;
         self.glow = None;
         self.border = None;
         if let Some(window) = self.window.as_ref() {
@@ -191,10 +204,11 @@ impl WithStream {
 
     /// The marks into 直播画面, where 直播姬 shows the game, over the red glow while 黑名单 players are shown.
     fn mirror(&mut self, game: Rect, screen: Rect, result: &CheckResult, look: Look) {
-        let extras = overlay::Extras { checking: None, mine: look == Look::Liked && result.likes.is_empty() };
-        let style = overlay::Style { look: &self.look, face: self.face.as_ref(), at: overlay::Moment::default(), ratio: 1.0 };
-        // Never the card with the 黑名单 names: viewers see the marks, not who is on the list.
-        let frame = overlay::render_without(&overlay_result(result), extras, ltrb(game), &style, &["hit_card"]);
+        let mine = look == Look::Liked && result.likes.is_empty();
+        let shown = overlay_result(result);
+        let now = Instant::now();
+        self.moving = overlay::layout::moves(&shown, overlay::Extras { checking: None, mine }, &self.look)
+            .then(|| MovingMarks { game, result: shown, mine, since: now, drawn: now });
         if !self.open {
             self.open_window();
         }
@@ -208,6 +222,16 @@ impl WithStream {
         } else {
             self.leave_glow();
         }
+        self.draw_marks(game, &overlay_result(result), mine, overlay::Moment::default());
+        self.compose();
+    }
+
+    /// The marks at moment `at`, placed in 直播画面.
+    fn draw_marks(&mut self, game: Rect, result: &overlay::CheckResult, mine: bool, at: overlay::Moment) {
+        let extras = overlay::Extras { checking: None, mine };
+        let style = overlay::Style { look: &self.look, face: self.face.as_ref(), at, ratio: 1.0 };
+        // Never the card with the 黑名单 names: viewers see the marks, not who is on the list.
+        let frame = overlay::render_without(result, extras, ltrb(game), &style, &["hit_card"]);
         self.marks.clear();
         if let Some(frame) = frame {
             let (width, height) = (frame.pixmap.width(), frame.pixmap.height());
@@ -216,7 +240,19 @@ impl WithStream {
                 self.marks.push(mark);
             }
         }
-        self.compose();
+    }
+
+    /// Marks that move, drawn again at this moment, 45 ms apart; true when they were.
+    fn move_marks(&mut self) -> bool {
+        let Some(moving) = self.moving.as_mut() else { return false };
+        if moving.drawn.elapsed().as_millis() < app::wiring::scene_feed::EVERY_MS {
+            return false;
+        }
+        moving.drawn = Instant::now();
+        let (game, result, mine) = (moving.game, moving.result.clone(), moving.mine);
+        let at = overlay::Moment::after(moving.since.elapsed().as_secs_f32());
+        self.draw_marks(game, &result, mine, at);
+        true
     }
 
     /// `picture` (`size` screen pixels at `at` on the screen) where 直播姬 shows that spot of the game.
@@ -293,13 +329,15 @@ impl WithStream {
         if self.glow.as_ref().is_some_and(|glow| glow.opacity().is_none()) {
             self.glow = None;
         }
-        if self.take_border() || breathing {
+        let moved = self.move_marks();
+        if self.take_border() || breathing || moved {
             self.compose();
         }
     }
 
     fn hide_mirror(&mut self) {
         self.marks.clear();
+        self.moving = None;
         self.leave_glow();
         self.compose();
     }
@@ -504,6 +542,33 @@ mod tests {
         feed.borrow_mut().clear();
         stream.tick();
         assert_eq!(marks(&stream).len(), 1, "only the ring");
+    }
+
+    fn pixels(mark: &MirrorMark) -> Vec<u8> {
+        mark.picture.to_rgba8().map(|buffer| buffer.as_bytes().to_vec()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_scenes_moving_marks_move_in_the_stream_too() {
+        let (mut stream, _feed) = streaming();
+        stream.tick();
+        // 竖琴清风 draws its ring, badge and 嘉宾 card moving (MARKS_ANIMATED).
+        stream.dress("lyre");
+        let mut guest = hit_lobby(false);
+        guest.likes = vec!["示例坏人".into()];
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &guest, Look::Liked, Target::Stream);
+        let first = pixels(&marks(&stream)[0]);
+        assert!(!first.is_empty());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        stream.tick();
+        assert_ne!(pixels(&marks(&stream)[0]), first, "the marks stand still");
+        // The rose look of a lobby no scene greets stands still.
+        stream.dress("");
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &guest, Look::Liked, Target::Stream);
+        let still = pixels(&marks(&stream)[0]);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        stream.tick();
+        assert_eq!(pixels(&marks(&stream)[0]), still);
     }
 
     #[test]

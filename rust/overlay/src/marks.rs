@@ -34,6 +34,18 @@ pub struct Moment {
     pub t: f32,
 }
 
+/// How long the glint takes to cross the gold block and rest, before it crosses again (ui_overlay._shine: 1600 ms).
+pub const SHINE_MS: f32 = 1600.0;
+/// How often marks that move are drawn again (ui_overlay._MarkClock: 33 ms).
+pub const MOVE_MS: u128 = 33;
+
+impl Moment {
+    /// `secs` after the marks showed: the glint's place in its loop, and the scene's clock for its moving marks.
+    pub fn after(secs: f32) -> Moment {
+        Moment { phase: (secs * 1000.0 % SHINE_MS) / SHINE_MS, t: secs }
+    }
+}
+
 /// How every mark of one showing is drawn: the scene's look, the face for words, the moment, the screen's scale.
 #[derive(Clone, Copy)]
 pub struct Style<'a> {
