@@ -114,6 +114,53 @@ fn the_name_dialogs_pills_stay_put_and_its_name_problem_shows_on_save() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
+/// A dialog opens with the keys in its first box (Qt gives a dialog's first field the focus): typing goes into
+/// 添加's 名字 and 批量导入's paste at once. A 确认's default is 取消 (ConfirmDialog): Enter answers no.
+#[test]
+fn a_dialog_opens_with_the_keys_in_its_first_box_and_enter_cancels_a_confirm() {
+    use slint::platform::{Key, WindowEvent};
+    use slint::ComponentHandle;
+    let (ui, store) = ui_with_store();
+    let typed = |window: &slint::Window, text: &str| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+    };
+    step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
+    {
+        let current = ui.current.borrow();
+        let dialog = current.as_ref().and_then(|o| o.dialog::<crate::AddNameDialog>()).expect("添加");
+        typed(dialog.window(), "甲");
+        assert_eq!(dialog.get_name(), "甲", "the keys are in 名字");
+    }
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    step(&ui, UiEvent::List(ListAction::AddMany));
+    {
+        let current = ui.current.borrow();
+        let dialog = current.as_ref().and_then(|o| o.dialog::<crate::BatchAddDialog>()).expect("批量导入");
+        typed(dialog.window(), "乙");
+        assert_eq!(dialog.get_text(), "乙", "the keys are in the paste");
+    }
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    step(&ui, UiEvent::Guests(crate::guests::GuestAction::AddGuest));
+    {
+        let current = ui.current.borrow();
+        let dialog = current.as_ref().and_then(|o| o.dialog::<crate::GuestDialog>()).expect("添加嘉宾");
+        typed(dialog.window(), "丙");
+        assert_eq!(dialog.get_name(), "丙", "the keys are in 名字");
+    }
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    let before = store.borrow().entries.len();
+    step(&ui, UiEvent::List(ListAction::AskClear));
+    let asked = ui.dialogs.borrow().last().and_then(|d| d.downcast_ref::<crate::ConfirmDialog>().map(|d| d.as_weak())).expect("清空黑名单 asks");
+    let confirm = asked.upgrade().unwrap();
+    typed(confirm.window(), &char::from(Key::Return).to_string());
+    ui.pump();
+    assert_eq!(*ui.asking.borrow(), None, "answered");
+    assert_eq!(store.borrow().entries.len(), before, "Enter is 取消: nothing cleared");
+    assert!(!confirm.window().is_visible(), "the card is gone");
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
+
 /// 批量导入 with a shared 原因 goes on to 确认导入; its 导入 adds the people with the 标签 still on.
 #[test]
 fn batch_import_goes_through_the_tag_question() {

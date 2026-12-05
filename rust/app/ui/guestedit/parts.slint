@@ -257,6 +257,7 @@ export component Field inherits Rectangle {
     // Enter in a one-line box (QLineEdit.returnPressed), and any typing.
     callback accepted();
     callback edited();
+    forward-focus: input;
     border-radius: 6px;
     border-width: 1px;
     border-color: input.has-focus ? p.accent : touch.has-hover ? p.accent-line : t.field-line;

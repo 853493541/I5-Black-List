@@ -213,6 +213,8 @@ export component TextBox inherits Rectangle {
     in property <Tones> t;
     callback accepted();
     callback edited(string);
+    // A click on the box, or the dialog opening on it, puts the keys in it.
+    forward-focus: input;
     min-height: lines ? 0px : 32px;
     border-radius: 6px;
     border-width: 1px;

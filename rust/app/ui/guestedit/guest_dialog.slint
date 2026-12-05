@@ -86,7 +86,9 @@ export component GuestDialog inherits Window {
                         spacing: 6px;
                         FieldLabel { text: "名字"; p: p; }
                         // LikeDialog: Enter saves; typing takes the error away (_clear_name_error).
+                        // The dialog opens with the keys in it (QLineEdit, the first in the tab order).
                         Field {
+                            init => { self.focus(); }
                             height: 32px;
                             text <=> root.name;
                             p: p;

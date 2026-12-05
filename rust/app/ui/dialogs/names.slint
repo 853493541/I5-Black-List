@@ -117,6 +117,7 @@ export component AddNameDialog inherits Stage {
     callback save();
     callback delete();
     title: heading;
+    forward-focus: name-box;
     card := DialogCard {
         width: 440px;
         height: self.preferred-height;
@@ -132,7 +133,7 @@ export component AddNameDialog inherits Stage {
                 p: root.p;
                 Rectangle {
                     height: 32px;
-                    TextBox {
+                    name-box := TextBox {
                         text <=> root.name;
                         read-only: masked;
                         p: root.p;
@@ -197,6 +198,7 @@ export component BatchAddDialog inherits Stage {
     callback toggled(int);
     callback import();
     title: "批量导入";
+    forward-focus: paste-box;
     card := DialogCard {
         width: 680px;
         height: self.preferred-height;
@@ -206,7 +208,7 @@ export component BatchAddDialog inherits Stage {
         p: root.p;
         close => { root.closed(); }
         DialogBody {
-            TextBox {
+            paste-box := TextBox {
                 height: 120px;
                 lines: true;
                 placeholder: "名字（原因），一行一个";
@@ -331,6 +333,19 @@ export component ConfirmDialog inherits Stage {
     callback closed();
     callback answered(bool);
     title: heading;
+    // 取消 is the default (ConfirmDialog: the safe choice): Enter or Space answers no.
+    forward-focus: keys;
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.answered(false);
+                return accept;
+            }
+            reject
+        }
+    }
     card := DialogCard {
         width: 400px;
         height: self.preferred-height;
