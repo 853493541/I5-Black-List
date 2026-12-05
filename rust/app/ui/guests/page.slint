@@ -231,7 +231,8 @@ export component GuestsPage inherits Rectangle {
                         width: cols[1] - 24px;
                         text: row.nickname;
                         font-size: 14px;
-                        color: p.text;
+                        // A 嘉宾's 昵称 in rose (ui_likes.refresh).
+                        color: p.rose;
                         overflow: elide;
                     }
                     SceneCell {
@@ -256,7 +257,8 @@ export component GuestsPage inherits Rectangle {
                         width: cols[4] - 24px;
                         text: row.met;
                         font-size: 14px;
-                        color: p.text;
+                        // 最近遇到 in grey, a 嘉宾's and a 组合's alike.
+                        color: p.muted;
                         overflow: elide;
                     }
                     Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }

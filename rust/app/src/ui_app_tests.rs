@@ -919,3 +919,31 @@ fn the_lists_keep_their_scroll_when_their_tab_comes_back() {
     }
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
+
+/// 嘉宾's rows (ui_likes.refresh): a 昵称 in rose and 最近遇到 in grey, the rest in the text colour.
+#[test]
+fn guests_show_the_nickname_in_rose_and_when_met_in_grey() {
+    crate::shots::init();
+    let mut seeded = crate::list::render::seeded("normal");
+    seeded.likes = crate::history::tests_seed_likes();
+    for like in &mut seeded.likes {
+        like.nickname = "小鹿鹿鹿鹿".into();
+    }
+    let store = Rc::new(RefCell::new(seeded));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    ui.window.set_page(2);
+    ui.refresh();
+    let picture = crate::shots::draw(&ui.window, (900.0, 560.0), 2.0).unwrap();
+    // Pixels at most `near` from `colour`, in the band of x from `left` to `right` of the width, under the header.
+    let count = |colour: [u8; 3], left: f32, right: f32| {
+        let (w, h) = (picture.width as usize, picture.height as usize);
+        (h / 4..h)
+            .flat_map(|y| ((w as f32 * left) as usize..(w as f32 * right) as usize).map(move |x| (y * w + x) * 3))
+            .filter(|&i| (0..3).all(|c| (picture.rgb[i + c] as i32 - colour[c] as i32).abs() <= 16))
+            .count()
+    };
+    let (rose, text, muted) = ([0xc2, 0x30, 0x6b], [0x17, 0x20, 0x33], [0x5d, 0x6d, 0x82]);
+    assert!(count(rose, 0.0, 1.0) > 50, "昵称 in rose");
+    assert!(count(muted, 0.82, 0.98) > 50 && count(text, 0.82, 0.98) < 5, "最近遇到 in grey");
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
