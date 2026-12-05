@@ -170,6 +170,24 @@ fn dialogs_draw_and_fit() {
     ui.set_note("场景快捷键 Ctrl+Shift+F12 已不能用，换成了 Alt+F12".into());
     assert!(ui.get_natural_height() - 2.0 * MARGIN <= USABLE - 8.0, "场景管理: card {}", ui.get_natural_height());
     fits("场景管理", ui.get_natural_height(), ui.get_buttons_bottom());
+    // A song's long name ends in …: the dialog is no wider for it, so its ▶ and ✕ stay in view (ui_effects._SoundName).
+    let wide = ui.get_natural_width();
+    state.songs[0] = "一个名字很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长的心动音乐.mp3".into();
+    let longer = dialogs::scene_manager(&state, |_| {}).unwrap();
+    assert_eq!(longer.get_natural_width(), wide, "场景管理 widened for a long song name");
+    let size = || (longer.get_natural_width(), longer.get_natural_height());
+    draw("场景管理 long song", &size, &|logical| {
+        let (pixels, physical) = renderer.draw(&longer, logical)?;
+        // Nothing of the name runs past the card into the dimming round it.
+        let scale = physical.width as f32 / logical.width;
+        let (width, from) = (physical.width as usize, ((logical.width - MARGIN + 4.0) * scale) as usize);
+        let mut short = state.clone();
+        short.songs[0] = "短.mp3".into();
+        let (plain, _) = renderer.draw(&dialogs::scene_manager(&short, |_| {}).unwrap(), logical)?;
+        let spilled = (0..physical.height as usize).any(|y| (from..width).any(|x| pixels[y * width + x] != plain[y * width + x]));
+        assert!(!spilled, "a long song name runs out of 场景管理");
+        save(&dir.join("rust-场景管理-long-song.png"), &pixels, physical)
+    });
     // Its left keeps every scene in view: each one added makes it taller.
     let before = ui.get_natural_height();
     ui.set_scenes(sixteen(ui.get_scenes()));

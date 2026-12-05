@@ -227,11 +227,17 @@ export component SceneManagerDialog inherits Window {
                                 accessible-action-default => { root.choose-song(index); }
                                 TouchArea { clicked => { root.choose-song(index); } }
                             }
+                            // A long name ends in … so ▶ and ✕ stay in the dialog; never narrower than six "…", and a short
+                            // name (默认) only as wide as it is, its ▶ right after it (ui_effects._SoundName; Slint cuts at
+                            // the end, not the middle).
                             Text {
                                 text: song.name;
                                 font-size: 14px;
                                 color: p.text;
                                 vertical-alignment: center;
+                                overflow: elide;
+                                min-width: min(self.preferred-width, 6 * 14px);
+                                horizontal-stretch: 0;
                                 TouchArea { clicked => { root.choose-song(index); } }
                             }
                             // ▶ plays the row's sound whole, ⏸ while it plays; off while 静音, and on 默认（无声）.
