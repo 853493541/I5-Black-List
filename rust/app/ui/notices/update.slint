@@ -3,7 +3,7 @@
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { PlainButton } from "../kit.slint";
-import { Modal } from "../dialogs/modal.slint";
+import { Modal, Dimming } from "../dialogs/modal.slint";
 import { DialogTones } from "../dialogs/frame.slint";
 
 // stub: ui-kit — the accent button (QPushButton#primary) until kit.slint has one.
@@ -154,7 +154,10 @@ export component UpdateDialogWindow inherits Window {
     preferred-width: 900px;
     preferred-height: 560px;
     background: dark ? DialogTones.dark.backdrop : DialogTones.light.backdrop;
-    TouchArea { clicked => { root.click-outside(); } }
+    TouchArea {
+        clicked => { root.click-outside(); }
+        Dimming { behind: Modal.behind; dark: root.dark; }
+    }
     card := UpdateDialogCard {
         width: 460px;
         height: self.natural-height;

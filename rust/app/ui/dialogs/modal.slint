@@ -5,10 +5,34 @@ export global Modal {
     in property <length> nudge;
     // 深色 for the dialogs built on Stage, set by the app as it opens them and as 跟随系统 switches.
     in property <bool> dark;
+    // The main window as it looked when the dialog opened, set by the app: the dialog lies over it and shows it dimmed.
+    in property <image> behind;
     callback outside();
+}
+
+// ui_kit.Modal.paintEvent: the window behind shows through a black wash, 72/255 in 浅色 and 120/255 in 深色. The
+// picture of it is centred, as the dialog grows evenly round the main window when its card is bigger; with no picture
+// the window's own backdrop colour stands in.
+export component Dimming inherits Rectangle {
+    in property <image> behind;
+    in property <bool> dark;
+    width: 100%;
+    height: 100%;
+    if behind.width > 0: Rectangle {
+        Image {
+            source: root.behind;
+            width: root.behind.width * 1phx;
+            height: root.behind.height * 1phx;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            image-fit: fill;
+        }
+        Rectangle { background: #000000.with-alpha((root.dark ? 120 : 72) / 255); }
+    }
 }
 
 // The dimming: a click on it, not on the card, is a click outside. Put it first, so the card lies over it.
 export component Backdrop inherits TouchArea {
     clicked => { Modal.outside(); }
+    Dimming { behind: Modal.behind; dark: Modal.dark; }
 }

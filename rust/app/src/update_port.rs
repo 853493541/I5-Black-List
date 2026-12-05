@@ -83,7 +83,7 @@ impl UpdatePort {
         window.set_dark(self.dark);
         let _ = window.show();
         // Over the main window, as every dialog (ui_kit.Modal), not a window of its own somewhere else.
-        crate::ui_dialogs::place(window.window());
+        crate::ui_dialogs::lay(&window);
         self.open = Some((dialog, window));
         self.carry(runner, first);
         self.fill();

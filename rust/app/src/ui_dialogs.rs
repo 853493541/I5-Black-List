@@ -62,7 +62,7 @@ fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, P
     // After show: placing first made the native window before `no-frame` applied, so it kept its caption and border
     // (CI run 44490460111, style 0x16cf0000).
     ui.show()?;
-    place(ui.window());
+    lay(&ui);
     let weak = ui.as_weak();
     let close = Box::new(move || {
         if let Some(ui) = weak.upgrade() {
@@ -75,6 +75,29 @@ fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, P
 thread_local! {
     /// The main window's client area on the desktop (x, y, width, height), where the dialogs lie (ui_kit.Modal).
     static HOST: std::cell::Cell<Option<(i32, i32, u32, u32)>> = const { std::cell::Cell::new(None) };
+    /// The main window, whose look a dialog shows dimmed behind its card.
+    static MAIN: RefCell<Option<slint::Weak<crate::MainWindow>>> = const { RefCell::new(None) };
+}
+
+/// The main window the dialogs lie over.
+pub fn set_main(main: &crate::MainWindow) {
+    MAIN.with(|kept| *kept.borrow_mut() = Some(main.as_weak()));
+}
+
+/// The main window as it looks now, for a dialog to show dimmed behind its card (ui_kit.Modal: the parent shows
+/// through); none when it is hidden (opened from the tray) or cannot be drawn.
+pub fn behind() -> Option<slint::Image> {
+    let main = MAIN.with(|kept| kept.borrow().as_ref().and_then(slint::Weak::upgrade))?;
+    if !main.window().is_visible() {
+        return None;
+    }
+    main.window().take_snapshot().ok().map(slint::Image::from_rgba8)
+}
+
+/// A dialog just shown: laid over the main window (`place`), with the window dimmed behind its card.
+pub fn lay<C: ComponentHandle + 'static>(ui: &C) {
+    crate::modal::dim(ui, behind());
+    place(ui.window());
 }
 
 /// Notes where the main window's client area is now, for the dialogs opened next.

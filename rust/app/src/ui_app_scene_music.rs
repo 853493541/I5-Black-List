@@ -396,7 +396,7 @@ impl MainUi {
             Ok(ui) => {
                 self.wire_trim(&ui, &trim);
                 if ui.show().is_ok() {
-                    ui_dialogs::place(ui.window());
+                    ui_dialogs::lay(&ui);
                 }
                 crate::modal::paint(&ui, self.window.get_dark());
                 *self.sound.trim.borrow_mut() = Some(TrimOpen { ui, trim });

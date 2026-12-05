@@ -96,10 +96,36 @@ pub fn paint(dialog: &dyn std::any::Any, dark: bool) {
         )*};
     }
     staged!(AddNameDialog, BatchAddDialog, TagSuggestDialog, ConfirmDialog, GameWordsDialog, DisclaimerDialog, GuideDialog, FlowReportDialog, SoundTrimDialog);
+    // These keep their own 深色; their dimming reads Modal's.
+    macro_rules! dimmed {
+        ($($kind:ident),*) => {$(
+            if let Some(ui) = dialog.downcast_ref::<crate::$kind>() {
+                ui.global::<Modal>().set_dark(dark);
+            }
+        )*};
+    }
+    dimmed!(GuestDialog, ComboDialog, SceneManagerDialog);
     own!(GuestDialog, ComboDialog, SceneManagerDialog, SetupWindow);
     if let Some(ui) = dialog.downcast_ref::<crate::PictureGuideDialog>() {
         ui.set_dark_theme(dark);
     }
+}
+
+/// The main window as it looked, shown dimmed behind the card of an open dialog of any kind (ui_kit.Modal.paintEvent);
+/// none leaves the plain backdrop.
+pub fn dim(dialog: &dyn std::any::Any, behind: Option<slint::Image>) {
+    let behind = behind.unwrap_or_default();
+    macro_rules! dimmed {
+        ($($kind:ident),*) => {$(
+            if let Some(ui) = dialog.downcast_ref::<crate::$kind>() {
+                return ui.global::<Modal>().set_behind(behind);
+            }
+        )*};
+    }
+    dimmed!(
+        AddNameDialog, BatchAddDialog, TagSuggestDialog, ConfirmDialog, GameWordsDialog, DisclaimerDialog, GuideDialog,
+        PictureGuideDialog, FlowReportDialog, SoundTrimDialog, GuestDialog, ComboDialog, SceneManagerDialog, UpdateDialogWindow
+    );
 }
 
 #[cfg(test)]

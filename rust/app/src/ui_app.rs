@@ -122,6 +122,7 @@ impl UpdateShown {
 impl MainUi {
     pub fn new(store: Shared, version: &str) -> Result<MainUi, slint::PlatformError> {
         let window = MainWindow::new()?;
+        ui_dialogs::set_main(&window);
         crate::shortcuts::listen(&window);
         let bus = Bus::default();
         crate::shell::connect(&window, bus.sender(UiEvent::Shell));
@@ -326,7 +327,7 @@ impl MainUi {
         ui_dialogs::set_host(self.window.window());
         crate::modal::paint(&card, self.window.get_dark());
         if card.show().is_ok() {
-            ui_dialogs::place(card.window());
+            ui_dialogs::lay(&card);
             self.dialogs.borrow_mut().push(Box::new(card));
         }
         true
@@ -358,7 +359,7 @@ impl MainUi {
             if card.show().is_err() {
                 return;
             }
-            ui_dialogs::place(card.window());
+            ui_dialogs::lay(&card);
             *shown = Some((card, model.clone()));
             return;
         }
@@ -812,7 +813,7 @@ impl MainUi {
                 let weak = ask.as_weak();
                 crate::modal::ways_out(&ask, move || if let Some(ask) = weak.upgrade() { ask.invoke_closed() }, || false);
                 ask.show()?;
-                ui_dialogs::place(ask.window());
+                ui_dialogs::lay(&ask);
                 Ok(Box::new(ask) as Box<dyn std::any::Any>)
             })(),
             Dialog::Disclaimer => (|| {
@@ -834,7 +835,7 @@ impl MainUi {
                 let weak = card.as_weak();
                 crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
                 card.show()?;
-                ui_dialogs::place(card.window());
+                ui_dialogs::lay(&card);
                 Ok(Box::new(card) as Box<dyn std::any::Any>)
             })(),
             other => {

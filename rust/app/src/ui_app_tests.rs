@@ -595,3 +595,47 @@ fn a_word_for_the_whole_window_shows_on_the_page_in_view() {
     ui.say("已更新到 2.0.1");
     assert_eq!(ui.window.get_settings_notice(), "已更新到 2.0.1", "on 设置");
 }
+
+/// ui_kit.Modal.paintEvent: a dialog shows the main window through a black wash (72/255 in 浅色, 120/255 in 深色),
+/// not a flat grey.
+#[test]
+fn a_dialog_shows_the_main_window_dimmed_behind_its_card() {
+    let (ui, _store) = ui_with_store();
+    ui.window.set_page(1);
+    ui.refresh();
+    // Drawn once at its size and scale 1, then shown as the app shows it.
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    ui.window.show().unwrap();
+    for (dark, wash) in [(false, 72.0), (true, 120.0)] {
+        ui.window.set_dark(dark);
+        let snapshot = ui.window.window().take_snapshot().unwrap();
+        let main = crate::shots::Picture {
+            width: snapshot.width(),
+            height: snapshot.height(),
+            rgb: snapshot.as_slice().iter().flat_map(|pixel| [pixel.r, pixel.g, pixel.b]).collect(),
+        };
+        ui.dialogs.borrow_mut().clear();
+        ui.bus.send(UiEvent::List(ListAction::AskClear));
+        assert!(ui.pump().is_empty());
+        let dialogs = ui.dialogs.borrow();
+        let ask = dialogs.last().and_then(|dialog| dialog.downcast_ref::<ConfirmDialog>()).expect("清空黑名单 asks");
+        let behind = ask.global::<crate::Modal>().get_behind();
+        assert_eq!((behind.size().width, behind.size().height), (900, 560), "the main window as it looks");
+        crate::modal::paint(ask, dark);
+        let shown = crate::shots::draw(ask, (900.0, 560.0), 1.0).unwrap();
+        // Top left, well away from the card: the main window's pixel, darkened by the wash.
+        for (x, y) in [(10usize, 10usize), (100, 300), (880, 540)] {
+            let at = |picture: &crate::shots::Picture| {
+                let i = (y * picture.width as usize + x) * 3;
+                [picture.rgb[i], picture.rgb[i + 1], picture.rgb[i + 2]]
+            };
+            let (under, over) = (at(&main), at(&shown));
+            for channel in 0..3 {
+                let want = f32::from(under[channel]) * (1.0 - wash / 255.0);
+                assert!((f32::from(over[channel]) - want).abs() <= 2.0, "dark {dark} at {x},{y}: {over:?} over {under:?}");
+            }
+        }
+        drop(dialogs);
+        ui.window.show().unwrap();
+    }
+}
