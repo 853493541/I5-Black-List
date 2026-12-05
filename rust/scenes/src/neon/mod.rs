@@ -10,6 +10,7 @@ mod check;
 pub mod frame;
 pub mod fx;
 pub mod gpu;
+pub mod hook;
 pub use crate::np as np;
 mod paint;
 pub mod raster;
