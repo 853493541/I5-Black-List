@@ -58,6 +58,10 @@ pub trait Records {
     fn likes_in(&self, result: &CheckResult) -> Vec<String>;
     /// The scene for this lobby (_choice_for).
     fn greeting(&self, likes: &[String], blacklisted: bool) -> Greeting;
+    /// Every scene a lobby or the 场景 hotkey may play now; all of them with 随机 anywhere (_scenes_that_may_play).
+    fn may_play(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// A same-minute check that `add_scan` merged ("filled"): its unread seats take the names 记录 kept, and the
     /// marks are matched again from them (_apply_filled), so a mark seen at the first press stays at the second.
     fn apply_filled(&self, _result: &mut CheckResult) {}
@@ -149,7 +153,14 @@ pub struct Flow {
     pub(super) quick_until: Option<f64>,
     /// Whether a Direct3D game holds the screen in exclusive full screen (game_area.exclusive_fullscreen).
     pub exclusive_fullscreen: fn() -> bool,
+    /// The music of a scene still being made, started once it shows (ui._tune_waiting).
+    tune_waiting: Option<String>,
+    /// When the scenes whose pictures take a while are made ahead next (ui._ahead_timer).
+    ahead_at: Option<f64>,
 }
+
+/// How long after the start or a lobby shown its scenes are made ahead (ui.AHEAD_MS).
+pub const AHEAD_S: f64 = 3.0;
 
 impl Flow {
     pub fn new(mode: Mode, ports: Ports) -> Self {
@@ -172,6 +183,68 @@ impl Flow {
             last_game: None,
             quick_until: None,
             exclusive_fullscreen: pipeline::game_area::exclusive_fullscreen,
+            tune_waiting: None,
+            ahead_at: None,
+        }
+    }
+
+    /// The scenes whose pictures take a while are made ahead in a moment (warm_ahead_soon).
+    pub fn warm_ahead_soon(&mut self, now: f64) {
+        self.ahead_at = Some(now + AHEAD_S);
+    }
+
+    /// Makes them, when it is time (_warm_ahead): for the game as the last lobby found it, else `place` (the screen
+    /// before any lobby), with the lobby's button where the lobby puts it. Not while a check runs or a scene plays,
+    /// which it would slow: a while after.
+    pub fn warm_ahead_when_due(&mut self, now: f64, place: impl FnOnce() -> Rect) {
+        if self.ahead_at.is_none_or(|at| now < at) {
+            return;
+        }
+        if self.busy || self.ports.scenes.covers_screen() || self.ports.scenes.waiting() || self.quick_until.is_some() {
+            self.ahead_at = Some(now + AHEAD_S);
+            return;
+        }
+        self.ahead_at = None;
+        let Some(target) = self.mode.target() else { return };
+        let (game, button) = self.last_game.unwrap_or_else(|| {
+            let game = place();
+            (game, super::quick::button_on(game))
+        });
+        for key in self.ports.records.may_play() {
+            if stage::clock::WARMED.contains(&key.as_str()) && !self.ports.scenes.warm_ahead(&key, Stage { game, button, target }) {
+                // One at a time: the next once this one is made.
+                self.ahead_at = Some(now + AHEAD_S);
+                return;
+            }
+        }
+    }
+
+    /// One turn of the window's timer, after the scenes': the music waiting for its scene starts as it shows
+    /// (_love_started).
+    pub fn scenes_ticked(&mut self) {
+        if self.tune_waiting.is_some() && !self.ports.scenes.waiting() {
+            if let Some(tune) = self.tune_waiting.take() {
+                self.ports.player.play_tune(&tune);
+            }
+        }
+    }
+
+    /// The scene comes down. One still being made never showed: its music never starts, and the lobby it was to greet
+    /// is not greeted, so checked again it gets its scene and music (_love_dropped).
+    pub(super) fn stop_scene(&mut self) {
+        self.ports.scenes.stop();
+        if self.tune_waiting.take().is_some() {
+            self.played = None;
+        }
+    }
+
+    /// A scene just asked for: its music now, or once its pictures are made (_start_tune).
+    pub(super) fn tune_with_scene(&mut self, scene: &str) {
+        if self.ports.scenes.waiting() {
+            self.tune_waiting = Some(scene.to_string());
+            self.say(format!("Scene {scene} is being made first: its music starts with it."));
+        } else {
+            self.ports.player.play_tune(scene);
         }
     }
 
@@ -249,7 +322,7 @@ impl Flow {
         }
         // A real lobby comes first: the 场景 hotkey's play gives way.
         self.end_quick();
-        self.ports.scenes.stop();
+        self.stop_scene();
         self.live = true;
         self.busy = true;
         self.check_started = Some(now);
@@ -407,6 +480,8 @@ impl Flow {
             }
         }
         self.show(&result);
+        // Made ahead for where this lobby plays them (_show_panel's warm_ahead_soon).
+        self.warm_ahead_soon(now);
         None
     }
 
@@ -416,12 +491,14 @@ impl Flow {
         let greeting = self.ports.records.greeting(&likes, !result.hits.is_empty());
         if self.played.as_ref().is_some_and(|played| *played != greeting) {
             // Checked again and another greets it now: its own scene, not the one that played.
-            self.ports.scenes.stop();
+            self.stop_scene();
             self.played = None;
         }
         let greets = !greeting.who.is_empty();
         let fresh = greets && self.played.is_none();
-        if fresh {
+        // The music starts with the scene over the game; with none to show, at once.
+        let scene_shows = self.mode.target().is_some() && result.button_box.is_some();
+        if fresh && !scene_shows {
             self.ports.player.play_tune(&greeting.scene);
         }
         let unclear = result.names.iter().filter(|slot| slot.unclear).count();
@@ -459,6 +536,7 @@ impl Flow {
         }
         if fresh {
             self.ports.scenes.play(&greeting.scene, Stage { game: area, button: game, target });
+            self.tune_with_scene(&greeting.scene);
             self.played = Some(greeting);
         }
         self.say(format!("Check {} shown: {look:?}.", self.check_number));
@@ -477,7 +555,7 @@ impl Flow {
     /// Everything over the game comes down (_hide_panel_after_title).
     pub fn hide_marks(&mut self) {
         self.ports.overlay.hide();
-        self.ports.scenes.stop();
+        self.stop_scene();
         self.ports.records.new_lobby();
         self.played = None;
         self.panel_shown = false;

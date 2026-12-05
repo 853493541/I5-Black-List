@@ -163,6 +163,16 @@ pub trait ScenePlayer {
     }
     /// Where 直播画面 takes the scene's frames from while 直播模式 is on (ui_stream._borders).
     fn feed_into(&mut self, _feed: super::scene_feed::Feed) {}
+    /// The scene asked for is still being made (演说家遇袭's and 竖琴清风's pictures take a while): it shows, and its
+    /// music starts, once it is (LoveBorder.waiting).
+    fn waiting(&self) -> bool {
+        false
+    }
+    /// Make a scene whose pictures take a while ahead, off the window's thread, for where a lobby will play it
+    /// (LoveBorder.warm_ahead), so it starts at once. False while another is being made: try again later.
+    fn warm_ahead(&mut self, _scene_key: &str, _stage: Stage) -> bool {
+        true
+    }
 }
 
 /// The sound (the sound crate, in `sound`). Silent until `allow_sound` is called, which only the real app does (ui_music.allow_sound).

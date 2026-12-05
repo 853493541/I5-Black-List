@@ -146,8 +146,11 @@ pub type MakeChecker = Box<dyn Fn() -> super::engine::PipelineChecker>;
 impl Runner {
     pub fn new(root: PathBuf, log: AppLog, claim: Option<Box<dyn std::any::Any>>, store: Rc<RefCell<Store>>, parts: Parts) -> Runner {
         let mode = life::mode_of(&store.borrow().settings);
+        let mut flow = Flow::new(mode, parts.ports);
+        // The scenes whose pictures take a while are made ahead a moment after the start (ui.warm_ahead_soon).
+        flow.warm_ahead_soon(0.0);
         Runner {
-            flow: Flow::new(mode, parts.ports),
+            flow,
             offer: None,
             installing: None,
             install_events: Vec::new(),
@@ -241,6 +244,11 @@ impl Runner {
             self.look_for_update(look);
         }
         self.flow.ports.scenes.tick();
+        self.flow.scenes_ticked();
+        {
+            let stream = !self.store.borrow().settings.stream_mode.is_empty();
+            self.flow.warm_ahead_when_due(seconds, || quick_place(stream).0);
+        }
         for note in self.flow.ports.scenes.notes() {
             self.log.info(&note);
         }

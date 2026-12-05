@@ -28,6 +28,16 @@ fn scenes(from: &data::store::sounds::Scenes) -> pick::Scenes {
     pick::Scenes { keys: from.keys.clone(), random: from.random }
 }
 
+/// Every scene a lobby or the 场景 hotkey may play (_scenes_that_may_play): 我's, each 嘉宾's and 组合's choice and
+/// the hotkey's; all of them when any is 随机. In the scenes' own order.
+pub fn may_play(asks: &[&data::store::sounds::Scenes], quick: &str) -> Vec<String> {
+    let random = asks.iter().any(|scenes| scenes.random);
+    let chosen = |key: &str| {
+        random || key == quick || asks.iter().any(|scenes| scenes.keys.iter().any(|choice| stage::pick::shown(choice) == key))
+    };
+    stage::pick::keys().filter(|key| chosen(key)).map(str::to_string).collect()
+}
+
 /// The scene a choice plays (love_scenes.choose): one of several is drawn, never the last one heard again when
 /// another is there, and stays drawn for this lobby; "" for none.
 pub fn scene_of(choice: &Choice, picker: &mut Picker) -> String {
@@ -134,5 +144,29 @@ impl Records for StoreRecords {
 
     fn new_lobby(&mut self) {
         self.picker.get_mut().draw_again();
+    }
+
+    fn may_play(&self) -> Vec<String> {
+        let store = self.store.borrow();
+        let asks: Vec<&data::store::sounds::Scenes> =
+            std::iter::once(&store.me).chain(store.likes.iter().map(|like| &like.scenes)).chain(store.combos.iter().map(|combo| &combo.scenes)).collect();
+        may_play(&asks, &store.settings.quick_scene)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use data::store::sounds::Scenes;
+
+    #[test]
+    fn the_scenes_that_may_play_are_the_chosen_ones_and_all_with_random_anywhere() {
+        let me = Scenes { keys: vec!["stars".into()], random: false };
+        let like = Scenes { keys: vec!["lyre".into(), "champagne".into()], random: false };
+        // 竖琴清风 for a 嘉宾, champagne as it is now (angel), 我's stars and the hotkey's 演说家遇袭.
+        assert_eq!(may_play(&[&me, &like], "claw"), ["stars", "angel", "claw", "lyre"]);
+        assert_eq!(may_play(&[&me], ""), ["stars"]);
+        let random = Scenes { keys: Vec::new(), random: true };
+        assert_eq!(may_play(&[&me, &random], ""), stage::pick::keys().map(str::to_string).collect::<Vec<_>>());
     }
 }

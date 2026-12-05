@@ -47,18 +47,39 @@ impl Notice for Fake {
 }
 
 /// The scenes: noted when played, and covering the screen until stopped, as StageScenes does.
-struct FakeScenes(Calls, Rc<Cell<bool>>);
+struct FakeScenes(Calls, Rc<Cell<bool>>, Rc<Slow>);
+
+/// Scenes whose pictures take a while (演说家遇袭, 竖琴清风): `slow` makes the next one wait until `waiting` is put
+/// back; `busy_making` makes a scene ahead refuse, another being made.
+#[derive(Default)]
+struct Slow {
+    slow: Cell<bool>,
+    waiting: Cell<bool>,
+    busy_making: Cell<bool>,
+}
 
 impl ScenePlayer for FakeScenes {
     fn play(&mut self, key: &str, stage: Stage) {
         self.0.borrow_mut().push(format!("scene {key} {:?}", stage.target));
         self.1.set(stage.target == Target::Screen);
+        self.2.waiting.set(self.2.slow.get());
     }
     fn stop(&mut self) {
         self.1.set(false);
+        self.2.waiting.set(false);
     }
     fn covers_screen(&self) -> bool {
         self.1.get()
+    }
+    fn waiting(&self) -> bool {
+        self.2.waiting.get()
+    }
+    fn warm_ahead(&mut self, key: &str, stage: Stage) -> bool {
+        if self.2.busy_making.get() {
+            return false;
+        }
+        self.0.borrow_mut().push(format!("ahead {key} {},{} {},{}", stage.game.w, stage.game.h, stage.button.x, stage.button.y));
+        true
     }
 }
 
@@ -115,6 +136,7 @@ struct Rig {
     checker: Scripted,
     /// A scene is over the game (FakeScenes).
     playing: Rc<Cell<bool>>,
+    slow: Rc<Slow>,
     _dir: tempfile::TempDir,
 }
 
@@ -164,17 +186,18 @@ impl Rig {
         let store = Rc::new(RefCell::new(store));
         let calls: Calls = Rc::default();
         let playing: Rc<Cell<bool>> = Rc::default();
+        let slow: Rc<Slow> = Rc::default();
         let ports = Ports {
             overlay: Box::new(Fake(calls.clone())),
             notice: Box::new(Fake(calls.clone())),
-            scenes: Box::new(FakeScenes(calls.clone(), playing.clone())),
+            scenes: Box::new(FakeScenes(calls.clone(), playing.clone(), slow.clone())),
             player: Box::new(Fake(calls.clone())),
             records: Box::new(StoreRecords::new(store.clone(), 0)),
         };
         let frame = sample();
         let size = (frame.width, frame.height);
         let checker = Scripted { checks: checks.into(), glances: VecDeque::new(), size };
-        Rig { flow: Flow::new(mode, ports), calls, store, screen: SampleScreen(frame), checker, playing, _dir: dir }
+        Rig { flow: Flow::new(mode, ports), calls, store, screen: SampleScreen(frame), checker, playing, slow, _dir: dir }
     }
 
     /// Does a job and every job it leads to, the way the worker thread would.
@@ -219,7 +242,7 @@ fn a_blacklisted_seat_gets_the_red_ring_and_the_alert() {
 fn a_guest_seat_gets_the_rose_ring_its_scene_and_music() {
     let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动星星", "心动小鹿"], &[]))]);
     rig.press(0.0);
-    assert_eq!(rig.calls(), ["tune stars", "overlay Liked Screen 0", "scene stars Screen"]);
+    assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen", "tune stars"]);
     assert_eq!(rig.flow.status, Status::Shown(Look::Liked));
 }
 
@@ -227,7 +250,7 @@ fn a_guest_seat_gets_the_rose_ring_its_scene_and_music() {
 fn blacklist_and_guest_show_both_cards_and_the_guest_still_greets() {
     let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人", "心动小鹿"], &[0]))]);
     rig.press(0.0);
-    assert_eq!(rig.calls(), ["tune stars", "overlay Both Screen 1", "alert", "scene stars Screen"]);
+    assert_eq!(rig.calls(), ["overlay Both Screen 1", "alert", "scene stars Screen", "tune stars"]);
 }
 
 /// P0-2: a hotkey check that finds a 嘉宾 plays its scene, and the 400 ms glance waits while it plays
@@ -238,7 +261,7 @@ fn a_guests_scene_from_a_hotkey_check_is_not_cut_short_by_the_glance() {
     let mode = Mode { auto: true, ..full() };
     let mut rig = Rig::new(mode, vec![Ok(lobby(&["心动星星", "心动小鹿"], &[]))]);
     rig.press(0.0);
-    assert_eq!(rig.calls(), ["tune stars", "overlay Liked Screen 0", "scene stars Screen"]);
+    assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen", "tune stars"]);
     assert!(rig.playing.get(), "the scene plays");
     for tick in 1..=12 {
         assert_eq!(rig.flow.tick(f64::from(tick) * 0.4), None, "a glance at {:.1} s, mid-scene", f64::from(tick) * 0.4);
@@ -424,7 +447,7 @@ fn the_scene_hotkey_plays_over_the_last_lobby_and_ends_on_its_own() {
     rig.flow.set_mode(full());
     rig.calls();
     assert!(rig.flow.quick_play("stars", place, 0.0));
-    assert_eq!(rig.calls(), ["tune stars", "overlay Liked Screen 0", "scene stars Screen"]);
+    assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen", "tune stars"]);
     assert!(rig.flow.log.iter().any(|line| line == "场景 hotkey: stars plays over the screen under the pointer."));
     rig.flow.tick(stage::clock::duration("stars") + 0.1);
     assert_eq!(rig.calls(), ["overlay hide"]);
@@ -607,4 +630,76 @@ fn the_scenes_play_over_the_games_window_not_the_lobbys_estimate() {
     // The 场景 hotkey then plays over that window too, without looking for another.
     rig.flow.hide_marks();
     assert!(rig.flow.quick_play("stars", || panic!("the last lobby's game is known"), 10.0));
+}
+
+// 演说家遇袭 and 竖琴清风 (third check 9): made ahead so they start at once, and their music with the picture.
+
+#[test]
+fn a_scene_still_being_made_starts_its_music_when_it_shows() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动小鹿"], &[]))]);
+    rig.slow.slow.set(true);
+    rig.press(0.0);
+    assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen"], "no music before the picture");
+    rig.flow.scenes_ticked();
+    assert!(rig.calls().is_empty(), "still being made");
+    rig.slow.waiting.set(false);
+    rig.flow.scenes_ticked();
+    assert_eq!(rig.calls(), ["tune stars"], "the picture shows: its music with it");
+    rig.flow.scenes_ticked();
+    assert!(rig.calls().is_empty(), "once");
+}
+
+#[test]
+fn a_scene_dropped_before_it_showed_leaves_the_lobby_ungreeted() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动小鹿"], &[])), Ok(lobby(&["心动小鹿"], &[]))]);
+    rig.slow.slow.set(true);
+    rig.press(0.0);
+    rig.calls();
+    rig.slow.slow.set(false);
+    // Checked again before the picture was made: the scene comes down unseen, its music never started.
+    rig.press(5.0);
+    rig.flow.scenes_ticked();
+    assert_eq!(rig.calls(), ["overlay checking", "overlay Liked Screen 0", "scene stars Screen", "tune stars"], "greeted now, with its music");
+}
+
+#[test]
+fn the_slow_scenes_that_may_play_are_made_ahead_when_nothing_else_runs() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动小鹿"], &[]))]);
+    rig.store.borrow_mut().set_me(&Scenes { keys: vec!["lyre".into(), "stars".into()], random: false }).unwrap();
+    let screen = || Rect { x: 0, y: 0, w: 2560, h: 1440 };
+    rig.flow.warm_ahead_soon(0.0);
+    rig.flow.warm_ahead_when_due(2.9, screen);
+    assert!(rig.calls().is_empty(), "a moment after the start");
+    rig.flow.warm_ahead_when_due(3.0, screen);
+    assert_eq!(rig.calls(), ["ahead lyre 2560,1440 732,999"], "竖琴清风 only, for the screen with the button where a lobby puts it");
+    rig.flow.warm_ahead_when_due(10.0, screen);
+    assert!(rig.calls().is_empty(), "once");
+
+    // A lobby shown: made again for where it plays them, once its check and scene are done.
+    rig.press(20.0);
+    rig.calls();
+    rig.flow.warm_ahead_when_due(23.0, screen);
+    assert!(rig.calls().is_empty(), "not while a scene plays over the game");
+    rig.playing.set(false);
+    rig.flow.warm_ahead_when_due(26.0, screen);
+    assert_eq!(rig.calls(), ["ahead lyre 1920,1080 100,100"]);
+
+    // Another being made: tried again a while after.
+    rig.slow.busy_making.set(true);
+    rig.flow.warm_ahead_soon(30.0);
+    rig.flow.warm_ahead_when_due(33.0, screen);
+    rig.slow.busy_making.set(false);
+    rig.flow.warm_ahead_when_due(35.0, screen);
+    assert!(rig.calls().is_empty());
+    rig.flow.warm_ahead_when_due(36.0, screen);
+    assert_eq!(rig.calls(), ["ahead lyre 1920,1080 100,100"]);
+}
+
+#[test]
+fn in_basic_mode_nothing_is_made_ahead() {
+    let mut rig = Rig::new(Mode { safe: true, ..full() }, Vec::new());
+    rig.store.borrow_mut().set_me(&Scenes { keys: vec!["claw".into()], random: false }).unwrap();
+    rig.flow.warm_ahead_soon(0.0);
+    rig.flow.warm_ahead_when_due(3.0, || Rect { x: 0, y: 0, w: 1920, h: 1080 });
+    assert!(rig.calls().is_empty(), "no scene over the game in 基础模式");
 }

@@ -17,6 +17,16 @@ pub fn make(key: &str, stage: &Stage) -> Option<Box<dyn stage::scene::Scene + Se
     stage::scene::make(key, &placement(stage).stage())
 }
 
+/// How far the button may sit from where a scene made ahead left it bare, in pixels, for that scene to play.
+const NEAR_PX: i32 = 12;
+
+/// Whether a scene made ahead for `ahead` fits `wanted`: the same game screen, and the button where it left it bare
+/// (LoveBorder.warm_ahead's size check; this one keeps the button clear too).
+pub fn fits(ahead: &Stage, wanted: &Stage) -> bool {
+    let (a, b) = (ahead.button, wanted.button);
+    ahead.game == wanted.game && [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h].iter().all(|d| d.abs() <= NEAR_PX)
+}
+
 #[cfg(windows)]
 pub use self::windows::StageScenes;
 
@@ -31,6 +41,18 @@ mod windows {
     use std::time::Instant;
 
     type Made = Option<Box<dyn Scene + Send>>;
+
+    /// A scene whose pictures take a while, made ahead for where a lobby will play it (LoveBorder._ahead).
+    struct Ahead {
+        key: String,
+        stage: Stage,
+        state: AheadState,
+    }
+
+    enum AheadState {
+        Making(Receiver<Made>),
+        Made(Box<dyn Scene + Send>),
+    }
 
     /// Frames timed for the log at each scene's start.
     const TIMED: usize = 5;
@@ -56,6 +78,8 @@ mod windows {
         playing: Option<Playing>,
         /// A scene whose pictures take long to make (clock::WARMED), made on a thread, and where it will play.
         warming: Option<(Receiver<Made>, Stage, String)>,
+        /// Those made ahead, before any lobby asks (one made at a time).
+        ahead: Vec<Ahead>,
         /// The path this PC needs (a Composition that showed nothing): kept for the session.
         path: Option<Path>,
         notes: Vec<String>,
@@ -109,29 +133,66 @@ mod windows {
             Err(format!("no GPU: {}", why.join("; ")))
         }
 
+        /// Makes a scene whose pictures take 0.6 to 2.5 s on a thread, on the same device.
+        fn make_off_thread(&self, key: &str, stage: &Stage) -> Result<Receiver<Made>, String> {
+            let Some(gpu) = self.gpu.as_ref() else { return Err("no GPU".into()) };
+            let inner = super::placement(stage).stage();
+            let gpu = Gpu { instance: gpu.instance.clone(), adapter: gpu.adapter.clone(), device: gpu.device.clone(), queue: gpu.queue.clone() };
+            let (sender, made) = channel();
+            let made_key = key.to_string();
+            std::thread::Builder::new()
+                .name("SceneWarm".into())
+                .spawn(move || {
+                    let _ = sender.send(stage::scene::make_on(&made_key, &inner, &gpu));
+                })
+                .map_err(|error| error.to_string())?;
+            Ok(made)
+        }
+
+        /// Those made ahead: done ones kept, failed ones dropped.
+        fn tick_ahead(&mut self) {
+            let mut failed = Vec::new();
+            for ahead in &mut self.ahead {
+                let AheadState::Making(made) = &ahead.state else { continue };
+                match made.try_recv() {
+                    Ok(Some(scene)) => ahead.state = AheadState::Made(scene),
+                    Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => failed.push(ahead.key.clone()),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+            }
+            for key in failed {
+                self.note(format!("Scene {key}: not made ahead"));
+                self.ahead.retain(|ahead| ahead.key != key);
+            }
+        }
+
         fn start(&mut self, key: &str, stage: Stage) -> Result<(), String> {
             self.open_gpu()?;
-            let Some(gpu) = self.gpu.as_ref() else { return Ok(()) };
-            let inner = super::placement(&stage).stage();
+            if self.gpu.is_none() {
+                return Ok(());
+            }
             if stage::clock::WARMED.contains(&key) {
-                // Its pictures take 0.6 to 2.5 s: made on a thread, on the same device.
-                let gpu = Gpu {
-                    instance: gpu.instance.clone(),
-                    adapter: gpu.adapter.clone(),
-                    device: gpu.device.clone(),
-                    queue: gpu.queue.clone(),
-                };
-                let (sender, made) = channel();
-                let made_key = key.to_string();
-                std::thread::Builder::new()
-                    .name("SceneWarm".into())
-                    .spawn(move || {
-                        let _ = sender.send(stage::scene::make_on(&made_key, &inner, &gpu));
-                    })
-                    .map_err(|error| error.to_string())?;
+                self.tick_ahead();
+                if let Some(at) = self.ahead.iter().position(|ahead| ahead.key == key && super::fits(&ahead.stage, &stage)) {
+                    let ahead = self.ahead.remove(at);
+                    match ahead.state {
+                        AheadState::Made(scene) => {
+                            self.note(format!("Scene {key}: made ahead, shown at once"));
+                            return self.install(key, scene, stage);
+                        }
+                        AheadState::Making(made) => {
+                            self.note(format!("Scene {key}: being made ahead, shown once made"));
+                            self.warming = Some((made, stage, key.to_string()));
+                            return Ok(());
+                        }
+                    }
+                }
+                let made = self.make_off_thread(key, &stage)?;
                 self.warming = Some((made, stage, key.to_string()));
                 return Ok(());
             }
+            let Some(gpu) = self.gpu.as_ref() else { return Ok(()) };
+            let inner = super::placement(&stage).stage();
             match stage::scene::make_on(key, &inner, gpu) {
                 Some(scene) => self.install(key, scene, stage),
                 None => Err("this version has no such scene".into()),
@@ -301,6 +362,7 @@ mod windows {
         }
 
         fn tick(&mut self) {
+            self.tick_ahead();
             if let Some((made, stage, key)) = &self.warming {
                 match made.try_recv() {
                     Ok(scene) => {
@@ -377,6 +439,32 @@ mod windows {
         fn feed_into(&mut self, feed: Feed) {
             self.feed = feed;
         }
+
+        fn waiting(&self) -> bool {
+            self.warming.is_some()
+        }
+
+        fn warm_ahead(&mut self, scene_key: &str, stage: Stage) -> bool {
+            if self.ahead.iter().any(|ahead| ahead.key == scene_key && super::fits(&ahead.stage, &stage)) {
+                return true;
+            }
+            if self.ahead.iter().any(|ahead| matches!(ahead.state, AheadState::Making(_))) {
+                return false;
+            }
+            if let Err(error) = self.open_gpu() {
+                self.note(format!("Scene {scene_key}: not made ahead: {error}"));
+                return true;
+            }
+            self.ahead.retain(|ahead| ahead.key != scene_key);
+            match self.make_off_thread(scene_key, &stage) {
+                Ok(made) => {
+                    self.note(format!("Scene {scene_key}: made ahead for {:?}", super::xywh(stage.game)));
+                    self.ahead.push(Ahead { key: scene_key.to_string(), stage, state: AheadState::Making(made) });
+                }
+                Err(error) => self.note(format!("Scene {scene_key}: not made ahead: {error}")),
+            }
+            true
+        }
     }
 }
 
@@ -397,6 +485,19 @@ mod tests {
         assert_eq!((inner.width, inner.height), (1920.0, 1080.0));
         // 28 points either side of the button, 30 above it, down to the bottom of the game.
         assert_eq!(inner.gap, [549.0 - 28.0, 749.0 - 30.0, 556.0 + 56.0, 1080.0 - 749.0 + 30.0]);
+    }
+
+    #[test]
+    fn a_scene_made_ahead_plays_on_the_same_screen_with_the_button_where_it_left_it_bare() {
+        let made = stage();
+        let moved = |dx: i32, dw: i32| Stage { button: Rect { x: made.button.x + dx, w: made.button.w + dw, ..made.button }, ..made };
+        assert!(fits(&made, &made));
+        assert!(fits(&made, &moved(12, -12)), "a lobby's button found a few pixels off");
+        assert!(!fits(&made, &moved(13, 0)), "too far: the scene would cover it");
+        assert!(!fits(&made, &moved(0, 20)));
+        let other_screen = Stage { game: Rect { x: 0, ..made.game }, ..made };
+        assert!(!fits(&made, &other_screen));
+        assert!(fits(&made, &Stage { target: Target::Stream, ..made }), "made the same for 直播画面");
     }
 
     #[test]

@@ -49,10 +49,10 @@ impl Flow {
             game_area: Some(game),
             ..CheckResult::default()
         };
-        self.ports.player.play_tune(scene);
         self.ports.overlay.dress(scene);
         self.ports.overlay.show(button, &marks, Look::Liked, Target::Screen);
         self.ports.scenes.play(scene, Stage { game, button, target: Target::Screen });
+        self.tune_with_scene(scene);
         self.quick_until = Some(now + stage::clock::duration(scene));
         self.log.push(format!("场景 hotkey: {scene} plays over {where_}."));
         true
@@ -62,7 +62,7 @@ impl Flow {
     pub fn end_quick(&mut self) {
         if self.quick_until.take().is_some() {
             self.ports.overlay.hide();
-            self.ports.scenes.stop();
+            self.stop_scene();
         }
     }
 }
