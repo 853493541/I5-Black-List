@@ -328,6 +328,15 @@ impl Runner {
         }
     }
 
+    /// The version was not installed after all (ui.py _update_skipped, _quiet_update_failed): 跳过 or 前往下载 closed
+    /// 正在更新, or the download in the tray failed. It is offered as 有更新 to try again, 发现新版本 opening under it the
+    /// first time; the next start tries too.
+    pub fn offer_again(&mut self) {
+        let Some(version) = self.offer.as_ref().map(|release| release.version.clone()) else { return };
+        self.log.info(&format!("Update: {version} offered again as 有更新."));
+        self.announce_due |= self.update_talk.offer(&version);
+    }
+
     /// 检查更新 in 设置 (ui.py _check_updates_now): once 有更新 is up it installs that version; otherwise a look now,
     /// whose answer shows beside the button. A copy run from source cannot update, and says so.
     pub fn check_updates_now(&mut self) {

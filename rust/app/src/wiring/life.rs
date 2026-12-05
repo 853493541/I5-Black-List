@@ -106,6 +106,13 @@ impl UpdateTalk {
         self.asked && self.look.is_some()
     }
 
+    /// The version is offered as 有更新 (ui.py _offer_update): whether 发现新版本 is to open, the first time it is.
+    pub fn offer(&mut self, version: &str) -> bool {
+        let announce = self.announced.as_deref() != Some(version);
+        self.announced = Some(version.to_string());
+        announce
+    }
+
     pub fn say(&mut self, note: &str, warn: bool) {
         self.note = note.to_string();
         self.warn = warn;
@@ -120,9 +127,7 @@ impl UpdateTalk {
                 if updating {
                     UpdateThen::Nothing
                 } else if look == UpdateLook::Offer {
-                    let announce = self.announced.as_deref() != Some(release.version.as_str());
-                    self.announced = Some(release.version.clone());
-                    UpdateThen::Offer { announce }
+                    UpdateThen::Offer { announce: self.offer(&release.version) }
                 } else {
                     UpdateThen::Install
                 }

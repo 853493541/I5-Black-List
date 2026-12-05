@@ -32,6 +32,8 @@ pub struct UpdatePort {
     /// 深色 as the main window is (main.rs sets it each turn), and as the dialog was last filled.
     pub dark: bool,
     filled_dark: bool,
+    /// Words for the toast (ui._say): 更新没装上 when the update did not go in after its restarts. main.rs says them.
+    pub said: Vec<String>,
 }
 
 impl UpdatePort {
@@ -99,11 +101,15 @@ impl UpdatePort {
                     Install::Staged => {
                         self.quiet = false;
                         // In the tray: 有更新 tries again if the restart cannot happen; so does the next start.
-                        crate::ui_wiring::restart_after(runner, 0, true);
+                        if !crate::ui_wiring::restart_after(runner, 0, true) {
+                            self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
+                        }
                     }
                     Install::Failed(error) => {
                         self.quiet = false;
                         runner.log.info(&format!("Update in the tray failed: {}", error.message()));
+                        // 有更新 tries again; so does the next start.
+                        runner.offer_again();
                     }
                     Install::Progress(..) => {}
                 }
@@ -153,16 +159,19 @@ impl UpdatePort {
                 }
             }
             Effect::RestartAfter(ms) => {
+                // Restarted into this version too often already and it did not go in: the toast says so, and
+                // 正在重启… stays as it is (ui._restart_for_update).
                 if !crate::ui_wiring::restart_after(runner, ms, self.in_tray) {
-                    if let Some((dialog, _)) = self.open.as_mut() {
-                        dialog.failed(crate::ui_wiring::UPDATE_STUCK);
-                    }
+                    self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
                 }
             }
             Effect::OpenUrl(url) => crate::ui_wiring::open_url(&url),
             Effect::Close => {
                 if let Some((_, window)) = self.open.take() {
                     let _ = window.hide();
+                    // 跳过 or 前往下载: this version goes on, with 有更新 to try again (ui._update_skipped).
+                    runner.log.info("Update: not installed: the window was closed (跳过 or 前往下载).");
+                    runner.offer_again();
                 }
             }
             Effect::Nudge => {
@@ -246,5 +255,33 @@ mod tests {
         assert!(port.open.is_none(), "a copy run from source closes on ×");
         port.open(&mut runner);
         assert!(port.open.is_some(), "有更新 works again");
+    }
+
+    #[test]
+    fn a_version_not_installed_is_offered_again_and_announced_once() {
+        crate::shots::init();
+        let main = crate::MainWindow::new().unwrap();
+        crate::ui_dialogs::set_host(main.window());
+        let (mut runner, _dir) = offering();
+        let mut port = UpdatePort::default();
+        // Found at start, it went straight to 正在更新; closed there, it is 有更新 with 发现新版本 under it.
+        port.open(&mut runner);
+        port.presses.borrow_mut().push(Press::Close);
+        port.pump(&mut runner);
+        assert!(port.open.is_none());
+        assert!(runner.take_announce_due(), "发现新版本 opens the first time");
+        port.open(&mut runner);
+        port.presses.borrow_mut().push(Press::Close);
+        port.pump(&mut runner);
+        assert!(!runner.announce_due(), "once per version");
+    }
+
+    #[test]
+    fn a_failed_download_in_the_tray_is_offered_again() {
+        let (mut runner, _dir) = offering();
+        let mut port = UpdatePort { quiet: true, ..UpdatePort::default() };
+        runner.install_events.push(Install::Failed(data::update::UpdateError::NoConnection));
+        port.pump(&mut runner);
+        assert!(!port.quiet && runner.announce_due(), "有更新 and 发现新版本");
     }
 }

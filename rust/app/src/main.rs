@@ -383,6 +383,9 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             pages.say_settings(&words);
         }
         updates.pump(&mut pumped.borrow_mut());
+        for text in std::mem::take(&mut updates.said) {
+            pages.say(&text);
+        }
         // A move or a resize is saved once the window stands still (ui.py _geometry_timer).
         if let Some(window) = shown.upgrade() {
             let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
