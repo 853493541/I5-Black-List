@@ -639,3 +639,46 @@ fn a_dialog_shows_the_main_window_dimmed_behind_its_card() {
         ui.window.show().unwrap();
     }
 }
+
+/// ui_header.CheckPanel.eventFilter: a click outside the open panel (or 发现新版本) closes it and still does what it
+/// was on, so a tab switches at once; on the panel's own pill it only closes it.
+#[test]
+fn a_click_outside_the_panel_closes_it_and_still_reaches_the_tab() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    let (ui, _store) = ui_with_store();
+    ui.window.set_page(1);
+    ui.refresh();
+    crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    let window = ui.window.window();
+    let click = |x: f32, y: f32| {
+        let position = LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    };
+    // 记录, the first tab, from 黑名单 with the panel open.
+    let tab = (28..300).step_by(4).find(|x| {
+        ui.window.set_page(1);
+        ui.window.set_panel_open(true);
+        click(*x as f32, 42.0);
+        ui.window.get_page() == 0
+    });
+    assert!(tab.is_some(), "the click on 记录 reached the tab");
+    assert!(!ui.window.get_panel_open(), "and closed the panel");
+    // The 检查 pill: a click opens the panel, the next closes it and leaves it closed.
+    ui.window.set_panel_open(false);
+    let pill = (500..876).rev().step_by(4).find(|x| {
+        click(*x as f32, 42.0);
+        ui.window.get_panel_open()
+    });
+    let pill = pill.expect("the 检查 pill") as f32;
+    click(pill, 42.0);
+    assert!(!ui.window.get_panel_open(), "the pill closes its own panel");
+    // 发现新版本 open: a click on 记录 switches too.
+    ui.window.set_has_update(true);
+    ui.window.set_page(1);
+    ui.window.set_update_open(true);
+    click(tab.unwrap() as f32, 42.0);
+    assert_eq!(ui.window.get_page(), 0);
+    assert!(!ui.window.get_update_open());
+}

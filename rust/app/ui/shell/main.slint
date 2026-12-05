@@ -217,8 +217,27 @@ export component MainWindow inherits Window {
         pressed(key) => { settings-pressed(key); }
     }
 
-    // A click anywhere else in the window closes the panel, as a menu does.
-    if panel-open: TouchArea { clicked => { panel-open = false; } }
+    // A click anywhere else in the window closes the open card (the panel or 发现新版本) and still does what it was on
+    // (ui_header.CheckPanel.eventFilter lets the press through: a tab switches, a button works). On the card's own pill it
+    // only closes it, as the pill's toggle does. Down turns this off first, so the press goes on to what lies under it.
+    property <length> row-x: header.x + right.x;
+    property <length> row-y: header.y + right.y;
+    function on-anchor(x: length, y: length) -> bool {
+        if y < row-y || y > row-y + right.height { return false; }
+        if panel-open { return x >= row-x + pill.x && x <= row-x + pill.x + pill.width; }
+        // 有更新 is the row's first item, 8 px left of the pill.
+        return x >= row-x && x <= row-x + pill.x - 8px;
+    }
+    outside := TouchArea {
+        enabled: panel-open || (update-open && has-update);
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && !on-anchor(self.mouse-x, self.mouse-y) {
+                panel-open = false;
+                update-open = false;
+            }
+        }
+        clicked => { panel-open = false; update-open = false; }
+    }
     if panel-open: CheckCard {
         // Its right edge under the pill's, kept inside the window; 6 px under it.
         x: max(0px, min(header.x + right.x + pill.x + pill.width - self.width, root.width - self.width));
@@ -244,8 +263,7 @@ export component MainWindow inherits Window {
         stream-guide => { stream-guide(); }
     }
 
-    // 发现新版本: a click anywhere else closes it; 稍后 closes it; 立即更新 installs (update-clicked).
-    if update-open && has-update: TouchArea { clicked => { update-open = false; } }
+    // 发现新版本: a click anywhere else closes it (outside, above); 稍后 closes it; 立即更新 installs (update-clicked).
     if update-open && has-update: UpdateOfferCard {
         // Its right edge under 有更新's (8 px left of the 检查 pill), kept inside the window; 6 px under it.
         x: max(0px, min(header.x + right.x + pill.x - 8px - self.width, root.width - self.width));
