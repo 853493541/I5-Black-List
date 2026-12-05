@@ -10,6 +10,7 @@ pub mod atlas;
 pub mod formula;
 pub mod gpu;
 pub mod heart;
+pub mod hook;
 pub mod light;
 pub mod prim;
 pub mod text;

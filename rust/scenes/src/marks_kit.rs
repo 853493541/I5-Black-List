@@ -220,17 +220,50 @@ pub fn along_rounded(r: RectF, radius: f64, share: f64) -> (f64, f64) {
 
 /// light.mask: what white pens (or fills, for None) cover of each of `w` by `h` pixels, 0..1, drawn through `at`.
 pub fn coverage(w: usize, h: usize, at: Transform, marks: &[(&Path, Option<Stroke>)]) -> Vec<f32> {
-    let Some(mut pm) = Pixmap::new(w as u32, h as u32) else { return vec![0.0; w * h] };
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(255, 255, 255, 255);
-    paint.anti_alias = true;
+    let Some(mut ink) = Ink::new(w, h, at) else { return vec![0.0; w * h] };
     for (path, pen) in marks {
         match pen {
-            Some(pen) => pm.stroke_path(path, &paint, pen, at, None),
-            None => pm.fill_path(path, &paint, FillRule::Winding, at, None),
+            Some(pen) => ink.stroke(path, pen, 1.0),
+            None => ink.fill(path, 1.0),
         }
     }
-    pm.pixels().iter().map(|p| f32::from(p.alpha()) / 255.0).collect()
+    ink.coverage()
+}
+
+/// A mask being drawn as light.mask's painter draws it: white pens and fills at an alpha through `at`, cut with
+/// Clear; then how much of each pixel it covers.
+pub struct Ink {
+    pm: Pixmap,
+    at: Transform,
+}
+
+impl Ink {
+    pub fn new(w: usize, h: usize, at: Transform) -> Option<Ink> {
+        Some(Ink { pm: Pixmap::new(w as u32, h as u32)?, at })
+    }
+
+    fn paint(alpha: f32, blend_mode: BlendMode) -> Paint<'static> {
+        let mut paint = Paint { anti_alias: true, blend_mode, ..Paint::default() };
+        paint.set_color(Color::from_rgba(1.0, 1.0, 1.0, alpha.clamp(0.0, 1.0)).unwrap_or(Color::WHITE));
+        paint
+    }
+
+    pub fn stroke(&mut self, path: &Path, pen: &Stroke, alpha: f32) {
+        self.pm.stroke_path(path, &Self::paint(alpha, BlendMode::SourceOver), pen, self.at, None);
+    }
+
+    pub fn fill(&mut self, path: &Path, alpha: f32) {
+        self.pm.fill_path(path, &Self::paint(alpha, BlendMode::SourceOver), FillRule::Winding, self.at, None);
+    }
+
+    /// CompositionMode_Clear over `rect` (in the drawing's own units).
+    pub fn clear(&mut self, rect: tiny_skia::Rect) {
+        self.pm.fill_rect(rect, &Self::paint(1.0, BlendMode::Clear), self.at, None);
+    }
+
+    pub fn coverage(&self) -> Vec<f32> {
+        self.pm.pixels().iter().map(|p| f32::from(p.alpha()) / 255.0).collect()
+    }
 }
 
 /// A pen `width` wide with these ends and joins (QPen).
