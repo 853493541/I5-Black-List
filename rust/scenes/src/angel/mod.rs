@@ -8,6 +8,7 @@ mod atlas;
 mod frame;
 mod gild;
 mod glass;
+pub mod hook;
 pub mod gpu;
 mod light;
 mod lines;

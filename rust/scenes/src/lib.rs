@@ -31,6 +31,7 @@ pub mod np;
 pub fn look(key: &str, assets: &std::path::Path) -> overlay::Look {
     match key {
         "lyre" => lyre::hook::look(),
+        "angel" | "champagne" => angel::hook::look(),
         "claw" => claw::hook::look(assets.to_path_buf()),
         "lace" | "ice" | "stars" => overlay::look_for(key),
         _ => classic::hook::look(),

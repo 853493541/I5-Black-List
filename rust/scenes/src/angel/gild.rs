@@ -82,10 +82,15 @@ fn mask(rect: Rect, lines: &[&Line], at: f64, u: f64) -> Grid {
 
 /// angel._gild: lines as raised gold wire with a soft shadow under them; px is pixels to the unit.
 fn gild(cover: &Grid, px: f64) -> Pic {
+    gild_shaded(cover, px, 0.55)
+}
+
+/// angel._gild with its shadow as strong as asked (the marks' frame uses 0.5).
+pub(super) fn gild_shaded(cover: &Grid, px: f64, shadow: f32) -> Pic {
     let height = blur(cover, (0.8 * px).max(0.6));
     let color = metal(&height, (2.6 * px) as f32, 1.0);
     let soft = blur(cover, (1.1 * px).max(0.6));
-    let under = shift(&soft, pyround(1.2 * px).max(1), pyround(0.5 * px)).zip(cover, |s, c| s * 0.55 * (1.0 - c));
+    let under = shift(&soft, pyround(1.2 * px).max(1), pyround(0.5 * px)).zip(cover, |s, c| s * shadow * (1.0 - c));
     let dark = rgb("#1e1004");
     let total = |i: usize| cover.v[i] + under.v[i];
     picture(cover.w, cover.h, |i| std::array::from_fn(|k| (color[i][k] * cover.v[i] + dark[k] * under.v[i]) / total(i).max(1e-4)), total)

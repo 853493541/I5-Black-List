@@ -8,18 +8,23 @@ use std::sync::{Arc, Mutex};
 use overlay::canvas::Canvas;
 use overlay::paint::{hex, RectF};
 use tiny_skia::{
-    Color, FillRule, FilterQuality, GradientStop, IntSize, LineCap, LinearGradient, Paint, Path, PathBuilder, Pixmap,
+    BlendMode, Color, FillRule, FilterQuality, GradientStop, IntSize, LineCap, LinearGradient, Paint, Path, PathBuilder, Pixmap,
     PixmapPaint, Point, RadialGradient, Shader, SpreadMode, Stroke, Transform,
 };
 
 /// Pictures made once for their key (a mark's size and sharpness), at most a couple of dozen kept.
-#[derive(Default)]
-pub struct Made {
-    kept: Mutex<HashMap<String, Arc<Pixmap>>>,
+pub struct Made<T = Pixmap> {
+    kept: Mutex<HashMap<String, Arc<T>>>,
 }
 
-impl Made {
-    pub fn get(&self, key: String, make: impl FnOnce() -> Option<Pixmap>) -> Option<Arc<Pixmap>> {
+impl<T> Default for Made<T> {
+    fn default() -> Self {
+        Self { kept: Mutex::new(HashMap::new()) }
+    }
+}
+
+impl<T> Made<T> {
+    pub fn get(&self, key: String, make: impl FnOnce() -> Option<T>) -> Option<Arc<T>> {
         let mut kept = self.kept.lock().ok()?;
         if !kept.contains_key(&key) {
             if kept.len() > 24 {
@@ -44,9 +49,17 @@ pub fn col(color: &str, alpha: f64) -> Color {
 
 /// drawImage(rect, image), smooth, at an opacity.
 pub fn lay(c: &mut Canvas, rect: RectF, pm: &Pixmap, opacity: f32) {
+    lay_as(c, rect, pm, opacity, BlendMode::SourceOver);
+}
+
+/// drawImage(rect, image) in a composition mode (Plus: light added to what is under).
+pub fn lay_as(c: &mut Canvas, rect: RectF, pm: &Pixmap, opacity: f32, blend_mode: BlendMode) {
+    if opacity <= 0.0 {
+        return;
+    }
     let (sx, sy) = (rect.w / pm.width() as f32, rect.h / pm.height() as f32);
     let at = Transform::from_row(sx, 0.0, 0.0, sy, rect.x, rect.y).post_concat(c.transform());
-    let paint = PixmapPaint { opacity, quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
+    let paint = PixmapPaint { opacity: opacity.min(1.0), blend_mode, quality: FilterQuality::Bilinear };
     c.pixmap.draw_pixmap(0, 0, pm.as_ref(), &paint, at, c.clip.as_ref());
 }
 
@@ -78,6 +91,13 @@ pub fn star(c: &mut Canvas, x: f64, y: f64, r: f64, color: &str, alpha: f64, thi
     if let Some(path) = pb.finish() {
         c.fill(&path, Shader::SolidColor(col(color, alpha)));
     }
+}
+
+/// A round gradient from `centre` out to `r` through (at, color) stops (QRadialGradient).
+pub fn radial(centre: (f64, f64), r: f64, stops: &[(f32, Color)]) -> Shader<'static> {
+    let list = stops.iter().map(|&(at, c)| GradientStop::new(at, c)).collect();
+    let p = Point::from_xy(centre.0 as f32, centre.1 as f32);
+    RadialGradient::new(p, p, r as f32, list, SpreadMode::Pad, Transform::identity()).unwrap_or(Shader::SolidColor(stops[0].1))
 }
 
 /// A gradient between two points through (at, color) stops, spread as asked.

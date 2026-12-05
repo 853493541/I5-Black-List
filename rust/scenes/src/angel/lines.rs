@@ -64,12 +64,12 @@ fn arc(cx: f64, cy: f64, r: f64, a0: f64, a1: f64, count: usize) -> Vec<Pt> {
     }).collect()
 }
 
-fn circle(cx: f64, cy: f64, r: f64, count: usize) -> Vec<Pt> {
+pub(super) fn circle(cx: f64, cy: f64, r: f64, count: usize) -> Vec<Pt> {
     arc(cx, cy, r, -PI / 2.0, 1.5 * PI, count)
 }
 
 /// A foil (trefoil, quatrefoil...): lobes round arcs inside r, meeting in cusps; one lobe at turn.
-fn foil(cx: f64, cy: f64, r: f64, lobes: usize, turn: f64) -> Vec<Pt> {
+pub(super) fn foil(cx: f64, cy: f64, r: f64, lobes: usize, turn: f64) -> Vec<Pt> {
     let (d, n) = (r * 0.5, lobes * 24);
     let b = r - d;
     (0..=n).map(|i| {
@@ -104,7 +104,7 @@ fn offset(points: &[Pt], d: f64) -> Vec<Pt> {
     }).collect()
 }
 
-fn scroll(start: Pt, heading: f64, length: f64, turn: f64) -> Vec<Pt> {
+pub(super) fn scroll(start: Pt, heading: f64, length: f64, turn: f64) -> Vec<Pt> {
     let mut out = vec![start];
     let (mut x, mut y) = (start[0], start[1]);
     for i in 1..=48 {
