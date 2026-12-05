@@ -189,6 +189,9 @@ pub enum NoticeKind {
 
 /// The corner message (app/src/notices).
 pub trait Notice {
+    /// A check was asked for (ui._start's _notice_screen): its messages go on the screen the pointer is on now, the
+    /// result on the screen of the lobby's button once it is found.
+    fn pressed(&mut self) {}
     /// The 黑名单 players and 嘉宾 of the result about to be shown (the cards name them).
     fn people(&mut self, _result: &CheckResult, _likes: &[String]) {}
     /// One turn of the window's timer.

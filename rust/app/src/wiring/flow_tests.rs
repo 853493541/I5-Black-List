@@ -35,6 +35,9 @@ impl Overlay for Fake {
 }
 
 impl Notice for Fake {
+    fn pressed(&mut self) {
+        self.note("notice pressed".into());
+    }
     fn show(&mut self, kind: NoticeKind) {
         self.note(format!("notice {kind:?}"));
     }
@@ -188,7 +191,12 @@ impl Rig {
         self.drive(job, now);
     }
 
+    /// What was shown and played, without the press noted for the corner message's screen.
     fn calls(&self) -> Vec<String> {
+        self.all_calls().into_iter().filter(|call| call != "notice pressed").collect()
+    }
+
+    fn all_calls(&self) -> Vec<String> {
         std::mem::take(&mut *self.calls.borrow_mut())
     }
 }
@@ -489,6 +497,17 @@ fn no_lobby_leaves_the_pill_as_it_was_and_shows_the_corner_message() {
     rig.press(0.0);
     assert_eq!(rig.flow.problem, None);
     assert!(rig.calls().iter().any(|call| *call == "notice Missing"), "没有找到大厅 in 完整模式 too");
+}
+
+/// ui._start's _notice_screen: every check asked for, in 完整模式 too, notes where it was asked, so its messages go on
+/// that screen; the second look is not asked for again.
+#[test]
+fn the_press_is_noted_for_the_messages_screen_once_per_check() {
+    let mut rig = Rig::new(full(), vec![Ok(no_lobby()), Ok(no_lobby())]);
+    rig.press(0.0);
+    let calls = rig.all_calls();
+    assert_eq!(calls.iter().filter(|call| *call == "notice pressed").count(), 1, "{calls:?}");
+    assert_eq!(calls.first().map(String::as_str), Some("notice pressed"), "before anything is shown");
 }
 
 struct Panics;

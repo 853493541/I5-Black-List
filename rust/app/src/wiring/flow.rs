@@ -251,6 +251,8 @@ impl Flow {
         self.busy = true;
         self.check_started = Some(now);
         if !self.rescan {
+            // 没有找到大厅 in 完整模式 too comes on the screen the press was made on.
+            self.ports.notice.pressed();
             if let (true, Some(Target::Screen), Some((_, button))) = (self.panel_shown, self.mode.target(), self.last_game) {
                 // The marks up turn into 检查中 at once.
                 self.ports.overlay.checking(button);
