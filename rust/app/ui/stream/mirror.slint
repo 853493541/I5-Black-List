@@ -9,6 +9,8 @@ export struct MirrorMark {
     y: length,
     width: length,
     height: length,
+    // 0 to 1: the red glow breathes and fades (ui_stream.paintEvent copies its windowOpacity); the rest is 1.
+    opacity: float,
 }
 
 export component StreamMirrorWindow inherits Window {
@@ -24,5 +26,6 @@ export component StreamMirrorWindow inherits Window {
         height: mark.height;
         source: mark.picture;
         image-fit: fill;
+        opacity: mark.opacity;
     }
 }

@@ -212,7 +212,10 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let mut parts = assemble(&store, install.as_deref(), &log, seed());
     parts.ports.notice = Box::new(corner_port::CornerPort::new());
     let screen_marks = std::mem::replace(&mut parts.ports.overlay, Box::new(app::wiring::stubs::Quiet));
-    parts.ports.overlay = Box::new(stream_marks::WithStream::new(screen_marks, store.clone(), app::wiring::startup::AppLog::open(&root)));
+    // 直播画面 copies the 嘉宾 scene as it plays (ui_stream._borders).
+    let scene_feed = app::wiring::scene_feed::Feed::default();
+    parts.ports.scenes.feed_into(scene_feed.clone());
+    parts.ports.overlay = Box::new(stream_marks::WithStream::new(screen_marks, store.clone(), app::wiring::startup::AppLog::open(&root), scene_feed));
     // Whether there is a tray, not whether its icon is up yet: at 开机启动 the taskbar may come after the app.
     let tray_visible = parts.tray.exists();
     // The real app's run is the only one that makes a sound (ui_music.allow_sound); BLACKLIST_DETECT_SILENT=1 keeps a

@@ -161,6 +161,8 @@ pub trait ScenePlayer {
     fn covers_screen(&self) -> bool {
         false
     }
+    /// Where 直播画面 takes the scene's frames from while 直播模式 is on (ui_stream._borders).
+    fn feed_into(&mut self, _feed: super::scene_feed::Feed) {}
 }
 
 /// The sound (the sound crate, in `sound`). Silent until `allow_sound` is called, which only the real app does (ui_music.allow_sound).

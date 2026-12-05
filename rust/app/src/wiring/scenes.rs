@@ -22,6 +22,7 @@ pub use self::windows::StageScenes;
 
 #[cfg(windows)]
 mod windows {
+    use super::super::scene_feed::{Feed, Headless, SceneShot, EVERY_MS};
     use super::super::stubs::{ScenePlayer, Stage, Target};
     use stage::paint::{Adapter, Gpu};
     use stage::scene::{shoot_into, Scene};
@@ -58,6 +59,17 @@ mod windows {
         /// The path this PC needs (a Composition that showed nothing): kept for the session.
         path: Option<Path>,
         notes: Vec<String>,
+        /// 基础模式 with 直播模式: the scene drawn offscreen only, for 直播画面.
+        streamed: Option<Streamed>,
+        /// 直播画面's copy of the scene, and when it last took a frame.
+        feed: Feed,
+        fed_at: Option<Instant>,
+    }
+
+    struct Streamed {
+        key: String,
+        headless: Headless,
+        since: Instant,
     }
 
     /// Draws the scene at t: its shapes, and the picture a scene that paints itself hands over.
@@ -121,9 +133,49 @@ mod windows {
                 return Ok(());
             }
             match stage::scene::make_on(key, &inner, gpu) {
-                Some(scene) => self.show(key, scene, stage),
+                Some(scene) => self.install(key, scene, stage),
                 None => Err("this version has no such scene".into()),
             }
+        }
+
+        /// The scene made: over the game, or in 基础模式 with 直播模式 only into 直播画面 (drawn offscreen).
+        fn install(&mut self, key: &str, scene: Box<dyn Scene + Send>, stage: Stage) -> Result<(), String> {
+            if stage.target == Target::Screen {
+                return self.show(key, scene, stage);
+            }
+            let Some(gpu) = self.gpu.as_ref() else { return Err("no GPU".into()) };
+            let area = super::xywh(stage.game);
+            let headless = Headless::new(gpu, scene, area);
+            self.note(format!("Scene {key}: playing only into 直播画面 (基础模式) at {area:?} on {}", gpu.name()));
+            self.streamed = Some(Streamed { key: key.into(), headless, since: Instant::now() });
+            self.fed_at = None;
+            Ok(())
+        }
+
+        /// Whether 直播画面 wants a new frame now (ui_stream.FRAME_MS apart).
+        fn feed_due(&self) -> bool {
+            self.feed.borrow().wanted && self.fed_at.is_none_or(|at| at.elapsed().as_millis() >= EVERY_MS)
+        }
+
+        fn fed(&mut self, shot: SceneShot) {
+            self.feed.borrow_mut().put(shot);
+            self.fed_at = Some(Instant::now());
+        }
+
+        /// The scene 直播画面 alone shows: its next frame, or stopped once it has run its length.
+        fn tick_streamed(&mut self) {
+            let (Some(streamed), Some(gpu)) = (self.streamed.as_mut(), self.gpu.as_ref()) else { return };
+            let t = streamed.since.elapsed().as_secs_f64();
+            if t >= streamed.headless.duration() {
+                let key = streamed.key.clone();
+                self.note(format!("Scene {key}: ended in 直播画面"));
+                return self.stop();
+            }
+            if self.fed_at.is_some_and(|at| at.elapsed().as_millis() < EVERY_MS) {
+                return;
+            }
+            let shot = streamed.headless.shot(gpu, t);
+            self.fed(shot);
         }
 
         /// The window for the scene, shown with its first frame: the forced or learned path, else Composition then
@@ -233,10 +285,6 @@ mod windows {
     impl ScenePlayer for StageScenes {
         fn play(&mut self, scene_key: &str, stage: Stage) {
             self.stop();
-            if stage.target != Target::Screen {
-                self.note(format!("Scene {scene_key}: only into 直播模式's window (基础模式), not over the game"));
-                return;
-            }
             if let Err(error) = self.start(scene_key, stage) {
                 self.note(format!("Scene {scene_key}: not played: {error}"));
             }
@@ -244,9 +292,12 @@ mod windows {
 
         fn stop(&mut self) {
             self.warming = None;
+            self.streamed = None;
             if let Some(playing) = self.playing.take() {
                 playing.window.hide();
             }
+            self.feed.borrow_mut().clear();
+            self.fed_at = None;
         }
 
         fn tick(&mut self) {
@@ -256,7 +307,7 @@ mod windows {
                         let (stage, key) = (*stage, key.clone());
                         self.warming = None;
                         let shown = match scene {
-                            Some(scene) => self.show(&key, scene, stage),
+                            Some(scene) => self.install(&key, scene, stage),
                             None => Err("this version has no such scene".into()),
                         };
                         if let Err(error) = shown {
@@ -270,6 +321,10 @@ mod windows {
                     }
                 }
             }
+            if self.streamed.is_some() {
+                return self.tick_streamed();
+            }
+            let due = self.feed_due();
             let (Some(playing), Some(gpu)) = (self.playing.as_mut(), self.gpu.as_ref()) else { return };
             let t = playing.since.elapsed().as_secs_f64();
             if t >= playing.scene.duration() {
@@ -282,12 +337,17 @@ mod windows {
             playing.window.pump_own();
             match drawn {
                 Ok(frame) => {
+                    // 完整模式 with 直播模式: 直播画面 copies what the scene shows over the game.
+                    let shot = due.then(|| SceneShot::from_bgra(playing.window.area(), playing.window.read_back_bgra(gpu, &frame)));
                     if playing.times.len() < TIMED {
                         playing.times.push(started.elapsed().as_secs_f64() * 1000.0);
                         if playing.times.len() == TIMED {
                             let line = format!("Scene {}: first frames {:.1?} ms", playing.key, playing.times);
                             self.note(line);
                         }
+                    }
+                    if let Some(shot) = shot {
+                        self.fed(shot);
                     }
                     self.judge(&frame, t);
                 }
@@ -311,7 +371,11 @@ mod windows {
         /// A scene over the game, or about to be (ui._border_on_screen): it covers 推演成功, so the 400 ms glance
         /// would read the lobby as gone, or start a check that stops the scene it is looking through.
         fn covers_screen(&self) -> bool {
-            self.playing.is_some() || self.warming.is_some()
+            self.playing.is_some() || self.warming.as_ref().is_some_and(|(_, stage, _)| stage.target == Target::Screen)
+        }
+
+        fn feed_into(&mut self, feed: Feed) {
+            self.feed = feed;
         }
     }
 }

@@ -17,6 +17,7 @@ pub mod preview_play;
 pub mod quick;
 pub mod records;
 pub mod runner;
+pub mod scene_feed;
 pub mod scene_music;
 pub mod scenes;
 pub mod startup;
