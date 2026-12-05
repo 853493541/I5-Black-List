@@ -103,6 +103,35 @@ fn batch_import_goes_through_the_tag_question() {
     let _ = std::fs::remove_dir_all(&store.root);
 }
 
+/// 批量导入: a row unticked by hand stays unticked as the paste is edited around it (BatchAddDialog._picked); a
+/// player on 嘉宾 already stays off.
+#[test]
+fn batch_import_keeps_a_row_unticked_while_the_paste_changes() {
+    let (ui, store) = ui_with_store();
+    store.borrow_mut().add_like("心动小鹿", "", "", &data::store::sounds::Scenes::any()).unwrap();
+    step(&ui, UiEvent::List(ListAction::AddMany));
+    let current = ui.current.borrow();
+    let dialog = current.as_ref().and_then(|o| o.dialog::<crate::BatchAddDialog>()).expect("批量导入");
+    let edit = |text: &str| {
+        dialog.set_text(text.into());
+        dialog.invoke_edited(text.into());
+    };
+    edit("甲乙丙丁\n戊己庚辛");
+    assert_eq!(dialog.get_count(), 2);
+    dialog.invoke_toggled(1);
+    assert_eq!(dialog.get_count(), 1);
+    edit("壬癸子丑\n甲乙丙丁\n戊己庚辛");
+    assert_eq!(dialog.get_count(), 2, "戊己庚辛 still out, 壬癸子丑 in");
+    dialog.invoke_toggled(2);
+    assert_eq!(dialog.get_count(), 3, "ticked again by hand");
+    edit("戊己庚辛\n心动小鹿");
+    assert_eq!(dialog.get_count(), 1);
+    dialog.invoke_toggled(1);
+    assert_eq!(dialog.get_count(), 1, "on 嘉宾 already: stays off");
+    drop(current);
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
+
 /// 确认导入's 返回 brings back 批量导入 as it was left (ui._add_many_by_dialog shows the same dialog again): the whole
 /// paste, the row taken out still out, not only the rows that went on.
 #[test]

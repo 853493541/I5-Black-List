@@ -25,7 +25,7 @@ pub enum About {
     /// 添加 (None) or 编辑 the entry at this index.
     Name(Option<usize>),
     /// 批量导入: the rows planned from the paste as it is now, and the paste.
-    Batch(Rc<RefCell<Vec<ImportRow>>>, Rc<RefCell<String>>),
+    Batch(Rc<RefCell<Vec<ImportRow>>>, Rc<RefCell<String>>, Picked),
     /// 确认导入: the records and the suggested 标签.
     Suggest(Vec<Record>, Vec<TagSuggestion>),
     Guest(Option<usize>),
@@ -264,10 +264,15 @@ fn checked(rows: &[ImportRow]) -> Vec<Record> {
     rows.iter().filter(|row| row.checked).map(|row| (row.name.clone(), row.tags.clone(), row.reason.clone(), row.target)).collect()
 }
 
-/// 批量导入: the paste read as it is typed; 导入 sends the rows left ticked.
+/// 批量导入's ticks set by hand, by the name's comparison form: they stay as the paste is edited (_picked).
+pub type Picked = Rc<RefCell<std::collections::HashMap<String, bool>>>;
+
+/// 批量导入: the paste read as it is typed; 导入 sends the rows left ticked. A row ticked or unticked by hand stays so
+/// while the text changes around it.
 pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformError> {
     let ui = BatchAddDialog::new()?;
     let rows = Rc::new(RefCell::new(Vec::new()));
+    let picked: Picked = Rc::default();
     let paste = Rc::new(RefCell::new(text.to_string()));
     let entries: Vec<data::import::Entry> =
         store.entries.iter().map(|entry| {
@@ -277,9 +282,15 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     let elsewhere: Vec<data::import::Entry> = store.likes.iter().map(|like| data::import::Entry::new(&like.name, "", &[])).collect();
     let catalog = store.tag_catalog();
     let show = {
-        let (weak, rows) = (ui.as_weak(), rows.clone());
+        let (weak, rows, picked) = (ui.as_weak(), rows.clone(), picked.clone());
         Rc::new(move |text: &str| {
-            *rows.borrow_mut() = data::import::plan_import(text, &entries, &catalog, &elsewhere);
+            let mut planned = data::import::plan_import(text, &entries, &catalog, &elsewhere);
+            for row in &mut planned {
+                if let Some(&on) = picked.borrow().get(&common::text::fold(&row.name)) {
+                    row.checked = on;
+                }
+            }
+            *rows.borrow_mut() = planned;
             if let Some(ui) = weak.upgrade() {
                 let rows = rows.borrow();
                 ui.set_rows(models::preview_rows(&rows));
@@ -295,10 +306,15 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
         *typed.borrow_mut() = text.to_string();
         again(&text)
     });
-    let (weak, held) = (ui.as_weak(), rows.clone());
+    let (weak, held, hand) = (ui.as_weak(), rows.clone(), picked.clone());
     ui.on_toggled(move |row| {
         if let Some(row) = held.borrow_mut().get_mut(row.max(0) as usize) {
+            // On 嘉宾 already: a player is on one list, so the row stays off.
+            if row.status == data::import::Status::Elsewhere {
+                return;
+            }
             row.checked = !row.checked;
+            hand.borrow_mut().insert(common::text::fold(&row.name), row.checked);
         }
         if let Some(ui) = weak.upgrade() {
             ui.set_rows(models::preview_rows(&held.borrow()));
@@ -311,17 +327,20 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     // ui_dialogs.BatchAddDialog.has_changes: anything pasted.
     let pasted = paste.clone();
     crate::modal::ways_out(&ui, send(bus, DialogAction::Closed), move || !pasted.borrow().trim().is_empty());
-    opened(ui, About::Batch(rows, paste))
+    opened(ui, About::Batch(rows, paste, picked))
 }
 
 /// 批量导入 opened again on its own paste: the ticks as they were (a row per line, in order; extra ticks are left).
 pub fn tick(opened: &Opened, ticks: &[bool]) {
-    let (About::Batch(rows, _), Some(ui)) = (&opened.about, opened.dialog::<BatchAddDialog>()) else { return };
+    let (About::Batch(rows, _, picked), Some(ui)) = (&opened.about, opened.dialog::<BatchAddDialog>()) else { return };
     let mut rows = rows.borrow_mut();
     if rows.len() != ticks.len() {
         return;
     }
     for (row, on) in rows.iter_mut().zip(ticks) {
+        if row.checked != *on {
+            picked.borrow_mut().insert(common::text::fold(&row.name), *on);
+        }
         row.checked = *on;
     }
     ui.set_rows(models::preview_rows(&rows));

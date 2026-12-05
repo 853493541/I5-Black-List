@@ -987,7 +987,7 @@ impl MainUi {
                 self.close_current();
                 return self.apply(&UiEvent::List(ListAction::Delete(index)));
             }
-            (UiEvent::Dialog(D::ImportChecked(records)), About::Batch(rows, paste)) => {
+            (UiEvent::Dialog(D::ImportChecked(records)), About::Batch(rows, paste, _)) => {
                 let found = ui_dialogs::suggestions(&self.store.borrow(), records);
                 if let Some(found) = found {
                     let ticks = rows.borrow().iter().map(|row| row.checked).collect();
