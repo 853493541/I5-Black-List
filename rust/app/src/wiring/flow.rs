@@ -147,6 +147,8 @@ pub struct Flow {
     pub(super) last_game: Option<(Rect, Rect)>,
     /// When the 场景 hotkey's play ends.
     pub(super) quick_until: Option<f64>,
+    /// Whether a Direct3D game holds the screen in exclusive full screen (game_area.exclusive_fullscreen).
+    pub exclusive_fullscreen: fn() -> bool,
 }
 
 impl Flow {
@@ -169,6 +171,7 @@ impl Flow {
             played: None,
             last_game: None,
             quick_until: None,
+            exclusive_fullscreen: pipeline::game_area::exclusive_fullscreen,
         }
     }
 
@@ -426,6 +429,12 @@ impl Flow {
             self.ports.notice.people(result, &likes);
             self.ports.notice.show(NoticeKind::Result { hits: result.hits.len(), unclear });
             self.say(format!("Check {} shown: the corner message (基础模式).", self.check_number));
+        } else if (self.exclusive_fullscreen)() {
+            // 完整模式 over a game in exclusive full screen: Windows shows nothing over it but a plain window, so the
+            // corner message comes too, as in 基础模式.
+            self.say("The game is in exclusive full screen: the corner message is shown too.".to_string());
+            self.ports.notice.people(result, &likes);
+            self.ports.notice.show(NoticeKind::Result { hits: result.hits.len(), unclear });
         }
         let look = match (result.hits.is_empty(), likes.is_empty()) {
             (false, false) => Look::Both,

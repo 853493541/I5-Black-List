@@ -499,6 +499,21 @@ fn no_lobby_leaves_the_pill_as_it_was_and_shows_the_corner_message() {
     assert!(rig.calls().iter().any(|call| *call == "notice Missing"), "没有找到大厅 in 完整模式 too");
 }
 
+/// 完整模式 over a game in exclusive full screen (ui._on_result): the marks cannot show over it, so the corner message
+/// comes too; over a windowed game it does not.
+#[test]
+fn full_mode_over_an_exclusive_full_screen_game_shows_the_corner_message_too() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人", "心动星星"], &[0])), Ok(lobby(&["示例坏人", "心动星星"], &[0]))]);
+    rig.press(0.0);
+    assert!(!rig.calls().iter().any(|call| call.starts_with("notice Result")), "a windowed game: the marks only");
+    rig.flow.exclusive_fullscreen = || true;
+    rig.press(30.0);
+    let calls = rig.calls();
+    assert!(calls.iter().any(|call| *call == "notice Result { hits: 1, unclear: 0 }"), "{calls:?}");
+    assert!(calls.iter().any(|call| call.starts_with("overlay Hit Screen")), "the marks are put up as well");
+    assert!(rig.flow.log.iter().any(|line| line.contains("exclusive full screen")));
+}
+
 /// ui._start's _notice_screen: every check asked for, in 完整模式 too, notes where it was asked, so its messages go on
 /// that screen; the second look is not asked for again.
 #[test]
