@@ -31,14 +31,10 @@ pub fn glows(result: &CheckResult) -> bool {
     result.seats.iter().any(|seat| matches!(seat.kind, MarkKind::Blacklist { .. }))
 }
 
-/// The look for the scene that greets the lobby: its own (LOOKS; 竖琴清风 and 演说家遇袭 draw their own marks), the
-/// rose for none.
+/// The look for the scene that greets the lobby: its own (LOOKS; the scenes that draw their own marks bring them),
+/// 经典's for none (ui._dress_love).
 pub fn look_of(scene: &str) -> overlay::Look {
-    if scene.is_empty() {
-        overlay::rose()
-    } else {
-        scenes::look(scene, &stage::scene_own::assets_dir())
-    }
+    scenes::look(scene, &stage::scene_own::assets_dir())
 }
 
 /// The marks fade in over 120 ms (ui_overlay._fade_in, linear): the opacity `ms` after they showed, None once done.
@@ -296,7 +292,10 @@ mod tests {
 
     #[test]
     fn the_marks_wear_the_greeting_scenes_look() {
-        assert_eq!(look_of("").key, overlay::rose().key);
+        // No scene greets it (不放, 随机 not settled): 经典's, the default (ui._dress_love's "classic").
+        assert_eq!(look_of("").key, "classic");
+        assert!(look_of("").marks.is_some(), "经典 draws its own marks");
+        assert_eq!(look_of("lace").key, overlay::rose().key);
         assert_eq!(look_of("ice").key, overlay::look_for("ice").key);
         assert!(look_of("lyre").marks.is_some(), "竖琴清风 draws its own marks");
     }

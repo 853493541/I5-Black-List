@@ -569,8 +569,8 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(300));
         stream.tick();
         assert_ne!(pixels(&marks(&stream)[0]), first, "the marks stand still");
-        // The rose look of a lobby no scene greets stands still.
-        stream.dress("");
+        // 玫瑰花边's look only colours the marks: they stand still.
+        stream.dress("lace");
         stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &guest, Look::Liked, Target::Stream);
         let still = pixels(&marks(&stream)[0]);
         std::thread::sleep(std::time::Duration::from_millis(100));

@@ -66,7 +66,7 @@ pub fn blur(a: &Grid, sigma: f64) -> Grid {
 }
 
 /// numpy.gradient: (along y, along x), central inside, one-sided at the edges.
-fn gradient(a: &Grid) -> (Grid, Grid) {
+pub fn gradient(a: &Grid) -> (Grid, Grid) {
     let d = |lo: f32, hi: f32, span: f32| (hi - lo) / span;
     let gy = Grid::from_fn(a.w, a.h, |x, y| match y {
         _ if a.h < 2 => 0.0,

@@ -63,6 +63,11 @@ pub trait MarkHook: Send + Sync {
     fn lead(&self, _size: f32, _index: usize) -> Option<Option<tiny_skia::Pixmap>> {
         None
     }
+    /// How wide the lead before a name is, in points, when `lead` gives one for `size` points (lead's QPixmap's own
+    /// width: most scenes' fill the size, 经典's diamond is narrower).
+    fn lead_width(&self, size: f32) -> f32 {
+        size
+    }
     /// CARD_TOP: room above the card for the scene's ornament.
     fn card_top(&self) -> Option<i32> {
         None

@@ -21,14 +21,18 @@ pub mod lace;
 pub mod classic;
 pub mod claw;
 pub mod neon;
+pub mod marks_kit;
 pub mod np;
 
-/// The overlay's look for a scene key: a scene that draws its own marks brings its look (claw, lyre), the
-/// rest are ui_overlay.LOOKS' (overlay::look_for). `assets`: blacklist_detect/assets (claw's role picture).
+/// The overlay's look for a scene key (ui_overlay.love_look): a scene that draws its own marks brings its look (claw,
+/// lyre, classic), 玫瑰花边, 冰蓝极光 and 星河许愿 only colour them (ui_overlay.LOOKS); 香槟 is 天使's now; anything else
+/// (随机 not yet settled, 不放, a scene that is gone) has 经典's, the default. `assets`: blacklist_detect/assets (claw's
+/// role picture).
 pub fn look(key: &str, assets: &std::path::Path) -> overlay::Look {
     match key {
         "lyre" => lyre::hook::look(),
         "claw" => claw::hook::look(assets.to_path_buf()),
-        _ => overlay::look_for(key),
+        "lace" | "ice" | "stars" => overlay::look_for(key),
+        _ => classic::hook::look(),
     }
 }

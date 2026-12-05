@@ -147,7 +147,8 @@ fn paint_rows(canvas: &mut Canvas, face: &Face, layout: &Layout, people: &[Perso
 /// The flower before a 嘉宾's name (flower_pixmap), or the scene's own lead.
 fn lead(canvas: &mut Canvas, look: &Look, scale: f32, index: usize, x: i32, y: i32) {
     if let Some(hook) = look.hook() {
-        if let Some(picture) = hook.lead(18.0 * scale, index) {
+        // The lead's picture is in the canvas's own pixels (a QPixmap at the screen's ratio).
+        if let Some(picture) = hook.lead(18.0 * scale * canvas.ratio, index) {
             if let Some(p) = picture {
                 let r = canvas.ratio;
                 canvas.draw_pixmap((x as f32 * r).round() as i32, (y as f32 * r).round() as i32, &p);
@@ -212,7 +213,10 @@ pub fn like_card(face: &Face, look: &Look, people: &[Person], cover_height: i32,
     let hook = look.hook();
     let pad = hook.and_then(|h| h.card_pad()).unwrap_or([12, 8, 12, 8]);
     let mut point = point_for(cover_height);
-    let lead_for = |point: f32| if hook.is_some_and(|h| h.lead(18.0, 0).is_some()) { py_round(18.0 * point / OVERLAY_PT) } else { py_round(7.5 * point / OVERLAY_PT * 2.4) };
+    let lead_for = |point: f32| match hook.filter(|h| h.lead(18.0, 0).is_some()) {
+        Some(hook) => py_round(hook.lead_width(18.0 * point / OVERLAY_PT)),
+        None => py_round(7.5 * point / OVERLAY_PT * 2.4),
+    };
     let mut layout = Layout::new(face, people, point, pad, lead_for(point));
     while layout.body_height() > cover_height && point > CARD_MIN_PT {
         point = round1((point - 0.5).max(CARD_MIN_PT));

@@ -7,6 +7,7 @@
 //! the rest is shapes the chip shades per pixel (crate::lace's engine). The title's words come in as a
 //! mask from the app's text engine (TitleMask): the only thing this scene does not draw itself.
 
+pub mod hook;
 pub mod soft;
 
 use std::f64::consts::{PI, TAU};
