@@ -208,7 +208,7 @@ impl WithStream {
         let shown = overlay_result(result);
         let now = Instant::now();
         self.moving = overlay::layout::moves(&shown, overlay::Extras { checking: None, mine }, &self.look)
-            .then(|| MovingMarks { game, result: shown, mine, since: now, drawn: now });
+            .then_some(MovingMarks { game, result: shown, mine, since: now, drawn: now });
         if !self.open {
             self.open_window();
         }
