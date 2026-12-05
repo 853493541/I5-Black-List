@@ -157,6 +157,10 @@ pub struct Flow {
     pub exclusive_fullscreen: fn() -> bool,
     /// The music of a scene still being made, started once it shows (ui._tune_waiting).
     tune_waiting: Option<String>,
+    /// The music's turn as that music was asked for: moved on, ▶ on 场景管理 took the music meanwhile.
+    tune_turn: Option<u64>,
+    /// The music's turn once the 场景 hotkey's play had its music: moved on, it is another's since.
+    pub(super) quick_turn: Option<u64>,
     /// When the scenes whose pictures take a while are made ahead next (ui._ahead_timer).
     ahead_at: Option<f64>,
 }
@@ -187,6 +191,8 @@ impl Flow {
             quick_until: None,
             exclusive_fullscreen: pipeline::game_area::exclusive_fullscreen,
             tune_waiting: None,
+            tune_turn: None,
+            quick_turn: None,
             ahead_at: None,
         }
     }
@@ -223,11 +229,17 @@ impl Flow {
     }
 
     /// One turn of the window's timer, after the scenes': the music waiting for its scene starts as it shows
-    /// (_love_started).
+    /// (_love_started), unless ▶ on 场景管理 took the music while it was being made: the player's last ask keeps it
+    /// (_play_tune).
     pub fn scenes_ticked(&mut self) {
         if self.tune_waiting.is_some() && !self.ports.scenes.waiting() {
             if let Some(tune) = self.tune_waiting.take() {
-                self.ports.player.play_tune(&tune);
+                if self.ports.player.music_turn() == self.tune_turn {
+                    self.ports.player.play_tune(&tune);
+                    if self.quick_until.is_some() {
+                        self.quick_turn = self.ports.player.music_turn();
+                    }
+                }
             }
         }
     }
@@ -245,6 +257,7 @@ impl Flow {
     pub(super) fn tune_with_scene(&mut self, scene: &str) {
         if self.ports.scenes.waiting() {
             self.tune_waiting = Some(scene.to_string());
+            self.tune_turn = self.ports.player.music_turn();
             self.say(format!("Scene {scene} is being made first: its music starts with it."));
         } else {
             self.ports.player.play_tune(scene);
@@ -306,7 +319,7 @@ impl Flow {
     /// The glance timer (_auto_tick).
     pub fn tick(&mut self, now: f64) -> Option<Job> {
         if self.quick_until.is_some_and(|until| now >= until) {
-            self.end_quick();
+            self.quick_over(now);
         }
         if self.panel_shown {
             self.ports.overlay.follow();

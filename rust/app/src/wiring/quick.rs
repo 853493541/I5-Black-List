@@ -4,6 +4,9 @@
 use super::flow::Flow;
 use super::stubs::{CheckResult, Look, Rect, Stage, Target};
 
+/// How long the marks stay up once the scene is over (ui.QUICK_HOLD_MS).
+pub const QUICK_HOLD_S: f64 = 1.2;
+
 /// 准备案件还原 on a 16:9 game screen (love_scenes.sample_stage's button, at 1920 x 1080).
 pub fn button_on(game: Rect) -> Rect {
     let (sx, sy) = (f64::from(game.w) / 1920.0, f64::from(game.h) / 1080.0);
@@ -53,17 +56,37 @@ impl Flow {
         self.ports.overlay.show(button, &marks, Look::Liked, Target::Screen);
         self.ports.scenes.play(scene, Stage { game, button, target: Target::Screen });
         self.tune_with_scene(scene);
-        self.quick_until = Some(now + stage::clock::duration(scene));
+        // The music is the play's now, not 场景管理's preview's (that sees the music move on and lets it be).
+        self.quick_turn = self.ports.player.music_turn();
+        self.quick_until = Some(now + stage::clock::duration(scene) + QUICK_HOLD_S);
         self.log.push(format!("场景 hotkey: {scene} plays over {where_}."));
         true
     }
 
-    /// The quick play is over: its marks and scene come down.
+    /// The quick play cut short (by a check, by the hotkey again, by 基础模式, by 清空数据): its marks and scene come
+    /// down, and its music stops too, unless ▶ on 场景管理 took the music over since (_end_quick_play()).
     pub fn end_quick(&mut self) {
         if self.quick_until.take().is_some() {
+            let turn = self.quick_turn.take();
             self.ports.overlay.hide();
             self.stop_scene();
+            if turn.is_some() && self.ports.player.music_turn() == turn {
+                self.ports.player.stop_tune();
+            }
         }
+    }
+
+    /// Its time is up (_end_quick_play(turn)): the marks come down, the music plays on. A scene that made its pictures
+    /// first and started late keeps them up until it is over.
+    pub(super) fn quick_over(&mut self, now: f64) {
+        if self.ports.scenes.covers_screen() || self.ports.scenes.waiting() {
+            self.quick_until = Some(now + QUICK_HOLD_S);
+            return;
+        }
+        self.quick_until = None;
+        self.quick_turn = None;
+        self.ports.overlay.hide();
+        self.stop_scene();
     }
 }
 

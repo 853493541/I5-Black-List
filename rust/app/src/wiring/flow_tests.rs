@@ -14,7 +14,8 @@ use win::frame::Frame;
 
 type Calls = Rc<RefCell<Vec<String>>>;
 
-struct Fake(Calls);
+/// The overlay, the corner message and the music; the music's turn (ThemeMusic::turn) moves on with each tune.
+struct Fake(Calls, Rc<Cell<u64>>);
 
 impl Fake {
     fn note(&self, call: String) {
@@ -85,7 +86,14 @@ impl ScenePlayer for FakeScenes {
 
 impl Player for Fake {
     fn play_tune(&mut self, key: &str) {
+        self.1.set(self.1.get() + 1);
         self.note(format!("tune {key}"));
+    }
+    fn music_turn(&mut self) -> Option<u64> {
+        Some(self.1.get())
+    }
+    fn stop_tune(&mut self) {
+        self.note("tune stopped".into());
     }
     fn play_alert(&mut self) {
         self.note("alert".into());
@@ -137,6 +145,8 @@ struct Rig {
     /// A scene is over the game (FakeScenes).
     playing: Rc<Cell<bool>>,
     slow: Rc<Slow>,
+    /// The music's turn: moved on by hand, something else (▶ on 场景管理) took the music.
+    turn: Rc<Cell<u64>>,
     _dir: tempfile::TempDir,
 }
 
@@ -187,17 +197,18 @@ impl Rig {
         let calls: Calls = Rc::default();
         let playing: Rc<Cell<bool>> = Rc::default();
         let slow: Rc<Slow> = Rc::default();
+        let turn: Rc<Cell<u64>> = Rc::default();
         let ports = Ports {
-            overlay: Box::new(Fake(calls.clone())),
-            notice: Box::new(Fake(calls.clone())),
+            overlay: Box::new(Fake(calls.clone(), turn.clone())),
+            notice: Box::new(Fake(calls.clone(), turn.clone())),
             scenes: Box::new(FakeScenes(calls.clone(), playing.clone(), slow.clone())),
-            player: Box::new(Fake(calls.clone())),
+            player: Box::new(Fake(calls.clone(), turn.clone())),
             records: Box::new(StoreRecords::new(store.clone(), 0)),
         };
         let frame = sample();
         let size = (frame.width, frame.height);
         let checker = Scripted { checks: checks.into(), glances: VecDeque::new(), size };
-        Rig { flow: Flow::new(mode, ports), calls, store, screen: SampleScreen(frame), checker, playing, slow, _dir: dir }
+        Rig { flow: Flow::new(mode, ports), calls, store, screen: SampleScreen(frame), checker, playing, slow, turn, _dir: dir }
     }
 
     /// Does a job and every job it leads to, the way the worker thread would.
@@ -449,8 +460,61 @@ fn the_scene_hotkey_plays_over_the_last_lobby_and_ends_on_its_own() {
     assert!(rig.flow.quick_play("stars", place, 0.0));
     assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen", "tune stars"]);
     assert!(rig.flow.log.iter().any(|line| line == "场景 hotkey: stars plays over the screen under the pointer."));
-    rig.flow.tick(stage::clock::duration("stars") + 0.1);
+    // Its marks stay up a moment once the scene is over (QUICK_HOLD_MS), and its music plays on.
+    let over = stage::clock::duration("stars");
+    rig.flow.tick(over + 0.1);
+    assert!(rig.calls().is_empty(), "held a moment after the scene");
+    rig.playing.set(false);
+    rig.flow.tick(over + 1.3);
     assert_eq!(rig.calls(), ["overlay hide"]);
+}
+
+#[test]
+fn the_scene_hotkeys_marks_wait_for_a_scene_that_started_late() {
+    let mut rig = Rig::new(full(), Vec::new());
+    let place = || (Rect { x: 0, y: 0, w: 1920, h: 1080 }, "the screen under the pointer".to_string());
+    assert!(rig.flow.quick_play("stars", place, 0.0));
+    rig.calls();
+    let over = stage::clock::duration("stars") + 1.2;
+    rig.flow.tick(over);
+    assert!(rig.calls().is_empty(), "its scene still plays: it made its pictures first");
+    rig.flow.tick(over + 1.0);
+    assert!(rig.calls().is_empty(), "another moment");
+    rig.playing.set(false);
+    rig.flow.tick(over + 1.2);
+    assert_eq!(rig.calls(), ["overlay hide"]);
+}
+
+#[test]
+fn the_scene_hotkeys_play_cut_short_stops_its_music_unless_the_scene_manager_took_it() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0])), Ok(lobby(&["示例坏人"], &[0]))]);
+    let place = || (Rect { x: 0, y: 0, w: 1920, h: 1080 }, "the screen under the pointer".to_string());
+    assert!(rig.flow.quick_play("stars", place, 0.0));
+    rig.calls();
+    // 基础模式, 清空数据 and the stream's own end ask for it (ui_wiring): the music goes with the marks.
+    rig.flow.end_quick();
+    assert_eq!(rig.calls(), ["overlay hide", "tune stopped"]);
+    // The hotkey again starts over: the old play's music stops, the new one's starts.
+    assert!(rig.flow.quick_play("stars", place, 1.0));
+    rig.calls();
+    assert!(rig.flow.quick_play("stars", place, 2.0));
+    assert_eq!(rig.calls(), ["overlay hide", "tune stopped", "overlay Liked Screen 0", "scene stars Screen", "tune stars"]);
+    // ▶ on 场景管理 takes the music: a check then takes the play down and leaves that music on.
+    rig.turn.set(rig.turn.get() + 1);
+    rig.press(3.0);
+    assert!(!rig.calls().contains(&"tune stopped".to_string()));
+}
+
+#[test]
+fn a_scene_still_being_made_leaves_the_music_to_the_scene_manager_if_it_took_it_meanwhile() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["心动小鹿"], &[]))]);
+    rig.slow.slow.set(true);
+    rig.press(0.0);
+    rig.calls();
+    rig.turn.set(rig.turn.get() + 1);
+    rig.slow.waiting.set(false);
+    rig.flow.scenes_ticked();
+    assert!(rig.calls().is_empty(), "the player's last ask keeps the music");
 }
 
 // The header pill (ui.py _report_problem / _clear_problem): every failed check says so in 完整模式 too.

@@ -178,3 +178,25 @@ fn trim_says_why_a_silent_part_cannot_be_kept_and_stays_quiet_when_muted() {
     assert_eq!(trim.accept(0.0, None), Some((5.0, 5.0)));
     drop(rig);
 }
+
+#[test]
+fn music_that_became_another_s_is_left_on_and_every_play_button_is_play_again() {
+    let mut rig = rig(100);
+    let mut play = ScenePlay::default();
+    play.listen(0.0, "ice", 0, None, Some(&mut rig.music));
+    assert_eq!(play.row(), Some((0, false)));
+    rig.took();
+    // The 场景 hotkey (or a lobby) plays its music: the row's ▶ is ▶ again, and closing 场景管理 leaves that music on.
+    rig.music.preview("ice", 0.0);
+    rig.took();
+    assert!(play.tick(0.5, Some(&mut rig.music)).is_empty());
+    assert_eq!(play.row(), None);
+    play.settle(true, Some(&mut rig.music));
+    assert!(rig.took().is_empty(), "not stopped: it is the hotkey's");
+    // A row's ⏸ stops only the music it started.
+    play.listen(1.0, "ice", 0, None, Some(&mut rig.music));
+    rig.music.preview("ice", 0.0);
+    rig.took();
+    play.toggle(1.5, "ice", Some(&mut rig.music));
+    assert!(rig.took().is_empty());
+}

@@ -184,6 +184,16 @@ pub trait Player {
     fn music(&mut self) -> Option<&mut sound::music::ThemeMusic> {
         None
     }
+    /// The music's turn (ThemeMusic::turn): another's since when it moved on. None where there is no music.
+    fn music_turn(&mut self) -> Option<u64> {
+        self.music().map(|music| music.turn())
+    }
+    /// The music stops.
+    fn stop_tune(&mut self) {
+        if let Some(music) = self.music() {
+            music.stop();
+        }
+    }
 }
 
 /// The corner message (ui_notice): 基础模式's whole answer, and a manual check's 没有找到大厅 / 检查失败.

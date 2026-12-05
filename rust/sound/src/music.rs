@@ -28,6 +28,7 @@ pub struct ThemeMusic {
     last_mine: Names,
     last_mine_at: f64,
     before_greeting: Option<(Names, f64, Names, f64)>,
+    turn: u64,
     pub muted: bool,
 }
 
@@ -45,6 +46,7 @@ impl ThemeMusic {
             last_mine: Names::new(),
             last_mine_at: f64::NEG_INFINITY,
             before_greeting: None,
+            turn: 0,
             muted: false,
         }
     }
@@ -81,6 +83,13 @@ impl ThemeMusic {
     /// How loud a scene's sound plays, in percent: the 场景's own 音量.
     pub fn level(&self, scene: &str) -> i32 {
         self.own(scene).1
+    }
+
+    /// How many sounds were started so far, heard or not (a stop is not one): whoever started the music can tell
+    /// whether it is still theirs, or another's since (ui.py's effects_page.sounding, set False as the music becomes a
+    /// lobby's or the 场景 hotkey's).
+    pub fn turn(&self) -> u64 {
+        self.turn
     }
 
     pub fn audible(&self) -> bool {
@@ -176,6 +185,7 @@ impl ThemeMusic {
     pub fn play_clip(&mut self, clip: Clip) -> bool {
         let clip = (!self.muted).then_some(clip);
         let playing = clip.is_some();
+        self.turn += 1;
         self.out.play(clip);
         playing
     }
@@ -186,6 +196,7 @@ impl ThemeMusic {
             _ => None,
         };
         let playing = clip.is_some();
+        self.turn += 1;
         self.out.play(clip);
         playing
     }

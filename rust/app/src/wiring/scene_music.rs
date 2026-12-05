@@ -65,6 +65,9 @@ pub struct ScenePlay {
     sounding: bool,
     /// ▶ 播放 pressed, its scene not started yet (its pictures being made): its music starts as it does.
     starting: bool,
+    /// The music's turn (ThemeMusic::turn) after a ▶ here last did something: moved on since, the music is another's
+    /// (a lobby's, the 场景 hotkey's), so nothing here stops it, and every ▶ is ▶ again.
+    turn: u64,
 }
 
 impl ScenePlay {
@@ -112,6 +115,7 @@ impl ScenePlay {
         let (started, music_s) = match music {
             Some(music) => {
                 let started = !music.preview(scene, 0.0).is_empty();
+                self.turn = music.turn();
                 (started, if started { tune_seconds(music.tune_of(scene).as_deref()) } else { 0.0 })
             }
             None => (false, 0.0),
@@ -128,7 +132,9 @@ impl ScenePlay {
         }
         let todo = self.settle(false, music.as_deref_mut());
         if let Some(music) = music {
-            if music.song(scene, path.as_deref(), 0.0) {
+            let sung = music.song(scene, path.as_deref(), 0.0);
+            self.turn = music.turn();
+            if sung {
                 let length = tune_seconds(path.clone().or_else(|| music.own_tune(scene)).as_deref());
                 self.run(What::Row(row, path), 0.0, length, true, now);
             }
@@ -141,10 +147,8 @@ impl ScenePlay {
         let Some(what) = self.what.clone() else { return Vec::new() };
         let Some(at) = self.paused_at else {
             let at = (now - self.began).clamp(0.0, self.length);
-            if self.sounding {
-                if let Some(music) = music {
-                    music.stop();
-                }
+            if let Some(music) = music.filter(|music| self.sounding && music.turn() == self.turn) {
+                music.stop();
             }
             self.sounding = false;
             self.paused_at = Some(at);
@@ -154,9 +158,12 @@ impl ScenePlay {
         let started = match (&what, music) {
             (What::Scene, music) => {
                 todo.push(Preview::Go);
-                at < self.music_s && music.is_some_and(|music| !music.preview(scene, at).is_empty())
+                at < self.music_s && music.is_some_and(|music| self.heard(!music.preview(scene, at).is_empty(), music))
             }
-            (What::Row(_, path), Some(music)) => music.song(scene, path.as_deref(), at),
+            (What::Row(_, path), Some(music)) => {
+                let sung = music.song(scene, path.as_deref(), at);
+                self.heard(sung, music)
+            }
             (What::Row(..), None) => false,
         };
         if matches!(what, What::Row(..)) && !started {
@@ -169,8 +176,10 @@ impl ScenePlay {
     }
 
     /// The clock moved on: what plays ended by itself once its length is past.
+    /// The music became another's since (a lobby's, the 场景 hotkey's): every ▶ is ▶ again, and it plays on.
     pub fn tick(&mut self, now: f64, music: Option<&mut ThemeMusic>) -> Vec<Preview> {
-        if self.what.is_some() && self.paused_at.is_none() && now - self.began >= self.length {
+        let taken = self.busy() && music.as_deref().is_some_and(|music| music.turn() != self.turn);
+        if taken || (self.what.is_some() && self.paused_at.is_none() && now - self.began >= self.length) {
             return self.settle(false, music);
         }
         Vec::new()
@@ -179,10 +188,11 @@ impl ScenePlay {
     /// Nothing a ▶ here started plays or waits paused (_settle): a scene held still goes on, and with stop the music
     /// a ▶ started is stopped.
     pub fn settle(&mut self, stop: bool, music: Option<&mut ThemeMusic>) -> Vec<Preview> {
-        if stop && self.sounding {
-            if let Some(music) = music {
+        if let Some(music) = music {
+            if stop && self.sounding && music.turn() == self.turn {
                 music.stop();
             }
+            self.turn = music.turn();
         }
         let held = self.what == Some(What::Scene) && self.paused_at.is_some();
         self.reset();
@@ -191,6 +201,12 @@ impl ScenePlay {
         } else {
             Vec::new()
         }
+    }
+
+    /// What a ▶ here just started, the music's turn noted as its own.
+    fn heard(&mut self, started: bool, music: &ThemeMusic) -> bool {
+        self.turn = music.turn();
+        started
     }
 
     fn reset(&mut self) {
