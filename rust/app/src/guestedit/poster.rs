@@ -9,11 +9,21 @@ use slint::Image;
 
 use super::{known, shown, SCENES};
 
-/// Where the posters are: BLACKLIST_DETECT_POSTERS, else the Python app's assets beside this checkout.
+/// Where the posters are (ui_love_pick.POSTERS, the app's own assets\posters): BLACKLIST_DETECT_POSTERS, else the
+/// installed app's assets as the sounds find them, else this checkout's.
 pub fn folder() -> PathBuf {
-    std::env::var_os("BLACKLIST_DETECT_POSTERS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../blacklist_detect/assets/posters"))
+    let installed = app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref());
+    folder_from(std::env::var_os("BLACKLIST_DETECT_POSTERS").map(PathBuf::from), &installed, source_folder())
+}
+
+/// The first of: the folder named, the assets' posters when there are any, the source's.
+pub fn folder_from(named: Option<PathBuf>, assets: &std::path::Path, source: PathBuf) -> PathBuf {
+    named.or_else(|| Some(assets.join("posters")).filter(|posters| posters.is_dir())).unwrap_or(source)
+}
+
+/// The posters in this checkout, for a copy run from source.
+fn source_folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../blacklist_detect/assets/posters")
 }
 
 /// The scene's poster; an empty image when it cannot be read.

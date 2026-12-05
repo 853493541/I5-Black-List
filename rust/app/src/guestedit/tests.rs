@@ -361,3 +361,16 @@ fn the_guest_dialog_refuses_a_name_as_v101_does_and_enter_saves() {
     ui.invoke_save();
     assert!(seen.borrow().iter().any(|action| action.starts_with("Save")), "{:?}", seen.borrow());
 }
+
+/// An installed copy has no checkout beside it: the posters come from its own assets (ui_love_pick.POSTERS), as the
+/// sounds do, else every dialog's preview opened blank.
+#[test]
+fn the_posters_come_from_the_installed_assets() {
+    let installed = tempfile::tempdir().unwrap();
+    let source = std::path::PathBuf::from("/nowhere/posters");
+    assert_eq!(poster::folder_from(None, installed.path(), source.clone()), source, "no posters there: the source's");
+    std::fs::create_dir(installed.path().join("posters")).unwrap();
+    assert_eq!(poster::folder_from(None, installed.path(), source.clone()), installed.path().join("posters"));
+    let named = std::path::PathBuf::from("/named");
+    assert_eq!(poster::folder_from(Some(named.clone()), installed.path(), source), named, "the variable still wins");
+}
