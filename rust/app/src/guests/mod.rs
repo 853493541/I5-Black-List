@@ -79,7 +79,9 @@ pub fn effect(store: &mut data::store::Store, action: &GuestAction) -> Option<st
                 return None;
             }
             let gone = combos.remove(*number);
-            store.set_combos(combos).map(|()| Done { changed: true, say: format!("已删除组合「{}」", gone.names.join(" + ")), copy: None })
+            // As the 组合 shows: its 嘉宾 by 昵称 (ui_likes.delete_combo).
+            let who: Vec<String> = model::members(&gone, &store.likes).into_iter().map(|(name, _)| name).collect();
+            store.set_combos(combos).map(|()| Done { changed: true, say: format!("已删除组合「{}」", who.join(" + ")), copy: None })
         }
         GuestAction::CopyName(index) => {
             let like = store.likes.get(*index)?;

@@ -250,7 +250,7 @@ fn guest_actions_change_the_store_as_v1_does() {
     assert_eq!(names(&store), ["乙", "丙", "甲"]);
     assert!(effect(&mut store, &GuestAction::Move { index: 2, to: 0 }).unwrap().unwrap().changed);
     assert_eq!(names(&store), ["甲", "乙", "丙"]);
-    assert_eq!(effect(&mut store, &GuestAction::DeleteCombo(0)).unwrap().unwrap().say, "已删除组合「甲 + 乙」");
+    assert_eq!(effect(&mut store, &GuestAction::DeleteCombo(0)).unwrap().unwrap().say, "已删除组合「甲 + 小乙」", "by 昵称, as the 组合 shows");
     assert!(store.combos.is_empty());
     let deleted = effect(&mut store, &GuestAction::DeleteGuest(1)).unwrap().unwrap();
     assert_eq!(deleted.say, "已删除「小乙」");
