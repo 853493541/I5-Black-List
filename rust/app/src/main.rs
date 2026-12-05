@@ -346,6 +346,11 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         let mut redraw = false;
         // An update restarted from the tray opens in the tray (restart_into_update's background, ui.py not isVisible).
         updates.in_tray = shown.upgrade().is_some_and(|window| !window.window().is_visible());
+        // The update dialog lies over the main window and takes its theme, as every dialog does.
+        updates.dark = pages.window.get_dark();
+        if let Some(window) = shown.upgrade().filter(|window| window.window().is_visible()) {
+            ui_dialogs::set_host(window.window());
+        }
         for event in pages.pump() {
             if event == ui_events::UiEvent::Shell(shell::ShellAction::OpenUpdate) {
                 updates.open(&mut pumped.borrow_mut());

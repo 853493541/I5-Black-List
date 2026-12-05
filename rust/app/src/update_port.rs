@@ -29,6 +29,9 @@ pub struct UpdatePort {
     pub in_tray: bool,
     /// Downloading out of sight, in the tray: no dialog, and the new version starts in the tray.
     quiet: bool,
+    /// 深色 as the main window is (main.rs sets it each turn), and as the dialog was last filled.
+    pub dark: bool,
+    filled_dark: bool,
 }
 
 impl UpdatePort {
@@ -56,6 +59,12 @@ impl UpdatePort {
             return;
         }
         let Ok(window) = UpdateDialogWindow::new() else { return };
+        // The window's own × or Alt+F4 is the card's ×: the dialog decides, and 有更新 opens it again after.
+        let presses = self.presses.clone();
+        window.window().on_close_requested(move || {
+            presses.borrow_mut().push(Press::Close);
+            slint::CloseRequestResponse::KeepWindowShown
+        });
         for (press, hook) in [(Press::Close, 0), (Press::Skip, 1), (Press::Act, 2), (Press::Outside, 3), (Press::Close, 4)] {
             let presses = self.presses.clone();
             let push = move || presses.borrow_mut().push(press);
@@ -71,7 +80,10 @@ impl UpdatePort {
         let from_source = app::wiring::startup::install_root().is_none();
         let mut dialog = UpdateDialog::new(&release, app::wiring::startup::VERSION, from_source);
         let first = dialog.start(None);
+        window.set_dark(self.dark);
         let _ = window.show();
+        // Over the main window, as every dialog (ui_kit.Modal), not a window of its own somewhere else.
+        crate::ui_dialogs::place(window.window());
         self.open = Some((dialog, window));
         self.carry(runner, first);
         self.fill();
@@ -115,7 +127,7 @@ impl UpdatePort {
                 Install::Failed(error) => dialog.failed(error.message()),
             }
         }
-        let changed = !effects.is_empty() || !events.is_empty();
+        let changed = !effects.is_empty() || !events.is_empty() || self.dark != self.filled_dark;
         for effect in effects {
             self.carry(runner, effect);
         }
@@ -124,9 +136,10 @@ impl UpdatePort {
         }
     }
 
-    fn fill(&self) {
+    fn fill(&mut self) {
         if let Some((dialog, window)) = &self.open {
-            fill_update(window, dialog, false);
+            fill_update(window, dialog, self.dark);
+            self.filled_dark = self.dark;
         }
     }
 
@@ -159,5 +172,79 @@ impl UpdatePort {
             }
             Effect::None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use app::wiring::flow::Ports;
+    use app::wiring::runner::{NoKeys, Parts};
+    use app::wiring::startup::AppLog;
+    use app::wiring::stubs::{CheckError, CheckResult, Checker, Quiet};
+    use app::wiring::worker::{RealScreen, Worker};
+    use data::store::Store;
+
+    struct NoChecks;
+
+    impl Checker for NoChecks {
+        fn check(&mut self, _frame: &win::frame::Frame) -> Result<CheckResult, CheckError> {
+            Err(CheckError::default())
+        }
+        fn glance(&mut self, _band: &win::frame::Frame) -> Result<bool, CheckError> {
+            Ok(false)
+        }
+    }
+
+    /// A runner offering v9.9.9, as 有更新 has it.
+    fn offering() -> (Runner, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Rc::new(RefCell::new(Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default())));
+        let ports = Ports {
+            overlay: Box::new(Quiet),
+            notice: Box::new(Quiet),
+            scenes: Box::new(Quiet),
+            player: Box::new(Quiet),
+            records: Box::new(app::wiring::records::StoreRecords::new(store.clone(), 0)),
+        };
+        let parts = Parts {
+            ports,
+            worker: Worker::start(Box::new(RealScreen), Box::new(NoChecks)),
+            keys: Box::new(NoKeys),
+            update_check: Box::new(Quiet),
+            tray: Box::new(Quiet),
+            tray_actions: std::sync::mpsc::channel().1,
+            installed: true,
+            before_check: None,
+            placed: None,
+            tester: None,
+        };
+        let mut runner = Runner::new(dir.path().to_path_buf(), AppLog::none(), None, store, parts);
+        runner.offer = Some(data::update::Release { version: "v9.9.9".into(), ..Default::default() });
+        (runner, dir)
+    }
+
+    #[test]
+    fn the_update_dialog_lies_over_the_app_in_its_theme_and_closing_it_leaves_the_button_working() {
+        crate::shots::init();
+        let main = crate::MainWindow::new().unwrap();
+        main.window().set_size(slint::PhysicalSize::new(1100, 700));
+        crate::ui_dialogs::set_host(main.window());
+        let (mut runner, _dir) = offering();
+        let mut port = UpdatePort { dark: true, ..UpdatePort::default() };
+        port.open(&mut runner);
+        let (_, window) = port.open.as_ref().expect("有更新 opens the dialog");
+        // Over the main window's client area, as every dialog; 深色 as the app is.
+        assert_eq!(window.window().size(), slint::PhysicalSize::new(1100, 700));
+        assert!(window.get_dark());
+        port.dark = false;
+        port.pump(&mut runner);
+        assert!(!port.open.as_ref().unwrap().1.get_dark(), "the theme follows the app");
+        // The window closed as a window (Alt+F4): what the card's × does, and 有更新 opens it again after.
+        port.open.as_ref().unwrap().1.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+        port.pump(&mut runner);
+        assert!(port.open.is_none(), "a copy run from source closes on ×");
+        port.open(&mut runner);
+        assert!(port.open.is_some(), "有更新 works again");
     }
 }

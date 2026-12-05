@@ -4,6 +4,7 @@
 import { Palette, Light, Dark } from "../theme.slint";
 import { PlainButton } from "../kit.slint";
 import { Modal } from "../dialogs/modal.slint";
+import { DialogTones } from "../dialogs/frame.slint";
 
 // stub: ui-kit — the accent button (QPushButton#primary) until kit.slint has one.
 export component PrimaryButton inherits Rectangle {
@@ -147,10 +148,13 @@ export component UpdateDialogWindow inherits Window {
     out property <length> card-height: card.natural-height;
     property <Palette> p: dark ? Dark.palette : Light.palette;
     default-font-family: "Microsoft YaHei";
-    width: 900px;
-    height: 560px;
-    background: p.bg;
-    Rectangle { background: #0000004a; TouchArea { clicked => { root.click-outside(); } } }
+    // ui_kit.Modal, as every dialog: frameless, laid over the main window's client area (ui_dialogs::place), the
+    // dimmed app behind the card.
+    no-frame: true;
+    preferred-width: 900px;
+    preferred-height: 560px;
+    background: dark ? DialogTones.dark.backdrop : DialogTones.light.backdrop;
+    TouchArea { clicked => { root.click-outside(); } }
     card := UpdateDialogCard {
         width: 460px;
         height: self.natural-height;
