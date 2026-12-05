@@ -202,12 +202,15 @@ impl WithStream {
         follows
     }
 
-    /// The marks into 直播画面, where 直播姬 shows the game, over the red glow while 黑名单 players are shown.
+    /// The marks into 直播画面, where 直播姬 shows the game, over the red glow while 黑名单 players are shown. Nothing
+    /// for a lobby with no one listed and no 场景 (ui_stream._marks: the ring only with a 嘉宾, a 黑名单 player or
+    /// 我's 场景 there).
     fn mirror(&mut self, game: Rect, screen: Rect, result: &CheckResult, look: Look) {
         let mine = look == Look::Liked && result.likes.is_empty();
+        let marked = look != Look::Clear;
         let shown = overlay_result(result);
         let now = Instant::now();
-        self.moving = overlay::layout::moves(&shown, overlay::Extras { checking: None, mine }, &self.look)
+        self.moving = (marked && overlay::layout::moves(&shown, overlay::Extras { checking: None, mine }, &self.look))
             .then_some(MovingMarks { game, result: shown, mine, since: now, drawn: now });
         if !self.open {
             self.open_window();
@@ -222,7 +225,11 @@ impl WithStream {
         } else {
             self.leave_glow();
         }
-        self.draw_marks(game, &overlay_result(result), mine, overlay::Moment::default());
+        if marked {
+            self.draw_marks(game, &overlay_result(result), mine, overlay::Moment::default());
+        } else {
+            self.marks.clear();
+        }
         self.compose();
     }
 
@@ -569,6 +576,24 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(100));
         stream.tick();
         assert_eq!(pixels(&marks(&stream)[0]), still);
+    }
+
+    #[test]
+    fn a_clean_lobby_puts_nothing_in_the_stream() {
+        let (mut stream, _feed) = streaming();
+        stream.tick();
+        let mut clean = hit_lobby(false);
+        clean.seats.clear();
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &clean, Look::Clear, Target::Stream);
+        assert!(marks(&stream).is_empty(), "no 未发现黑名单 ring or badge in 直播画面");
+        // 我's 场景 greets it: the rose ring and the heart.
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &clean, Look::Liked, Target::Stream);
+        assert_eq!(marks(&stream).len(), 1);
+        // A 黑名单 player there: the ring, never the card with the names.
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &hit_lobby(true), Look::Hit, Target::Stream);
+        assert_eq!(marks(&stream).len(), 2, "the glow and the ring");
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &clean, Look::Clear, Target::Stream);
+        assert!(marks(&stream).iter().all(|mark| mark.opacity < 1.0), "only the glow fading out: {}", marks(&stream).len());
     }
 
     #[test]
