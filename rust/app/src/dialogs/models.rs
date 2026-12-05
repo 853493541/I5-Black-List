@@ -99,6 +99,11 @@ pub fn name_chips(catalog: &[String], tags: &[String]) -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The pills in `order`, lit where ticked.
+pub fn chips_in(order: &[String], on: &[String]) -> Vec<(String, bool)> {
+    order.iter().map(|tag| (tag.clone(), on.contains(tag))).collect()
+}
+
 /// Why 添加 / 编辑 cannot save `typed`, or "" when it can: AddNameDialog._accept. `taken` holds the folded
 /// names already on the list.
 pub fn name_problem(typed: &str, taken: &[String]) -> &'static str {

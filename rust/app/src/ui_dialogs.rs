@@ -216,8 +216,10 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
             ui.set_masked(false);
         }
     });
-    ui.set_tag_lines(models::tag_lines(&models::name_chips(&catalog, &ticked.borrow()), NAME_TAG_ROOM));
-    let (weak, held, chips) = (ui.as_weak(), ticked.clone(), catalog.clone());
+    // The pills keep the order they opened in (_tag_order): a click lights one up where it stands.
+    let order: Vec<String> = models::name_chips(&catalog, &ticked.borrow()).into_iter().map(|(tag, _)| tag).collect();
+    ui.set_tag_lines(models::tag_lines(&models::chips_in(&order, &ticked.borrow()), NAME_TAG_ROOM));
+    let (weak, held) = (ui.as_weak(), ticked.clone());
     ui.on_toggled(move |tag| {
         let mut on = held.borrow_mut();
         match on.iter().position(|t| t.as_str() == tag.as_str()) {
@@ -225,13 +227,14 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
             None => on.push(tag.to_string()),
         }
         if let Some(ui) = weak.upgrade() {
-            ui.set_tag_lines(models::tag_lines(&models::name_chips(&chips, &on), NAME_TAG_ROOM));
+            ui.set_tag_lines(models::tag_lines(&models::chips_in(&order, &on), NAME_TAG_ROOM));
         }
     });
-    let (weak, names) = (ui.as_weak(), taken(store, edit));
-    ui.on_name_edited(move |typed| {
+    // A problem with the name shows on 保存; typing clears it (_clear_name_error).
+    let weak = ui.as_weak();
+    ui.on_name_edited(move |_typed| {
         if let Some(ui) = weak.upgrade() {
-            ui.set_name_error(models::name_problem(&typed, &names).into());
+            ui.set_name_error("".into());
         }
     });
     let before = (hidden.borrow().clone().unwrap_or_else(|| ui.get_name().to_string()), ticked.borrow().clone(), ui.get_detail().to_string());

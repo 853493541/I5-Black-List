@@ -83,6 +83,37 @@ fn add_and_edit_save_through_the_dialog() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// 添加 / 编辑 (AddNameDialog): the 标签 pills stay where they opened as they are clicked (_tag_order), and a
+/// problem with the name shows on 保存, not while typing, which clears it (_clear_name_error).
+#[test]
+fn the_name_dialogs_pills_stay_put_and_its_name_problem_shows_on_save() {
+    use slint::Model;
+    let (ui, store) = ui_with_store();
+    step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
+    let current = ui.current.borrow();
+    let dialog = current.as_ref().and_then(|o| o.dialog::<crate::AddNameDialog>()).expect("添加");
+    let pills = || -> Vec<(String, bool)> {
+        dialog.get_tag_lines().iter().flat_map(|line| line.chips.iter().map(|chip| (chip.text.to_string(), chip.active)).collect::<Vec<_>>()).collect()
+    };
+    let before: Vec<String> = pills().into_iter().map(|(tag, _)| tag).collect();
+    assert!(before.len() >= 3, "{before:?}");
+    dialog.invoke_toggled(before[2].as_str().into());
+    dialog.invoke_toggled(before[1].as_str().into());
+    let after = pills();
+    assert_eq!(after.iter().map(|(tag, _)| tag.clone()).collect::<Vec<_>>(), before, "in the same places");
+    assert_eq!(after.iter().filter(|(_, on)| *on).count(), 2);
+    let taken = store.borrow().entries[0].name.clone();
+    dialog.set_name(taken.as_str().into());
+    dialog.invoke_name_edited(taken.as_str().into());
+    assert_eq!(dialog.get_name_error(), "", "nothing said while typing");
+    dialog.invoke_save();
+    assert_eq!(dialog.get_name_error(), "已经在黑名单里了", "said on 保存");
+    dialog.invoke_name_edited(format!("{taken}2").into());
+    assert_eq!(dialog.get_name_error(), "", "typing clears it");
+    drop(current);
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
+
 /// 批量导入 with a shared 原因 goes on to 确认导入; its 导入 adds the people with the 标签 still on.
 #[test]
 fn batch_import_goes_through_the_tag_question() {
