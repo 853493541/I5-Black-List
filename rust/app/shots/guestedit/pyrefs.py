@@ -16,13 +16,12 @@ from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 app = QApplication([])
 from blacklist_detect.model import Combo, Entry, Scenes  # noqa: E402
 from blacklist_detect.storage import Store  # noqa: E402
-from blacklist_detect.ui_music import ThemeMusic, sound_dir  # noqa: E402
-from blacklist_detect.ui_likes import LikeDialog, MeDialog  # noqa: E402
-from blacklist_detect.ui_guests import ComboDialog  # noqa: E402
-from blacklist_detect.ui_effects import EffectsPage, EffectsDialog  # noqa: E402
 from blacklist_detect.ui_dialogs import StreamGuideDialog  # noqa: E402
-
+from blacklist_detect.ui_effects import EffectsDialog, EffectsPage  # noqa: E402
+from blacklist_detect.ui_guests import ComboDialog  # noqa: E402
 from blacklist_detect.ui_kit import Modal  # noqa: E402
+from blacklist_detect.ui_likes import LikeDialog, MeDialog  # noqa: E402
+from blacklist_detect.ui_music import ThemeMusic, sound_dir  # noqa: E402
 
 # The offscreen screen is short: measure as on a tall one, so no card scrolls (each fits 1080p at 150 %).
 _fit = Modal.fit_height
