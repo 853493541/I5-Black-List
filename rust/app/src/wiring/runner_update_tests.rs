@@ -144,3 +144,14 @@ fn reset_data_takes_the_automatic_check_off_until_the_disclaimer_is_agreed_again
     assert!(!runner.flow.mode.disclaimer && runner.flow.mode.safe);
     assert_eq!(runner.flow.hotkey(1.0), None, "no check before 使用声明 is agreed again");
 }
+
+#[test]
+fn a_version_found_while_one_installs_does_not_replace_it() {
+    // The offer is the release the restart goes into: replaced mid-download, the restart counted the wrong version.
+    let (mut runner, _dir) = runner(Rc::new(RefCell::new(Vec::new())));
+    runner.offer = Some(release("v2.0.1"));
+    let (_sender, events) = std::sync::mpsc::channel();
+    runner.installing = Some(events);
+    runner.update_answered(Ok(Some(release("v2.0.2"))));
+    assert_eq!(runner.offer.as_ref().map(|r| r.version.as_str()), Some("v2.0.1"));
+}

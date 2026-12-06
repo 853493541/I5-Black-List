@@ -315,7 +315,8 @@ impl Runner {
             Err(error) => self.log.warn(&format!("Update: {}", error.message())),
         }
         let then = self.update_talk.answered(&found, self.installing.is_some());
-        if let Ok(Some(release)) = found {
+        // While one installs, the release it restarts into stays the one offered (ui.py _on_update_found, _updating).
+        if let (Ok(Some(release)), None) = (found, &self.installing) {
             self.offer = Some(release);
         }
         match then {
