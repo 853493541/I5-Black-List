@@ -48,8 +48,35 @@ pub struct Detection {
 
 /// ONNX Runtime loaded from this library file (onnxruntime's libonnxruntime.so / onnxruntime.dll).
 pub fn init_runtime(library: &Path) -> Result<Environment> {
+    with_its_folder(library);
     Ok(ort::init_from(library).map_err(|err| Error::Ort(err.to_string()))?.build()?)
 }
+
+/// onnxruntime.dll needs the Visual C++ runtime (msvcp140.dll, vcruntime140.dll and their _1 parts), which a PC
+/// without Microsoft's redistributable lacks; the release ships them beside it (build/make_rust_release.py). The
+/// library is loaded first with its own folder searched first, so its imports come from there, and ort's load of
+/// the same path then gets that module. Without them there, Windows looks where it always does.
+#[cfg(windows)]
+fn with_its_folder(library: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryExW(name: *const u16, file: *mut std::ffi::c_void, flags: u32) -> *mut std::ffi::c_void;
+    }
+    const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x8;
+    let Ok(full) = std::path::absolute(library) else { return };
+    if !full.is_file() {
+        return;
+    }
+    let wide: Vec<u16> = full.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: a NUL-terminated path; the module stays loaded for ort, which loads the same file.
+    unsafe {
+        LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH);
+    }
+}
+
+#[cfg(not(windows))]
+fn with_its_folder(_library: &Path) {}
 
 /// paths.ocr_threads: one thread per core, 2 to 8.
 pub use common::paths::ocr_threads_for as ocr_threads;

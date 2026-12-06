@@ -77,6 +77,31 @@ def test_every_file_of_the_update_passes_v101s_updater(tmp_path: Path) -> None:
         release.check_update([*files, "blacklist_detect/models/x/inference.onnx"])
 
 
+def test_the_release_ships_the_visual_cpp_runtime_beside_onnxruntime(tmp_path: Path) -> None:
+    # onnxruntime.dll imports the Visual C++ runtime; on a PC without the redistributable the names could not be read.
+    crt = tmp_path / "System32"
+    crt.mkdir()
+    (crt / "msvcp140.dll").write_bytes(_pe(["kernel32.dll", "VCRUNTIME140.dll", "api-ms-win-crt-heap-l1-1-0.dll"]))
+    (crt / "vcruntime140.dll").write_bytes(_pe(["kernel32.dll"]))
+    (crt / "vcruntime140_1.dll").write_bytes(_pe(["vcruntime140.dll"]))
+    ort = tmp_path / "onnxruntime.dll"
+    ort.write_bytes(_pe(["kernel32.dll", "MSVCP140.dll", "VCRUNTIME140_1.dll", "dxgi.dll"]))
+    models = tmp_path / "models" / "PP-OCRv5_mobile_det"
+    models.mkdir(parents=True)
+    (models / "inference.onnx").write_bytes(b"onnx")
+    (tmp_path / "app.exe").write_bytes(b"MZ")
+    args = release.parse(["--version", "v2.0.0", "--app-exe", str(tmp_path / "app.exe"), "--onnxruntime", str(ort),
+                          "--crt-dir", str(crt), "--models", str(tmp_path / "models"), "--notes", "换新"])
+    files = release.lay_out(tmp_path / "stage", args)
+    release.check_update(files)
+    shipped = {rel for rel in files if rel.endswith(".dll")}
+    assert shipped == {"blacklist_detect/onnxruntime.dll", "blacklist_detect/msvcp140.dll", "blacklist_detect/vcruntime140.dll",
+                       "blacklist_detect/vcruntime140_1.dll"}
+    (crt / "vcruntime140.dll").unlink()
+    with pytest.raises(SystemExit, match="vcruntime140.dll"):
+        release.lay_out(tmp_path / "again", args)
+
+
 def test_a_release_whose_exe_reports_another_version_is_refused(tmp_path: Path) -> None:
     # An exe that said 0.1.0 offered its own release as 发现新版本 on every start.
     exe = tmp_path / "app.exe"

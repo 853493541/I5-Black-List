@@ -193,7 +193,7 @@ def make_feed(work: Path, kit: Path, args: argparse.Namespace, pem: bytes, publi
     (feed / "latest" / "download" / "version.json.sig").write_text(base64.b64encode(key.sign(data)).decode() + "\n", encoding="ascii")
     shutil.copyfile(update, feed / "download" / VERSION / update.name)
     full = out / f"{FOLDER}-{VERSION}-full.zip"
-    return {"update_zip": update.stat().st_size, "full_zip": full.stat().st_size, "update_name": update.name}
+    return {"update_zip": update.stat().st_size, "full_zip": full.stat().st_size, "update_name": update.name, "full_name": full.name}
 
 
 SERVE_PS1 = r"""# The kit's private update feed: http://localhost:8765/ on this PC only. Close this window to stop it.
@@ -377,7 +377,49 @@ def start_and_measure(root: Path, env: dict, budget: float = 180, idle: float = 
         except psutil.NoSuchProcess:
             pass
     return {"shown_s": round(shown, 2), "processes": len(procs), "working_set_mb": round(rss / 2**20, 1),
-            "private_mb": round(private / 2**20, 1), "idle_cpu_percent": round(cpu / psutil.cpu_count(), 2)}
+            "private_mb": round(private / 2**20, 1), "idle_cpu_percent": round(cpu / psutil.cpu_count(), 2),
+            "runtime_dlls": runtime_dlls_loaded(procs, root)}
+
+
+RUNTIME_DLLS = ("onnxruntime.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+
+
+def runtime_dlls_loaded(procs: list[psutil.Process], root: Path) -> dict[str, list[str]]:
+    """Where the app took onnxruntime.dll and the Visual C++ runtime from: folders under root as relative paths, others whole.
+    The app warms its name reader on start, so they are loaded by the time the window has been up 10 s."""
+    found: dict[str, set[str]] = {}
+    for proc in procs:
+        try:
+            maps = proc.memory_maps(grouped=True)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        for mapped in maps:
+            path = Path(mapped.path)
+            if path.name.lower() in RUNTIME_DLLS:
+                try:
+                    where = path.parent.resolve().relative_to(root.resolve()).as_posix()
+                except ValueError:
+                    where = str(path.parent)
+                found.setdefault(path.name.lower(), set()).add(where)
+    return {name: sorted(folders) for name, folders in sorted(found.items())}
+
+
+def takes_its_own_runtime(start: dict) -> bool:
+    """onnxruntime.dll and every Visual C++ DLL it uses come from blacklist_detect\, so a PC without the redistributable
+    reads names too (with them in System32 the runner cannot show that by itself; where they load from does)."""
+    loaded = start.get("runtime_dlls") or {}
+    return all(loaded.get(name) == ["blacklist_detect"] for name in ("onnxruntime.dll", "msvcp140.dll", "vcruntime140.dll"))
+
+
+SAMPLE = REPO / "blacklist_detect" / "assets" / "sample-lobby.jpg"
+
+
+def reads_names(root: Path, env: dict) -> dict:
+    """`check <image>` with the installed exe: the name reader runs end to end on the sample lobby (made-up names)."""
+    run = subprocess.run([str(root / APP_EXE), "check", str(SAMPLE)], cwd=root, env=env, capture_output=True, timeout=180)
+    lines = run.stdout.decode("utf-8", "replace").splitlines()
+    seats = [line for line in lines if line[:2].strip().isdigit()]
+    return {"exit": run.returncode, "seats": len(seats), "stderr": run.stderr.decode("utf-8", "replace")[-600:]}
 
 
 class V1Runtime:
@@ -483,6 +525,9 @@ def main() -> int:
     report["sizes_bytes"]["v2_installed"] = size_of(root)
     report["v2_start"] = start_and_measure(root, env)
     stop_app(root)
+    checks["v2_takes_the_runtime_it_ships"] = takes_its_own_runtime(report["v2_start"])
+    report["v2_reads_names"] = reads_names(root, env)
+    checks["v2_reads_names_after_update"] = report["v2_reads_names"]["exit"] == 0 and report["v2_reads_names"]["seats"] > 0
     after = v1.run("dump", str(data), env=env)
     after_files = tree(data)
     checks["data_reads_back_the_same_in_v1_code"] = {k: after[k] for k in ("entries", "likes", "combos", "scans", "settings")} == {
@@ -540,6 +585,19 @@ def main() -> int:
     report["failed_start_files_changed"] = sorted(rel for rel in set(before_files) | set(after_files) if before_files.get(rel) != after_files.get(rel))
     if not checks["failed_start_data_reads_back_the_same"]:
         report["failed_start_difference"] = {k: [before[k], after[k]] for k in before if before[k] != after.get(k)}
+
+    # 5. A new player: the 2.0 full download unzipped and started, no old copy, no data.
+    base = work / "new"
+    with zipfile.ZipFile(work / "release" / report["sizes_bytes"]["full_name"]) as archive:
+        archive.extractall(base / "模仿者 新")
+    root, env = base / "模仿者 新" / FOLDER, env_for(base)
+    (base / "AppData").mkdir(parents=True)
+    report["new_player_start"] = start_and_measure(root, env)
+    stop_app(root)
+    checks["new_player_starts"] = report["new_player_start"].get("shown_s") is not None
+    checks["new_player_takes_the_runtime_it_ships"] = takes_its_own_runtime(report["new_player_start"])
+    report["new_player_reads_names"] = reads_names(root, env)
+    checks["new_player_reads_names"] = report["new_player_reads_names"]["exit"] == 0 and report["new_player_reads_names"]["seats"] > 0
 
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     sizes = report["sizes_bytes"]

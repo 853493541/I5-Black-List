@@ -10,6 +10,9 @@ The folder keeps the layout v1.0.1's updater and launcher know (docs/dev/researc
     runtime/模仿者小工具.exe             the Rust app, where the launcher starts the app
     blacklist_detect/__init__.py        a one-line marker v1.0.1's updater insists on
     blacklist_detect/onnxruntime.dll    loaded by path (ort load-dynamic)
+    blacklist_detect/msvcp140.dll ...   the Visual C++ runtime onnxruntime.dll imports, beside it, where it
+                                        looks first (rust/ocr/src/det.rs); a PC without the redistributable
+                                        could not read names otherwise
     blacklist_detect/ocr/<model>/...    inference.onnx and inference.yml per model ("models" is a name
                                         v1.0.1's updater leaves out of an update, so not that)
     blacklist_detect/assets/...         the app's pictures and sounds, when it reads them from disk
@@ -29,6 +32,7 @@ import contextlib
 import hashlib
 import json
 import lzma
+import os
 import shutil
 import struct
 import sys
@@ -106,6 +110,28 @@ def foreign_imports(exe: Path) -> list[str] | None:
     return sorted(name for name in names if name not in SYSTEM_DLLS and not name.startswith(("api-ms-win-", "ext-ms-")))
 
 
+def runtime_dlls(library: Path, source: Path | None) -> dict[str, Path]:
+    """The Visual C++ runtime DLLs library needs that a clean Windows 10 lacks, and what they need in turn, each found in
+    source (System32 of the PC that makes the release, where the redistributable put them). Empty when library is a
+    stand-in that is not a PE file (tests on Linux)."""
+    wanted = foreign_imports(library)
+    if wanted is None:
+        return {}
+    if source is None:
+        raise SystemExit(f"{library.name} needs {wanted}: give --crt-dir, the folder that has them.")
+    found: dict[str, Path] = {}
+    while wanted:
+        name = wanted.pop()
+        if name in found:
+            continue
+        path = source / name
+        if not path.is_file():
+            raise SystemExit(f"{library.name} needs {name}, which {source} lacks: install the Visual C++ redistributable.")
+        found[name] = path
+        wanted += foreign_imports(path) or []
+    return dict(sorted(found.items()))
+
+
 def reports_version(exe: Path, version: str) -> bool:
     """The exe carries version as its own (rust/app/build.rs bakes blacklist_detect.__version__ into it)."""
     return version.encode("utf-8") in exe.read_bytes()
@@ -122,6 +148,8 @@ def lay_out(stage: Path, args: argparse.Namespace) -> list[str]:
 
     put(APP_EXE, args.app_exe)
     put(ORT, args.onnxruntime)
+    for name, source in runtime_dlls(args.onnxruntime, args.crt_dir).items():
+        put(f"{PurePosixPath(ORT).parent}/{name}", source)
     for model in sorted(path for path in args.models.iterdir() if path.is_dir()):
         for item in sorted(model.rglob("*")):
             if item.is_file():
@@ -224,6 +252,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
                         "which the exe reports (rust/app/build.rs)")
     parser.add_argument("--app-exe", type=Path, required=True)
     parser.add_argument("--onnxruntime", type=Path, required=True)
+    parser.add_argument("--crt-dir", type=Path, default=Path(os.environ["SystemRoot"], "System32") if os.name == "nt" else None,
+                        help="where the Visual C++ runtime onnxruntime.dll imports is; default System32")
     parser.add_argument("--models", type=Path, required=True, help="one folder per model, each with inference.onnx")
     parser.add_argument("--assets", type=Path, help="pictures and sounds the app reads from disk")
     parser.add_argument("--launcher", type=Path, help="the launcher exe; without it no full zip is made")
