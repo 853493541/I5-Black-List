@@ -10,6 +10,13 @@ fn lobby() -> Option<Vec<u8>> {
     Some(image::open(path).ok()?.to_rgba8().into_raw())
 }
 
+/// The tests on the graphics chip take turns: lavapipe (the software Vulkan on the Linux check) crashed now and then with
+/// three devices drawing at once, and each passed alone. The app itself draws on one device.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static CHIP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    CHIP.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// PSNR over the color channels of two RGBA pictures.
 fn psnr(a: &[u8], b: &[u8]) -> f64 {
     let (mut sq, mut n) = (0f64, 0f64);
@@ -37,6 +44,7 @@ fn over(src: &[u8], dst: &[u8]) -> Vec<u8> {
 
 #[test]
 fn every_scene_over_the_game_is_its_preview_less_the_lobby() {
+    let _turn = one_at_a_time();
     let Some(lobby) = lobby() else { return };
     let stage = sample_stage(1920.0, 1080.0);
     let only: Option<String> = std::env::var("SCENE").ok();
@@ -57,6 +65,7 @@ fn every_scene_over_the_game_is_its_preview_less_the_lobby() {
 
 #[test]
 fn make_knows_every_key_and_shoot_gives_pixels_for_own_scenes() {
+    let _turn = one_at_a_time();
     let stage = sample_stage(500.0, 270.0);
     let Ok(_) = make_own("ice", &stage) else { return };
     for key in ["ice", "lace"] {
@@ -72,6 +81,7 @@ fn make_knows_every_key_and_shoot_gives_pixels_for_own_scenes() {
 
 #[test]
 fn on_the_stages_device_frames_are_copied_not_read_back() {
+    let _turn = one_at_a_time();
     use crate::paint::{Adapter, Gpu, Offscreen, Painter};
     use crate::scene::{make_on, shoot_into};
     let Ok(gpu) = Gpu::new(Adapter::Default) else { return };
@@ -100,6 +110,7 @@ fn on_the_stages_device_frames_are_copied_not_read_back() {
 #[test]
 #[ignore]
 fn frame_times() {
+    let _turn = one_at_a_time();
     use crate::paint::{finish, Adapter, Gpu, Offscreen, Painter};
     use crate::scene::{make_on, shoot_into};
     let Ok(gpu) = Gpu::new(Adapter::Default) else { return };
