@@ -44,11 +44,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      # A Chinese font, as every player's Windows has: without one the 嘉宾 page draws no 昵称 and its test finds no rose.
       - name: System libraries (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libopencv-dev clang libclang-dev mesa-vulkan-drivers libvulkan1 \
+          sudo apt-get install -y -q libopencv-dev clang libclang-dev mesa-vulkan-drivers libvulkan1 fonts-wqy-zenhei \
             libfontconfig1-dev libxkbcommon-dev
 
       # OpenCV 4.10 built static, without Intel IPP (ippicv was 25.7 MB of the exe) and with the static C
