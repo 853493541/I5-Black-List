@@ -239,6 +239,10 @@ impl WithStream {
     /// for a lobby with no one listed and no 场景 (ui_stream._marks: the ring only with a 嘉宾, a 黑名单 player or
     /// 我's 场景 there).
     fn mirror(&mut self, shown: &Shown) {
+        // First: opening mirrors the lobby shown before, and this one's marks then take its place.
+        if !self.open {
+            self.open_window();
+        }
         let Shown { game, screen, frame, ref result, look } = *shown;
         let mine = look == Look::Liked && result.likes.is_empty();
         let marked = look != Look::Clear;
@@ -246,9 +250,6 @@ impl WithStream {
         let now = Instant::now();
         self.moving = (marked && overlay::layout::moves(&shown, overlay::Extras { checking: None, mine }, &self.look))
             .then_some(MovingMarks { game, result: shown, mine, since: now, drawn: now });
-        if !self.open {
-            self.open_window();
-        }
         // The game's whole window, what 直播姬's 窗口捕捉 shows (ui_stream._source).
         let area = MirrorRect::new(frame.x, frame.y, frame.w, frame.h);
         if self.area != Some(area) {
@@ -644,6 +645,21 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(100));
         stream.tick();
         assert_eq!(pixels(&marks(&stream)[0]), still);
+    }
+
+    #[test]
+    fn a_lobby_that_opens_the_stream_window_moves_its_own_marks() {
+        // Opening 直播画面 mirrored the lobby before, and its moving marks stayed in place of the new lobby's.
+        let (mut stream, _feed) = streaming();
+        stream.dress("lyre");
+        let mut guest = hit_lobby(false);
+        guest.likes = vec!["示例坏人".into()];
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &guest, Look::Liked, Target::Stream);
+        stream.open = false;
+        let moved = Rect { x: 100, y: 50, w: 1600, h: 900 };
+        let newer = CheckResult { game_box: Some(moved), ..guest };
+        stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &newer, Look::Liked, Target::Stream);
+        assert_eq!(stream.moving.as_ref().map(|moving| moving.game), Some(moved));
     }
 
     #[test]
