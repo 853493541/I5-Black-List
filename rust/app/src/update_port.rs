@@ -34,6 +34,17 @@ pub struct UpdatePort {
     filled_dark: bool,
     /// Words for the toast (ui._say): 更新没装上 when the update did not go in after its restarts. main.rs says them.
     pub said: Vec<String>,
+    /// How the update's restart is made (ui_wiring::restart_after; tests note it instead).
+    restart: Restart,
+}
+
+/// Restarts into the update after its ms, in the tray or not; false when it cannot (ui_wiring::restart_after).
+struct Restart(fn(&mut Runner, u64, bool) -> bool);
+
+impl Default for Restart {
+    fn default() -> Self {
+        Restart(crate::ui_wiring::restart_after)
+    }
 }
 
 impl UpdatePort {
@@ -100,8 +111,9 @@ impl UpdatePort {
                 match event {
                     Install::Staged => {
                         self.quiet = false;
-                        // In the tray: 有更新 tries again if the restart cannot happen; so does the next start.
-                        if !crate::ui_wiring::restart_after(runner, 0, true) {
+                        // It starts where the window is now (ui.py not isVisible): opened meanwhile, with the window.
+                        // 有更新 tries again if the restart cannot happen; so does the next start.
+                        if !(self.restart.0)(runner, 0, self.in_tray) {
                             self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
                         }
                     }
@@ -161,7 +173,7 @@ impl UpdatePort {
             Effect::RestartAfter(ms) => {
                 // Restarted into this version too often already and it did not go in: the toast says so, and
                 // 正在重启… stays as it is (ui._restart_for_update).
-                if !crate::ui_wiring::restart_after(runner, ms, self.in_tray) {
+                if !(self.restart.0)(runner, ms, self.in_tray) {
                     self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
                 }
             }
@@ -276,6 +288,24 @@ mod tests {
         port.presses.borrow_mut().push(Press::Close);
         port.pump(&mut runner);
         assert!(!runner.announce_due(), "once per version");
+    }
+
+    #[test]
+    fn a_download_finished_in_the_tray_restarts_where_the_window_is_now() {
+        // It always restarted into the tray, also when the player opened the window while it downloaded.
+        thread_local!(static BACKGROUND: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) });
+        fn noted(_: &mut Runner, _: u64, background: bool) -> bool {
+            BACKGROUND.with(|seen| seen.borrow_mut().push(background));
+            true
+        }
+        let (mut runner, _dir) = offering();
+        for in_tray in [true, false] {
+            let mut port = UpdatePort { quiet: true, in_tray, restart: Restart(noted), ..UpdatePort::default() };
+            runner.install_events.push(Install::Staged);
+            port.pump(&mut runner);
+            assert!(!port.quiet);
+        }
+        assert_eq!(BACKGROUND.with(|seen| seen.take()), [true, false]);
     }
 
     #[test]
