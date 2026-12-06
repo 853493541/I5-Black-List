@@ -186,6 +186,9 @@ mod windows {
                 self.failed(format!("Overlay: 检查中 not shown: {error}"));
             }
             self.fading = None;
+            // The glint is laid out for the button: the game moving moves it from there, not from the last lobby's game.
+            let inside = (button.x + button.w / 2, button.y + button.h / 2);
+            self.tracked = window_at(inside).map(|found| (at, inside, found));
         }
 
         fn follow(&mut self) {
