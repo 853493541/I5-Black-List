@@ -20,7 +20,8 @@ impl Flow {
     pub fn quick_refusal(&self) -> Option<&'static str> {
         if !self.mode.disclaimer {
             Some("使用声明 not agreed to")
-        } else if self.busy() {
+        } else if self.check_started.is_some() {
+            // Only a real check: in 自动 the 400 ms glance is busy most of the time.
             Some("a check runs")
         } else if self.marks_shown() {
             Some("a lobby's marks show")

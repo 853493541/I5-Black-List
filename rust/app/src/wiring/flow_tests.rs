@@ -488,6 +488,17 @@ fn the_scene_hotkey_plays_over_the_last_lobby_and_ends_on_its_own() {
 }
 
 #[test]
+fn in_auto_the_scene_hotkey_plays_while_a_glance_runs() {
+    // 自动 glances every 400 ms: refused while any job ran, the hotkey was refused most of the time.
+    let mut rig = Rig::new(Mode { auto: true, ..full() }, Vec::new());
+    let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+    let place = || (screen, "the screen under the pointer".to_string(), screen);
+    assert_eq!(rig.flow.tick(0.4), Some(Job::Glance));
+    assert_eq!(rig.flow.quick_refusal(), None, "a glance is no check");
+    assert!(rig.flow.quick_play("stars", place, 0.5));
+}
+
+#[test]
 fn the_scene_hotkeys_marks_wait_for_a_scene_that_started_late() {
     let mut rig = Rig::new(full(), Vec::new());
     let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };

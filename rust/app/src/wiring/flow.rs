@@ -147,7 +147,7 @@ pub struct Flow {
     rescan: bool,
     panel_shown: bool,
     glance_pause_until: f64,
-    check_started: Option<f64>,
+    pub(super) check_started: Option<f64>,
     played: Option<Greeting>,
     /// The last lobby's game and button, as a check found them (the 场景 hotkey plays there).
     pub(super) last_game: Option<(Rect, Rect)>,
