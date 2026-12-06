@@ -608,14 +608,11 @@ impl MainUi {
     fn say_list(&self, outcome: &ops::Outcome) {
         use crate::shell::Page;
         let page = Page::from_index(self.window.get_page());
-        if page != Some(Page::Blacklist) && page.is_some() {
-            // The 黑名单's own toast offered an older 撤销: this change's goes on the page in view.
-            self.list.drop_toast(&self.window);
-        }
+        // Every other page's 撤销 was for an older change: this one's goes on the page in view.
+        self.drop_older_undos(page.unwrap_or(Page::Blacklist));
         match page {
             Some(Page::History) => self.say_history(&outcome.say, outcome.undo.then_some(SeatAdded::Ban)),
             Some(Page::Guests) => {
-                self.guests_undo.borrow_mut().take();
                 self.guests_toast_for(&outcome.say, outcome.undo);
                 self.list_undo_on.set(outcome.undo.then_some(Page::Guests));
             }
@@ -624,6 +621,35 @@ impl MainUi {
                 self.list_undo_on.set(outcome.undo.then_some(Page::Settings));
             }
             _ => self.list.say(&self.window, outcome),
+        }
+    }
+
+    /// The 黑名单 changed: every 撤销 a toast offers for an earlier change goes, as v1.0.1's one toast over the window
+    /// gave its place to the next. A 嘉宾 撤销 puts the whole 黑名单 back as it was (GuestsBefore), so a name added
+    /// since would be lost; a 黑名单 撤销 on another page would take back this change, not the one it names. `here` is
+    /// the page whose toast shows this change: its toast is left for it.
+    fn drop_older_undos(&self, here: crate::shell::Page) {
+        use crate::shell::Page;
+        self.guests_undo.borrow_mut().take();
+        let guests = self.window.global::<crate::GuestsBridge>();
+        if here != Page::Guests && guests.get_notice_undo() {
+            self.guests_toast.stop();
+            guests.set_notice("".into());
+            guests.set_notice_undo(false);
+        }
+        if here != Page::History && self.history_undo.take().is_some() {
+            self.history_toast.stop();
+            let data = self.window.global::<crate::HistoryData>();
+            data.set_notice("".into());
+            data.set_notice_undo(false);
+        }
+        if self.list_undo_on.take() == Some(Page::Settings) && here != Page::Settings {
+            self.settings_toast.stop();
+            self.window.set_settings_notice("".into());
+            self.window.set_settings_notice_undo(false);
+        }
+        if here != Page::Blacklist {
+            self.list.drop_toast(&self.window);
         }
     }
 
@@ -724,7 +750,14 @@ impl MainUi {
         let mut events = self.bus.drain();
         let listed = {
             let mut store = self.store.borrow_mut();
-            self.list.handle(&self.window, &mut store, &mut self.undo.borrow_mut()).unwrap_or_default()
+            let before = store.entries.clone();
+            let listed = self.list.handle(&self.window, &mut store, &mut self.undo.borrow_mut()).unwrap_or_default();
+            if store.entries != before {
+                // Changed on the 黑名单 page itself: its own toast says so, every older 撤销 goes.
+                drop(store);
+                self.drop_older_undos(crate::shell::Page::Blacklist);
+            }
+            listed
         };
         events.extend(listed.into_iter().map(UiEvent::List));
         let mut left = Vec::new();
@@ -804,6 +837,9 @@ impl MainUi {
             }
             UiEvent::List(action @ (ListAction::Clear | ListAction::RemoveTag(_) | ListAction::Delete(_))) => {
                 let outcome = self.list.apply(&mut store, &mut self.undo.borrow_mut(), action).ok()?;
+                if outcome.is_some() {
+                    self.drop_older_undos(crate::shell::Page::Blacklist);
+                }
                 match outcome {
                     Some(outcome) if !outcome.say.is_empty() => self.list.say(&self.window, &outcome),
                     // A tag removed: an older 撤销 would put back too much.

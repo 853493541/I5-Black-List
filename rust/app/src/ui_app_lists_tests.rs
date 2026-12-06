@@ -175,3 +175,45 @@ fn a_strangers_seat_on_the_records_goes_on_a_list_and_back() {
     assert_eq!(history_toast(&ui), ("已复制「路过的猫」".to_string(), false));
     tidy(&store);
 }
+
+/// One 撤销 at a time, as v1.0.1's one toast had: a 黑名单 添加 on 记录 takes the 嘉宾 toast's older 撤销 away, which put
+/// the whole list back as it was before the 嘉宾 change and so took the new name off too.
+#[test]
+fn a_later_list_change_takes_the_guests_undo_away() {
+    use crate::dialogs::DialogAction as D;
+    use crate::guests::GuestAction;
+    let (ui, store) = ui_with_store();
+    store.borrow_mut().likes = crate::history::tests_seed_likes();
+    ui.window.set_page(2);
+    step(&ui, UiEvent::Guests(GuestAction::DeleteGuest(0)));
+    assert!(guests_toast(&ui).1, "删除 offers 撤销");
+    ui.window.set_page(0);
+    step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
+    step(&ui, UiEvent::Dialog(D::SaveName { name: "后加的路人".into(), tags: Vec::new(), detail: String::new() }));
+    assert!(store.borrow().contains_name("后加的路人"));
+    ui.window.set_page(2);
+    assert!(!guests_toast(&ui).1, "the older 撤销 is gone");
+    guests_undo(&ui);
+    assert!(store.borrow().contains_name("后加的路人"), "the 添加 stays");
+    tidy(&store);
+}
+
+/// A 删除 on 黑名单 after a Ctrl+N 添加 on 嘉宾: the 嘉宾 toast's 撤销 goes, since it would take back the 删除 instead.
+#[test]
+fn a_list_delete_takes_an_add_s_undo_off_the_guests_toast() {
+    use crate::dialogs::DialogAction as D;
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(2);
+    step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
+    step(&ui, UiEvent::Dialog(D::SaveName { name: "嘉宾页的路人".into(), tags: Vec::new(), detail: String::new() }));
+    assert_eq!(guests_toast(&ui), ("已添加「嘉宾页的路人」".to_string(), true));
+    ui.window.set_page(1);
+    let first = store.borrow().entries[0].name.clone();
+    step(&ui, UiEvent::List(ListAction::Delete(0)));
+    assert_eq!(toast(&ui), (format!("已删除「{first}」"), true), "the 删除 has its own 撤销");
+    assert!(!guests_toast(&ui).1, "the 嘉宾 toast's 撤销 is gone");
+    ui.window.set_page(2);
+    guests_undo(&ui);
+    assert!(!store.borrow().contains_name(&first), "the 删除 stays");
+    tidy(&store);
+}
