@@ -186,6 +186,18 @@ jobs:
               bad += bool(foreign)
           sys.exit(bad)
           PY
+      # Diagnosis on the work branch: the stage's graphics tests one scene at a time on lavapipe, so a crash names its scene.
+      - name: Stage graphics one at a time (Linux, diagnosis)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          for k in classic lace ice cyber neon angel equation fluffy claw lyre; do
+            SCENE=$k cargo test -q -p stage --lib every_scene -- --nocapture --test-threads=1 2>&1 | grep -E "dB|test result|error|signal" || true
+            echo "== $k exit ${PIPESTATUS[0]}"
+          done
+          cargo test -q -p stage --lib make_knows_every_key -- --test-threads=1 2>&1 | tail -3
+          cargo test -q -p stage --lib on_the_stages_device -- --test-threads=1 2>&1 | tail -3
+          cargo test -q -p stage --lib -- --test-threads=1 2>&1 | tail -3
       - name: Test
         run: cargo test --workspace
       - name: Clippy
