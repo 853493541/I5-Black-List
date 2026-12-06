@@ -6,7 +6,7 @@ name: rust-input
 # only drives pages from Rust never sees a click that does not arrive. Silent (BLACKLIST_DETECT_SILENT=1); no release.
 on:
   push:
-    branches: ["feature/rust", "fix/rust-input-dead", "claude/project-thread-693ovr", "claude/project-thread-ljju2k"]
+    branches: ["feature/rust", "fix/rust-input-dead", "claude/project-thread-693ovr", "claude/project-thread-ljju2k", "claude/project-thread-xnq34n"]
     paths-ignore: [".github/workflows/rust-ipp.yml"]
   workflow_dispatch:
     inputs:
