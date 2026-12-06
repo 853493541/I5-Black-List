@@ -70,6 +70,7 @@ jobs:
             ${{ runner.temp }}/upgrade/report.json
             ${{ runner.temp }}/upgrade/report.md
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: private-upgrade-test-kit
           path: ${{ runner.temp }}/upgrade/kit

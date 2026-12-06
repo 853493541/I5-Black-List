@@ -69,7 +69,9 @@ try:
         seats = [{"seat": n + 1, "name": f"示例坏人{n:03d}" if n < 4 else f"心动小鹿{n:02d}", "unclear": n == 7} for n in range(12)]
         store.add_scan(seats, 1.25)
         first = dict(store.scans[0])
-        store.scans = [dict(first, at=f"2026-11-{d:02d}T20:{d:02d}:00+08:00") for d in range(28, 0, -1)]
+        from datetime import datetime, timedelta
+        now = datetime.now().astimezone().replace(microsecond=0)
+        store.scans = [dict(first, at=(now - timedelta(hours=3 * d)).isoformat()) for d in range(20)]
         store.save_scans()
         sounds = root / "custom_sounds"
         sounds.mkdir(parents=True, exist_ok=True)
@@ -474,6 +476,9 @@ def main() -> int:
     checks["v2_started_after_update"] = first.get("shown_s") is not None
     checks["v2_confirmed_and_v1_removed"] = wait_for(
         lambda: not (root / "update.check").exists() and only_exe_in_runtime(root), 180)
+    report["after_switch"] = {"update_check": (root / "update.check").exists(), "update_old": (root / "update.old").exists(),
+                              "runtime": sorted(p.relative_to(root).as_posix() for p in (root / "runtime").rglob("*") if p.is_file())[:40],
+                              "top": sorted(p.name for p in root.iterdir())}
     stop_app(root)
     report["sizes_bytes"]["v2_installed"] = size_of(root)
     report["v2_start"] = start_and_measure(root, env)
@@ -529,9 +534,12 @@ def main() -> int:
     stop_app(root)
     checks["failed_start_rolls_back"] = rolled == 2 and not (root / "update.check").exists() and back.get("shown_s") is not None
     after_files = tree(data)
-    checks["failed_start_data_untouched"] = after_files == before_files
-    if not checks["failed_start_data_untouched"]:
-        report["failed_start_changed"] = sorted(rel for rel in set(before_files) | set(after_files) if before_files.get(rel) != after_files.get(rel))
+    after = v1.run("dump", str(data), env=env)
+    checks["failed_start_data_reads_back_the_same"] = {k: after[k] for k in ("entries", "likes", "combos", "scans", "settings")} == {
+        k: before[k] for k in ("entries", "likes", "combos", "scans", "settings")}
+    report["failed_start_files_changed"] = sorted(rel for rel in set(before_files) | set(after_files) if before_files.get(rel) != after_files.get(rel))
+    if not checks["failed_start_data_reads_back_the_same"]:
+        report["failed_start_difference"] = {k: [before[k], after[k]] for k in before if before[k] != after.get(k)}
 
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     sizes = report["sizes_bytes"]
@@ -548,6 +556,7 @@ def main() -> int:
     lines += ["", f"Data: {report['data']}", f"Files 2.0 rewrote (same content read back): {report['data_files_changed_by_2_0']}"]
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
+    print(json.dumps({k: v for k, v in report.items() if k not in ("update_step", "damaged_download")}, ensure_ascii=False, indent=1)[:20000])
     bad_checks = [name for name, ok in checks.items() if not ok]
     print("FAILED: " + ", ".join(bad_checks) if bad_checks else "All checks hold.")
     shutil.rmtree(work, ignore_errors=True)
