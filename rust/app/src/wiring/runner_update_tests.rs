@@ -126,3 +126,21 @@ fn check_updates_installs_the_version_offered() {
     assert!(runner.take_install_due(), "有更新 on 设置's button installs it");
     assert!(!runner.update_talk.checking(), "no new look");
 }
+
+#[test]
+fn reset_data_takes_the_automatic_check_off_until_the_disclaimer_is_agreed_again() {
+    // 清空数据 from 完整模式 + 自动 reset the store, but the flow kept its old mode and checked on by itself.
+    let (mut runner, _dir) = runner(Rc::new(RefCell::new(Vec::new())));
+    runner.change_settings(|s| {
+        s.disclaimer_accepted = true;
+        s.safe_mode = false;
+        s.auto_capture = true;
+        true
+    });
+    assert!(runner.flow.watching());
+    runner.store.borrow_mut().reset().unwrap();
+    runner.settings_reset();
+    assert!(!runner.flow.watching(), "手动 after the reset");
+    assert!(!runner.flow.mode.disclaimer && runner.flow.mode.safe);
+    assert_eq!(runner.flow.hotkey(1.0), None, "no check before 使用声明 is agreed again");
+}

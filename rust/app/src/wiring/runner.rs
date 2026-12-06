@@ -502,6 +502,12 @@ impl Runner {
         true
     }
 
+    /// 清空数据 reset the store: the flow takes its settings as they are now (基础模式, 手动, 使用声明 to agree again).
+    pub fn settings_reset(&mut self) {
+        let mode = life::mode_of(&self.store.borrow().settings);
+        self.flow.set_mode(mode);
+    }
+
     /// The window's X, or 退出.
     pub fn close(&mut self, by_player: bool) -> Close {
         let close = life::on_close(&self.store.borrow().settings, self.tray.visible(), by_player);
