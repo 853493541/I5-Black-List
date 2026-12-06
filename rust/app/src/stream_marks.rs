@@ -569,14 +569,20 @@ mod tests {
         stream.tick();
         assert!(stream.open && feed.borrow().wanted, "直播画面 is up and wants the scene's frames");
         let lobby = hit_lobby(true);
+        let started = std::time::Instant::now();
         stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &lobby, Look::Hit, Target::Stream);
         let shown = marks(&stream);
+        let waited = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         assert_eq!(shown.len(), 2, "the glow and the ring");
         let glow = &shown[0];
-        // Round the whole game, under the ring; it fades in from nothing.
+        // Round the whole game, under the ring; it fades in from nothing. The fade runs on the clock, so it is held
+        // to where it can be after the time this took (a loaded runner took 70 ms, a quarter of the fade).
         let (width, height) = mirror_size(&stream);
         assert_eq!((glow.x, glow.y, glow.width, glow.height), (0.0, 0.0, width, height));
-        assert!(glow.opacity < 0.5, "fading in: {}", glow.opacity);
+        if waited < overlay::glow::FADE_MS {
+            let most = f32::from(overlay::glow::opacity(waited, None).unwrap()) / 255.0;
+            assert!(glow.opacity <= most + 0.01 && glow.opacity < 1.0, "fading in: {} after {waited} ms", glow.opacity);
+        }
         assert_eq!(shown[1].opacity, 1.0);
         std::thread::sleep(std::time::Duration::from_millis(400));
         stream.tick();
