@@ -57,6 +57,7 @@ pub fn init_runtime(library: &Path) -> Result<Environment> {
 /// library is loaded first with its own folder searched first, so its imports come from there, and ort's load of
 /// the same path then gets that module. Without them there, Windows looks where it always does.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 fn with_its_folder(library: &Path) {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
