@@ -889,7 +889,13 @@ def preview_plays(app: App) -> None:
             time.sleep(0.3)
         line = next((ln for ln in app.log_text()[start:].splitlines() if "Preview" in ln), "")
         record(f"场景管理 › {play.Name} plays", playing and moved, f"log {line[-120:]!r}; dialog redrawn {moved}")
-    # 音量: a click a quarter along sets the shown 场景's 音量 (its log line), no longer 100%.
+    # 音量: a click a quarter along sets the shown 场景's 音量 (its log line), no longer 100%. 经典 plays no 配乐 of its
+    # own, so with no song uploaded its 音量 is greyed (as v1.0.1): 玫瑰花边, which has its tune, is shown first.
+    lace = next((c for c, _ in auto.WalkControl(root, maxDepth=30) if c.Name == "玫瑰花边"), None)
+    if lace is not None:
+        user32.SetForegroundWindow(dialog)
+        click(*center(lace))
+        time.sleep(0.8)
     slider = next((c for c, _ in auto.WalkControl(root, maxDepth=30) if c.Name == "配乐音量"), None)
     if slider is None:
         record("场景管理 › 音量 is set", False, "UIAutomation does not see 配乐音量")

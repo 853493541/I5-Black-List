@@ -243,7 +243,9 @@ mod tests {
         let mut port = UpdatePort { dark: true, ..UpdatePort::default() };
         port.open(&mut runner);
         let (_, window) = port.open.as_ref().expect("有更新 opens the dialog");
-        // Over the main window's client area, as every dialog; 深色 as the app is.
+        // Over the main window's client area, as every dialog; 深色 as the app is. The headless test window has no
+        // Windows handle, so on Windows its client area is unknown and the dialog keeps its own size (ui_dialogs::place).
+        #[cfg(not(windows))]
         assert_eq!(window.window().size(), slint::PhysicalSize::new(1100, 700));
         assert!(window.get_dark());
         port.dark = false;

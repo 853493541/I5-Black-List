@@ -555,6 +555,13 @@ mod tests {
         stream.window.as_ref().map(|window| window.get_marks().iter().collect()).unwrap_or_default()
     }
 
+    /// 直播画面's size in Slint's units: off Windows 1920x1080 (no screens known); on Windows as wide as the
+    /// machine's own first screen (a CI runner's is 1024 wide), so the game filling the screen fills it.
+    fn mirror_size(stream: &WithStream) -> (f32, f32) {
+        let ratio = screen_ratio(MirrorRect::new(0, 0, 1920, 1080));
+        (stream.spot.width as f32 / ratio, stream.spot.height as f32 / ratio)
+    }
+
     #[test]
     fn the_stream_shows_the_red_glow_under_the_marks_breathing_and_fading_out() {
         let (mut stream, feed) = streaming();
@@ -566,7 +573,8 @@ mod tests {
         assert_eq!(shown.len(), 2, "the glow and the ring");
         let glow = &shown[0];
         // Round the whole game, under the ring; it fades in from nothing.
-        assert_eq!((glow.x, glow.y, glow.width, glow.height), (0.0, 0.0, 1920.0, 1080.0));
+        let (width, height) = mirror_size(&stream);
+        assert_eq!((glow.x, glow.y, glow.width, glow.height), (0.0, 0.0, width, height));
         assert!(glow.opacity < 0.5, "fading in: {}", glow.opacity);
         assert_eq!(shown[1].opacity, 1.0);
         std::thread::sleep(std::time::Duration::from_millis(400));
@@ -598,7 +606,8 @@ mod tests {
         stream.tick();
         let shown = marks(&stream);
         assert_eq!(shown.len(), 2, "the border under the ring");
-        assert_eq!((shown[0].x, shown[0].y, shown[0].width, shown[0].height), (0.0, 540.0, 1920.0, 540.0));
+        let (width, height) = mirror_size(&stream);
+        assert_eq!((shown[0].x, shown[0].y, shown[0].width, shown[0].height), (0.0, height / 2.0, width, height / 2.0));
         assert_eq!(shown[0].opacity, 1.0);
         // Its next frame takes the place of the last.
         feed.borrow_mut().put(SceneShot { area: [0, 540, 1920, 540], width: 1920, height: 540, rgba: [0; 4].repeat(1920 * 540) });
