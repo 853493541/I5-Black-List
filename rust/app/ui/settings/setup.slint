@@ -111,11 +111,15 @@ export component SetupWindow inherits Window {
                     vertical-alignment: center;
                 }
             }
-            if state == "failed" && message != "": Text {
-                text: message;
-                wrap: word-wrap;
-                font-size: 14px;
-                color: p.red;
+            // Red and underlined (QLabel#setupMessage), wrapping in the card.
+            if state == "failed" && message != "": StyledText {
+                min-width: 0px;
+                preferred-width: 0px;
+                // Room under the last line for its underline, which the text's own height leaves out.
+                height: self.preferred-height + 3px;
+                text: @markdown("<u>\{message}</u>");
+                default-font-size: 14px;
+                default-color: p.red;
             }
             if state == "failed": HorizontalLayout {
                 padding-top: 4px;
