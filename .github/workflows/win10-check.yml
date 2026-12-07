@@ -14,8 +14,18 @@ on:
         description: "dockur/windows VERSION (10 = Windows 10 Pro 22H2, 10l = Windows 10 LTSC 2021)"
         default: "10"
       language:
-        description: "Windows language"
+        description: "Windows language (the Server versions come in English only)"
         default: "Chinese"
+      username:
+        description: "The Windows account's name (made up; Chinese puts Chinese in the profile and APPDATA paths)"
+        default: "Docker"
+      setups:
+        description: "Also restart at 150 % on a 1920x1080 screen and run pinyin, the dialogs and the real-input checks (needs input_run)"
+        type: boolean
+        default: false
+      input_run:
+        description: "The rust-input run whose app-a11y-preview exe the setups use"
+        default: ""
   push:
     branches: ["claude/project-thread-xnq34n"]
     paths: ["tools/win10/**", ".github/workflows/win10-check.yml"]
@@ -27,7 +37,7 @@ permissions:
 jobs:
   win10:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v5
       - name: KVM
@@ -45,21 +55,43 @@ jobs:
           path: shared
           run-id: ${{ inputs.upgrade_run || '47784108227' }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.setups
+        with:
+          name: app-a11y-preview
+          path: shared/a11y
+          run-id: ${{ inputs.input_run }}
+          github-token: ${{ github.token }}
       - name: Guest files
         run: |
           cp blacklist_detect/assets/sample-lobby.jpg shared/
           mkdir -p oem storage && cp tools/win10/install.bat tools/win10/test.ps1 oem/
           ls -la shared oem
+      # setups: Python and the driver's packages for Windows, fetched here; the drivers and the sample lobby in the
+      # repository's own layout (check_visible.py finds the lobby from its own path).
+      - name: Setups' files
+        if: inputs.setups
+        run: |
+          mkdir -p shared/py/wheels shared/repo/rust/app shared/repo/blacklist_detect
+          curl -sSfL -o shared/py/python-installer.exe https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe
+          python3 -m pip download -q --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp \
+            -d shared/py/wheels uiautomation==2.0.20 pillow
+          cp -r rust/app/input_test shared/repo/rust/app/
+          cp -r blacklist_detect/assets shared/repo/blacklist_detect/
+          cp tools/win10/setups.ps1 shared/
+          touch shared/setups.txt
+          ls -la shared shared/py/wheels shared/a11y
       - name: Start Windows 10
         run: |
           docker run -d --name win10 -e VERSION="${{ inputs.version || '10' }}" -e LANGUAGE="${{ inputs.language || 'Chinese' }}" \
+            -e USERNAME="${{ inputs.username || 'Docker' }}" ${{ inputs.setups && '-e VGA=virtio,xres=1920,yres=1080' || '' }} \
             -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=40G \
             --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -p 8006:8006 \
             -v "$PWD/storage:/storage" -v "$PWD/oem:/oem" -v "$PWD/shared:/data" -v "$PWD/shared:/shared" \
             --stop-timeout 120 dockurr/windows
       - name: Wait for the test inside Windows (download, setup, first sign-in, test)
         run: |
-          for i in $(seq 1 480); do
+          for i in $(seq 1 520); do
             if [ -f shared/out/done.txt ]; then echo "done after $((i*15)) s"; break; fi
             if ! docker ps -q -f name=win10 | grep -q .; then echo "the VM stopped"; break; fi
             if [ $((i % 20)) -eq 0 ]; then echo "--- $((i*15)) s"; docker logs --tail 5 win10 2>&1; ls shared/out 2>/dev/null || true; fi
@@ -74,6 +106,19 @@ jobs:
           echo; cat shared/out/check-stdout.txt || true; cat shared/out/check-stderr.txt || true
           { echo '### Windows 10 check'; echo '```'; cat shared/out/result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           grep -q '"check_exit": *0' shared/out/result.json && grep -q '"runtime_from_own_folder": *true' shared/out/result.json
+      - name: Setups' results (150 %, pinyin, Chinese account)
+        if: always() && inputs.setups
+        run: |
+          echo '--- setups-result.json'; cat shared/out/setups-result.json || true
+          echo; echo '--- pip'; cat shared/out/pip.txt || true
+          { echo '### Setups'; echo '```'; cat shared/out/setups-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+          bad=0
+          for part in setups drive marks; do
+            echo "=== $part"; cat "shared/out/$part/stderr.txt" 2>/dev/null | tail -20; cat "shared/out/$part/stdout.txt" 2>/dev/null | tail -60
+            cat "shared/out/$part/report.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+            if [ -f "shared/out/$part/failures.txt" ]; then cat "shared/out/$part/failures.txt"; grep -q '^FAIL' "shared/out/$part/failures.txt" && bad=1; else echo "no failures.txt for $part"; bad=1; fi
+          done
+          exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
         with:

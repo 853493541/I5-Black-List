@@ -1,9 +1,19 @@
 ﻿# The 2.0 full download on a clean Windows 10 (no Visual C++ redistributable): unzip it as a new player does, read the
 # sample lobby, start the app, and record what it loaded. Results go to the host's shared folder (out\).
+# With setups.txt in the shared folder, the first sign-in ends by setting the screen to 150 % and restarting; the next
+# sign-in runs setups.ps1 (pinyin, dialogs and the real-input checks at 150 %).
 if ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { exit }
 $share = '\\host.lan\Data'
 for ($i = 0; $i -lt 60 -and -not (Test-Path $share); $i++) { Start-Sleep 5 }
 $out = Join-Path $share 'out'
+$setups = Test-Path (Join-Path $share 'setups.txt')
+if (Test-Path (Join-Path $out 'done.txt')) { exit }
+if ($setups -and (Test-Path (Join-Path $out 'base-done.txt'))) {
+  if (Test-Path (Join-Path $out 'setups-started.txt')) { exit }
+  Copy-Item (Join-Path $share 'setups.ps1') 'C:\ProgramData\i5setups.ps1' -Force
+  & powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\ProgramData\i5setups.ps1'
+  exit
+}
 if (Test-Path (Join-Path $out 'started.txt')) { exit }
 New-Item -ItemType Directory -Force $out | Out-Null
 "started $(Get-Date -Format o) as $env:USERNAME" | Out-File (Join-Path $out 'started.txt')
@@ -11,7 +21,7 @@ Start-Transcript (Join-Path $out 'transcript.txt') | Out-Null
 $r = [ordered]@{}
 try {
   $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-  $r.windows = "$($cv.ProductName) $($cv.DisplayVersion) build $($cv.CurrentBuild).$($cv.UBR) ($($cv.EditionID))"
+  $r.windows = "$($cv.ProductName) $($cv.DisplayVersion)$($cv.ReleaseId) build $($cv.CurrentBuild).$($cv.UBR) ($($cv.EditionID))"
   $r.ui_language = (Get-UICulture).Name
   $r.system_locale = (Get-WinSystemLocale).Name
   $r.ansi_code_page = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage').ACP
@@ -20,6 +30,17 @@ try {
   $r.system32_vcruntime140 = Test-Path "$env:windir\System32\vcruntime140.dll"
   $r.vc_redist_installed = [bool](Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' -ErrorAction SilentlyContinue)
   $r.gpu = (Get-CimInstance Win32_VideoController | ForEach-Object Name) -join '; '
+  # The Windows account: a Chinese name puts Chinese in the profile, APPDATA and TEMP paths.
+  $r.user_name = $env:USERNAME
+  $r.profile = $env:USERPROFILE
+  $r.appdata = $env:APPDATA
+  $r.temp = $env:TEMP
+  $r.profile_has_non_ascii = [bool]($env:USERPROFILE -match '[^\x00-\x7F]')
+  $fso = New-Object -ComObject Scripting.FileSystemObject
+  $r.profile_short_path = $fso.GetFolder($env:USERPROFILE).ShortPath
+  $r.input_methods = ((Get-WinUserLanguageList) | ForEach-Object { "$($_.LanguageTag): $($_.InputMethodTips -join ',')" }) -join '; '
+  Add-Type -AssemblyName System.Windows.Forms
+  $r.screen = "$([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width)x$([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)"
 
   $zip = Get-ChildItem $share -Filter 'BlackListDetect-*-full.zip' | Select-Object -First 1
   $base = Join-Path ([Environment]::GetFolderPath('Desktop')) "$([char]0x6A21)$([char]0x4EFF)$([char]0x8005) $([char]0x65B0)"
@@ -37,6 +58,7 @@ try {
   $so = Join-Path $out 'check-stdout.txt'; $se = Join-Path $out 'check-stderr.txt'
   $t = Measure-Command { $p = Start-Process $exe.FullName -ArgumentList @('check', "`"$sample`"") -WorkingDirectory $root -RedirectStandardOutput $so -RedirectStandardError $se -PassThru -Wait }
   $r.check_exit = $p.ExitCode
+  $r.check_exit_hex = '0x{0:X8}' -f $p.ExitCode  # 0xC0000139: a function this Windows lacks; 0xC0000135: a DLL missing
   $r.check_seconds = [math]::Round($t.TotalSeconds, 1)
   $r.check_seats = @(Get-Content $so -Encoding UTF8 | Where-Object { $_.Length -ge 2 -and $_.Substring(0, 2).Trim() -match '^\d+$' }).Count
 
@@ -68,12 +90,35 @@ try {
   [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
   $bmp.Save((Join-Path $out 'desktop.png'), [Drawing.Imaging.ImageFormat]::Png)
 
+  # The app's data folder under the account's APPDATA (Chinese when the account name is): written, and its log clean.
   $data = Join-Path $env:APPDATA 'BlackListDetect'
+  $r.data_folder = $data
+  $r.data_files = (Get-ChildItem $data -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', '
+  $r.settings_written = Test-Path (Join-Path $data 'settings.json')
+  $applog = Join-Path $data 'logs\app.log'
+  $r.app_log_written = Test-Path $applog
+  if ($r.app_log_written) {
+    $lines = Get-Content $applog -Encoding UTF8
+    $r.app_log_problem_lines = @($lines | Where-Object { $_ -match 'ERROR|WARN|panic|failed|失败' }) | Select-Object -First 12
+  }
   $logs = Get-ChildItem $env:APPDATA -Recurse -Filter '*.log' -ErrorAction SilentlyContinue | Select-Object -First 5
   foreach ($l in $logs) { Copy-Item $l.FullName (Join-Path $out ("app-" + $l.Name)) -ErrorAction SilentlyContinue }
 } catch {
   $r.error = "$_ at $($_.InvocationInfo.PositionMessage)"
 }
+# What Windows itself logged about a program that would not start (a missing function or DLL, a crash).
+$r.windows_errors = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-30) } -ErrorAction SilentlyContinue |
+  Select-Object -First 8 | ForEach-Object { "$($_.ProviderName): $($_.Message -replace '\s+', ' ')".Substring(0, [math]::Min(400, "$($_.ProviderName): $($_.Message -replace '\s+', ' ')".Length)) })
 $r | ConvertTo-Json | Out-File (Join-Path $out 'result.json') -Encoding UTF8
 Stop-Transcript | Out-Null
-"done $(Get-Date -Format o)" | Out-File (Join-Path $out 'done.txt')
+if ($setups) {
+  # 150 % (the custom scale Windows applies at the next sign-in), 1920x1080 kept, then a restart; the account signs in
+  # again by itself and the Startup entry runs setups.ps1.
+  Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root) } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name LogPixels -Value 144 -Type DWord
+  Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Win8DpiScaling -Value 1 -Type DWord
+  "base done $(Get-Date -Format o)" | Out-File (Join-Path $out 'base-done.txt')
+  shutdown /r /t 5 /f
+} else {
+  "done $(Get-Date -Format o)" | Out-File (Join-Path $out 'done.txt')
+}
