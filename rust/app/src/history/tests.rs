@@ -198,3 +198,58 @@ fn a_near_match_says_the_lists_spelling_and_a_cut_name_shows_whole() {
     assert!(listed_notes(&store, 0).iter().all(String::is_empty), "直播模式 says no list name");
     let _ = std::fs::remove_dir_all(&store.root);
 }
+
+#[test]
+fn the_arrow_keys_go_line_to_line_past_a_folded_days_times() {
+    let line = |kind: &str, day: &str, scan: i32, open: bool| crate::HistoryItem {
+        kind: kind.into(),
+        text: "".into(),
+        day: day.into(),
+        scan,
+        hits: 0,
+        open,
+    };
+    // 今天 (two checks), 昨天 folded (one check), 11月3日 (one check).
+    let items = [
+        line("day", "今天", -1, true),
+        line("time", "今天", 0, true),
+        line("time", "今天", 1, true),
+        line("day", "昨天", -1, false),
+        line("time", "昨天", 2, false),
+        line("day", "11月3日", -1, true),
+        line("time", "11月3日", 3, true),
+    ];
+    assert_eq!(next_row(&items, 1, -1, 0), 2, "from the check shown");
+    assert_eq!(next_row(&items, 1, 2, 1), 3, "onto the folded day");
+    assert_eq!(next_row(&items, 1, 3, 1), 5, "past its hidden time");
+    assert_eq!(next_row(&items, 1, 5, -1), 3);
+    assert_eq!(next_row(&items, 1, 6, 1), 6, "at the foot it stays");
+    assert_eq!(next_row(&items, 1, 0, -1), 0, "and at the top");
+    assert_eq!(next_row(&items, 2, -1, 0), 0, "a check folded away: the first line");
+    assert_eq!(next_row(&[], 0, -1, 1), -1);
+}
+
+/// ui_widgets.DayFolderIcon: a day's folder turns into its arrow under the pointer.
+#[test]
+fn a_days_folder_turns_into_its_arrow_under_the_pointer() {
+    use slint::platform::WindowEvent;
+    crate::shots::init();
+    let store = seeded();
+    let ui = HistoryWindow::new().unwrap();
+    ui.set_p(ui.global::<crate::Palettes>().get_blue_light());
+    fill(&ui, &store, &View::default(), at("2026-11-18T21:30:00+08:00"));
+    // The folder's 16 px at (32, 80) in the window: the page at (24, 60), its days 13 px down, 8 px padding, 7 px in the row.
+    let icon = |picture: &crate::shots::Picture| {
+        let width = picture.width as usize;
+        // Where it is inked, whatever the row's background.
+        let ground = picture.rgb[(80 * width + 32) * 3];
+        (80..96).flat_map(|y| (32..48).map(move |x| (y, x))).map(|(y, x)| ground.abs_diff(picture.rgb[(y * width + x) * 3]) > 60).collect::<Vec<bool>>()
+    };
+    let rest = icon(&crate::shots::draw(&ui, (900.0, 560.0), 1.0).unwrap());
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(60.0, 88.0) });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    slint::platform::update_timers_and_animations();
+    let hovered = icon(&crate::shots::draw(&ui, (900.0, 560.0), 1.0).unwrap());
+    assert_ne!(rest, hovered, "the folder stays a folder under the pointer");
+    let _ = std::fs::remove_dir_all(&store.root);
+}

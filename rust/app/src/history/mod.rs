@@ -314,6 +314,28 @@ pub fn how_to_check(settings: &data::store::settings::Settings) -> String {
     format!("在「推演成功」大厅按 {key} 检查")
 }
 
+/// The left column's line the arrow keys reach from line `from` (-1 or gone: the line of check `picked`, else the
+/// first), `by` lines on: a folded day's times are skipped, and at either end it stays (a list's current row).
+pub fn next_row(items: &[HistoryItem], picked: i32, from: i32, by: i32) -> i32 {
+    let shows = |row: usize| items[row].kind == "day" || items[row].open;
+    let start = match usize::try_from(from) {
+        Ok(row) if row < items.len() && shows(row) => row,
+        _ => match items.iter().position(|item| item.kind == "time" && item.scan == picked && item.open) {
+            Some(row) => row,
+            None => return if items.is_empty() { -1 } else { 0 },
+        },
+    };
+    let mut row = start;
+    for _ in 0..by.unsigned_abs() {
+        let next = if by < 0 { (0..row).rev().find(|&r| shows(r)) } else { (row + 1..items.len()).find(|&r| shows(r)) };
+        match next {
+            Some(next) => row = next,
+            None => break,
+        }
+    }
+    row as i32
+}
+
 /// Sends what the player does on 记录 to `act`.
 pub fn connect<C: ComponentHandle + 'static>(window: &C, act: impl Fn(HistoryAction) + 'static)
 where
@@ -325,6 +347,13 @@ where
     data.on_picked_scan(move |scan| a(HistoryAction::Pick(scan.max(0) as usize)));
     let a = act.clone();
     data.on_day_toggled(move |day| a(HistoryAction::ToggleDay(day.to_string())));
+    let weak = window.as_weak();
+    data.on_next_row(move |from, by| {
+        let Some(window) = weak.upgrade() else { return from };
+        let data = window.global::<HistoryData>();
+        let items: Vec<HistoryItem> = slint::Model::iter(&data.get_items()).collect();
+        next_row(&items, data.get_picked(), from, by)
+    });
     let a = act.clone();
     data.on_delete_scan(move |scan| {
         if scan >= 0 {

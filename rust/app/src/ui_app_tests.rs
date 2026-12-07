@@ -680,6 +680,66 @@ fn enter_opens_the_seat_the_arrow_keys_reach_on_the_records() {
     assert!(matches!(ui.about(), Some(About::Name(Some(_)))), "Enter opens its 编辑: {:?}", ui.about());
 }
 
+/// 记录 by keyboard, as v1.0.1's lists (QListWidget, QTableWidget): Tab reaches the days and times, where the arrows
+/// go line to line and show the check they land on, and Enter folds a day; Tab reaches the seats too, on the first
+/// one, with no click first.
+#[test]
+fn the_records_days_times_and_seats_take_the_keys_without_a_click() {
+    use slint::platform::{Key, WindowEvent};
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+        let scan = store.borrow().scans[0].clone();
+        // Three checks: two today, one the day before.
+        store.borrow_mut().scans = ["2026-12-05T20:00:00+08:00", "2026-12-05T08:00:00+08:00", "2026-12-04T08:00:00+08:00"]
+            .iter()
+            .map(|at| {
+                let mut scan = scan.clone();
+                scan.at = (*at).into();
+                scan
+            })
+            .collect();
+        let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+        ui.window.set_page(0);
+        ui.refresh();
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        ui
+    };
+    let press = |ui: &MainUi, key: Key| {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    let picked = |ui: &MainUi| ui.window.global::<crate::HistoryData>().get_picked();
+    // The days and times: Tab until ↓ shows another check.
+    let days = (1..40).find_map(|tabs| {
+        let ui = open();
+        (0..tabs).for_each(|_| press(&ui, Key::Tab));
+        press(&ui, Key::DownArrow);
+        (picked(&ui) == 1).then_some(ui)
+    });
+    let ui = days.expect("Tab reaches the days and times, and ↓ goes from the check shown to the next");
+    press(&ui, Key::DownArrow);
+    assert_eq!(picked(&ui), 1, "on the day before's row the check shown stays");
+    press(&ui, Key::DownArrow);
+    assert_eq!(picked(&ui), 2);
+    press(&ui, Key::DownArrow);
+    assert_eq!(picked(&ui), 2, "it stays at the foot");
+    press(&ui, Key::UpArrow);
+    press(&ui, Key::Return);
+    let items: Vec<crate::HistoryItem> = slint::Model::iter(&ui.window.global::<crate::HistoryData>().get_items()).collect();
+    assert!(items.iter().any(|item| item.kind == "day" && !item.open), "Enter folds the day the keys are on");
+    // The seats: Tab until four rows down and Enter opens 示例坏人's 编辑.
+    let seats = (1..40).any(|tabs| {
+        let ui = open();
+        (0..tabs).for_each(|_| press(&ui, Key::Tab));
+        (0..4).for_each(|_| press(&ui, Key::DownArrow));
+        press(&ui, Key::Return);
+        matches!(ui.about(), Some(About::Name(Some(_))))
+    });
+    assert!(seats, "Tab reaches the seats, starting on the first");
+}
+
 /// v1.0.1's 检查 panel was a menu: Esc closed it, and a click on its own ground left it open; a click elsewhere
 /// closed it.
 #[test]
