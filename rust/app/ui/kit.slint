@@ -47,11 +47,39 @@ export component ChoiceBox inherits Rectangle {
     in-out property <string> value;
     in property <bool> enabled: true;
     in property <Palette> p;
+    // Raised to put the focus here with its ring, as Enter in 设置's catalog does (_enter_settings_section).
+    in property <int> pull;
+    // The value is the caller's, given back once it has the choice: a choice only goes out through chosen, so the
+    // box keeps showing what the caller has (设置's rows, updated in place so the focus stays on the box).
+    in property <bool> controlled;
     callback chosen(string);
+    // The keyboard's ring (ui_kit._KeyboardRing): only for focus that came by Tab, kept while its own list is open.
+    property <bool> ring;
+    // The row the keys are on in the open list, and whether the keys moved it (the pointer's hover shows otherwise).
+    property <int> lit: -1;
+    property <bool> keyed;
     height: 32px;
     width: words.preferred-width + 10px + 8px + 10px + 10px;
     border-radius: 6px;
     background: touch.has-hover && enabled ? p.hover : transparent;
+    accessible-role: combobox;
+    accessible-value: value;
+    changed pull => { if pull > 0 && enabled { keys.focus(); ring = true; } }
+
+    // Slint has no index-of: up to eight choices, which is more than any dropdown here has.
+    function index-of-value() -> int { value == "" ? -1 : choices[0] == value ? 0 : choices[1] == value ? 1 : choices[2] == value ? 2 : choices[3] == value ? 3 : choices[4] == value ? 4 : choices[5] == value ? 5 : choices[6] == value ? 6 : choices[7] == value ? 7 : -1 }
+    // The choice at i taken, as a click on it in the list would.
+    function take(i: int) {
+        if i >= 0 && i < choices.length && choices[i] != value {
+            if !controlled { value = choices[i]; }
+            chosen(choices[i]);
+        }
+    }
+    function open() {
+        lit = index-of-value();
+        keyed = false;
+        list.show();
+    }
     words := Text {
         x: 10px;
         y: (parent.height - self.height) / 2;
@@ -67,30 +95,89 @@ export component ChoiceBox inherits Rectangle {
         tone: touch.has-hover && enabled ? p.text : p.muted;
         opacity: enabled ? 1 : 0.5;
     }
+    // QComboBox's keys: ↑ ↓ (and Page Up / Down, Home, End) step through the choices with the list closed; Space,
+    // Enter, F4 or Alt+↓ open it.
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-gained(reason) => { if reason != FocusReason.popup-activation { ring = reason == FocusReason.tab-navigation; } }
+        focus-lost(reason) => { if reason != FocusReason.popup-activation { ring = false; } }
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.meta || event.modifiers.shift { return reject; }
+            if event.modifiers.alt {
+                if event.text == Key.DownArrow { open(); return accept; }
+                return reject;
+            }
+            if event.text == " " || event.text == Key.Return || event.text == Key.F4 { open(); return accept; }
+            if event.text == Key.UpArrow || event.text == Key.PageUp { take(index-of-value() - 1); return accept; }
+            if event.text == Key.DownArrow || event.text == Key.PageDown { take(index-of-value() + 1); return accept; }
+            if event.text == Key.Home { take(0); return accept; }
+            if event.text == Key.End { take(choices.length - 1); return accept; }
+            reject
+        }
+    }
     touch := TouchArea {
         enabled: enabled;
-        clicked => { list.show(); }
+        // A click gives it the focus too (Qt.StrongFocus), with no ring.
+        clicked => { keys.focus(); open(); }
+    }
+    // The ring of ChoiceBox.paintEvent: 1.5 px in the accent line, just inside its edge.
+    if ring && keys.has-focus && enabled: Rectangle {
+        x: 1.25px;
+        y: 1.25px;
+        width: parent.width - 2.5px;
+        height: parent.height - 2.5px;
+        border-radius: 6px;
+        border-width: 1.5px;
+        border-color: p.accent-line;
     }
     list := PopupWindow {
         x: parent.width - 150px;
         y: parent.height + 4px;
         width: 150px;
-        Rectangle {
-            background: p.surface;
-            border-radius: 8px;
-            border-width: 1px;
-            border-color: p.border.mix(p.surface, 0.55); // ui_theme.choice_colors edge
-            drop-shadow-blur: 12px;
-            drop-shadow-color: #0000002a;
-            VerticalLayout {
-                padding: 4px;
-                for choice in choices: Rectangle {
-                    height: 30px;
-                    border-radius: 6px;
-                    background: item.has-hover ? p.hover : transparent;
-                    Text { x: 10px; y: (parent.height - self.height) / 2; text: choice; font-size: 14px; color: p.text; }
-                    if choice == value: Text { x: parent.width - 24px; y: (parent.height - self.height) / 2; text: "✓"; color: p.text; }
-                    item := TouchArea { clicked => { value = choice; chosen(choice); } }
+        forward-focus: list-keys;
+        // The open list's keys: ↑ ↓ Home End move along it, Enter takes the row, Esc, F4 or Alt+↑ ↓ close it.
+        list-keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.F4
+                    || (event.modifiers.alt && (event.text == Key.UpArrow || event.text == Key.DownArrow)) {
+                    list.close();
+                    return accept;
+                }
+                if event.text == Key.Return {
+                    take(lit);
+                    list.close();
+                    return accept;
+                }
+                if event.text == Key.UpArrow || event.text == Key.PageUp { lit = max(0, lit - 1); keyed = true; return accept; }
+                if event.text == Key.DownArrow || event.text == Key.PageDown { lit = min(choices.length - 1, lit + 1); keyed = true; return accept; }
+                if event.text == Key.Home { lit = 0; keyed = true; return accept; }
+                if event.text == Key.End { lit = choices.length - 1; keyed = true; return accept; }
+                reject
+            }
+            Rectangle {
+                background: p.surface;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: p.border.mix(p.surface, 0.55); // ui_theme.choice_colors edge
+                drop-shadow-blur: 12px;
+                drop-shadow-color: #0000002a;
+                VerticalLayout {
+                    padding: 4px;
+                    for choice[i] in choices: Rectangle {
+                        height: 30px;
+                        border-radius: 6px;
+                        background: item.has-hover || (keyed && i == lit) ? p.hover : transparent;
+                        Text { x: 10px; y: (parent.height - self.height) / 2; text: choice; font-size: 14px; color: p.text; }
+                        if choice == value: Text { x: parent.width - 24px; y: (parent.height - self.height) / 2; text: "✓"; color: p.text; }
+                        item := TouchArea {
+                            changed has-hover => { if self.has-hover { lit = i; keyed = false; } }
+                            clicked => {
+                                if !controlled { value = choice; }
+                                chosen(choice);
+                            }
+                        }
+                    }
                 }
             }
         }

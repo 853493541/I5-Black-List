@@ -12,6 +12,7 @@ component SectionBody inherits VerticalLayout {
     in property <string> title;
     in property <[RowData]> rows;
     in property <Palette> p;
+    in property <int> entered;
     callback chosen(string, string);
     callback pressed(string);
     height: self.preferred-height;
@@ -23,6 +24,7 @@ component SectionBody inherits VerticalLayout {
         SettingRow {
             data: row;
             p: p;
+            entered: entered;
             chosen(key, value) => { root.chosen(key, value); }
             pressed(key) => { root.pressed(key); }
         }
@@ -47,20 +49,53 @@ export component SettingsPage inherits Rectangle {
     property <Palette> p: dark ? Dark.palette : Light.palette;
     background: p.bg;
 
-    // The catalog.
-    VerticalLayout {
+    // Enter in the catalog, counted for each section, for its first control.
+    property <int> general-entered;
+    property <int> help-entered;
+    property <int> about-entered;
+    function choose(key: string) {
+        if key != section {
+            section = key;
+            section-chosen(key);
+        }
+    }
+    // Where the chosen section is in the catalog: 常规, 帮助, 关于.
+    property <int> chosen-index: section == sections[1].key ? 1 : section == sections[2].key ? 2 : 0;
+    function step(by: int) {
+        if chosen-index + by >= 0 && chosen-index + by < sections.length { choose(sections[chosen-index + by].key); }
+    }
+
+    // The catalog (ui_kit.SettingsCatalog): a click or Tab gives it the focus (Qt.StrongFocus), with no ring of its
+    // own; ↑ ↓ Home End choose as a click does, and Enter goes on to the chosen section's first control.
+    catalog := FocusScope {
         x: 24px;
         y: 12px;
         width: 180px;
-        height: self.preferred-height;
-        for s in sections: CatalogRow {
-            label: s.title;
-            icon: s.icon;
-            chosen: s.key == section;
-            p: p;
-            clicked => {
-                section = s.key;
-                section-chosen(s.key);
+        height: catalog-rows.preferred-height;
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+            if event.text == Key.UpArrow { step(-1); return accept; }
+            if event.text == Key.DownArrow { step(1); return accept; }
+            if event.text == Key.Home && sections.length > 0 { choose(sections[0].key); return accept; }
+            if event.text == Key.End && sections.length > 0 { choose(sections[sections.length - 1].key); return accept; }
+            if event.text == Key.Return && !event.modifiers.shift {
+                if section == "general" { general-entered += 1; }
+                if section == "help" { help-entered += 1; }
+                if section == "about" { about-entered += 1; }
+                return accept;
+            }
+            reject
+        }
+        catalog-rows := VerticalLayout {
+            for s in sections: CatalogRow {
+                label: s.title;
+                icon: s.icon;
+                chosen: s.key == section;
+                p: p;
+                clicked => {
+                    catalog.focus();
+                    choose(s.key);
+                }
             }
         }
     }
@@ -69,11 +104,11 @@ export component SettingsPage inherits Rectangle {
     // How tall the chosen section is, from the top of the page: it fits the window without scrolling.
     out property <length> section-height: 13px + (section == "general" ? g.preferred-height : section == "help" ? h.preferred-height : a.preferred-height);
     property <length> body-width: min(root.width - 228px - 24px, 760px);
-    g := SectionBody { visible: section == "general"; x: 228px; y: 13px; width: body-width; title: sections[0].title; rows: general-rows; p: p;
+    g := SectionBody { visible: section == "general"; x: 228px; y: 13px; width: body-width; title: sections[0].title; rows: general-rows; p: p; entered: general-entered;
         chosen(key, value) => { root.chosen(key, value); } pressed(key) => { root.pressed(key); } }
-    h := SectionBody { visible: section == "help"; x: 228px; y: 13px; width: body-width; title: sections[1].title; rows: help-rows; p: p;
+    h := SectionBody { visible: section == "help"; x: 228px; y: 13px; width: body-width; title: sections[1].title; rows: help-rows; p: p; entered: help-entered;
         chosen(key, value) => { root.chosen(key, value); } pressed(key) => { root.pressed(key); } }
-    a := SectionBody { visible: section == "about"; x: 228px; y: 13px; width: body-width; title: sections[2].title; rows: about-rows; p: p;
+    a := SectionBody { visible: section == "about"; x: 228px; y: 13px; width: body-width; title: sections[2].title; rows: about-rows; p: p; entered: about-entered;
         chosen(key, value) => { root.chosen(key, value); } pressed(key) => { root.pressed(key); } }
 
     // The toast, as the other pages show theirs.

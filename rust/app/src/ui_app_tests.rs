@@ -1351,3 +1351,90 @@ fn the_players_name_is_cleaned_and_cut_to_64() {
     let again = data::store::Store::open(Some(store.borrow().root.clone()), data::store::Clock::default());
     assert_eq!(again.settings.player_name, saved);
 }
+
+#[test]
+fn settings_is_worked_by_the_keyboard() {
+    use crate::settings::Action;
+    use slint::platform::{Key, WindowEvent};
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+        let ui = MainUi::new(store, "1.2.0").unwrap();
+        ui.window.set_page(crate::shell::Page::Settings as i32);
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        ui.pump();
+        ui
+    };
+    let named = |key: Key| slint::SharedString::from(key).to_string();
+    let press = |ui: &MainUi, key: &str| -> Vec<UiEvent> {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump()
+    };
+    let (tab, down, enter) = (named(Key::Tab), named(Key::DownArrow), named(Key::Return));
+    let picture = |ui: &MainUi| crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    // Pixels that differ between two pictures in the section's part of the page (right of the catalog).
+    let changed = |a: &crate::shots::Picture, b: &crate::shots::Picture| {
+        (60..560u32).flat_map(|y| (228..900u32).map(move |x| (x, y))).filter(|(x, y)| {
+            let at = ((y * a.width + x) * 3) as usize;
+            a.rgb[at..at + 3] != b.rgb[at..at + 3]
+        }).count()
+    };
+    // The catalog is a stop of the Tab key: ↓ there goes on to 帮助, as a click on it would.
+    let tabs = (1..40)
+        .find(|&tabs| {
+            let ui = open();
+            (0..tabs).for_each(|_| { press(&ui, &tab); });
+            press(&ui, &down);
+            ui.window.get_settings_section() == "help"
+        })
+        .expect("Tab reaches 设置's catalog and ↓ moves along it");
+    let ui = open();
+    (0..tabs).for_each(|_| { press(&ui, &tab); });
+    press(&ui, &down);
+    let before = picture(&ui);
+    // Enter goes on to the section's first control, with its ring: 环境测试's 开始.
+    press(&ui, &enter);
+    let ringed = picture(&ui);
+    assert!(changed(&before, &ringed) >= 60, "Enter in the catalog rings 开始: {} pixels", changed(&before, &ringed));
+    assert!(!press(&ui, &enter).contains(&UiEvent::Settings(Action::RunEnvironmentTest)), "Enter does not press a 设置 button");
+    assert!(press(&ui, " ").contains(&UiEvent::Settings(Action::RunEnvironmentTest)), "Space presses it");
+    // Tab goes on to the next button, 导出.
+    press(&ui, &tab);
+    assert!(press(&ui, " ").contains(&UiEvent::Settings(Action::ExportLogs)), "Tab goes on to 导出");
+
+    // 常规: Enter goes on to its first dropdown, and ↓ there takes the next choice, as the list would.
+    let ui = open();
+    (0..tabs).for_each(|_| { press(&ui, &tab); });
+    let before = picture(&ui);
+    press(&ui, &enter);
+    if let Some(path) = std::env::var_os("SETTINGS_RING_SHOT") {
+        crate::shots::save(std::path::Path::new(&path), &picture(&ui)).unwrap();
+    }
+    assert!(changed(&before, &picture(&ui)) >= 40, "the dropdown has its ring");
+    // ↓, or ↑ where its choice is already the last: it steps, with no list, and stops at the ends (QComboBox).
+    let up = named(Key::UpArrow);
+    let shown = |ui: &MainUi| {
+        use slint::Model;
+        let rows = ui.window.get_settings_general_rows();
+        let lead = rows.iter().find(|row| row.lead).expect("a lead row");
+        (lead.key.to_string(), lead.value.to_string())
+    };
+    let (lead, was) = shown(&ui);
+    let (mut toward, mut back) = (&down, &up);
+    press(&ui, toward);
+    if shown(&ui).1 == was {
+        (toward, back) = (&up, &down);
+        press(&ui, toward);
+    }
+    let went = shown(&ui).1;
+    assert_ne!(went, was, "↓ or ↑ on the {lead} dropdown takes the next choice");
+    press(&ui, toward);
+    assert_eq!(shown(&ui).1, went, "it stops at the end of its choices");
+    // Its row changed under it, and the keys are still on it: Space opens its list; the other arrow and Enter
+    // there take the choice it had.
+    press(&ui, " ");
+    press(&ui, back);
+    press(&ui, &enter);
+    assert_eq!(shown(&ui).1, was, "Enter in the open list takes the row the keys are on");
+}
