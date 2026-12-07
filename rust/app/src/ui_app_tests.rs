@@ -827,6 +827,41 @@ fn a_tag_typed_is_kept_when_a_click_goes_elsewhere() {
     ui.pump();
     let catalog = store.borrow().tag_catalog();
     assert!(catalog.iter().any(|tag| tag == "改个名") && !catalog.contains(&first), "{first} -> {catalog:?}");
+
+    // A rename kept by a click on + (ui._new_tag: _finish_tag_edit first) and by another tag's ✎ (ui._edit_tag).
+    let key = |key: Key| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        draw();
+    };
+    let rename_first = |to: &str| {
+        let y = found.unwrap() as f32;
+        click(60.0, y);
+        assert_eq!(list.get_picked_tag(), 1);
+        let was = slint::Model::row_data(&list.get_tags(), 1).unwrap().tag.to_string();
+        key(Key::F2);
+        type_in(to);
+        (was, y)
+    };
+    let (was, _) = rename_first("第二个");
+    click(176.0, 88.0);
+    ui.pump();
+    let catalog = store.borrow().tag_catalog();
+    assert!(catalog.iter().any(|tag| tag == "第二个") && !catalog.contains(&was), "+: {was} -> {catalog:?}");
+    key(Key::Escape);
+    let (was, y) = rename_first("第三个");
+    let other = slint::Model::row_data(&list.get_tags(), 2).expect("a second tag").tag.to_string();
+    let pencil = (2..20).map(|step| y + 36.0 - 8.0 + step as f32 * 2.0).find(|y| {
+        click(180.0, *y);
+        ui.pump();
+        store.borrow().tag_catalog().iter().any(|tag| tag == "第三个")
+    });
+    assert!(pencil.is_some(), "another tag's ✎: {was} -> {:?}", store.borrow().tag_catalog());
+    assert!(!store.borrow().tag_catalog().contains(&was));
+    assert!(store.borrow().tag_catalog().contains(&other), "the other tag only opens its box");
+    key(Key::Escape);
+    ui.pump();
+    assert!(store.borrow().tag_catalog().contains(&other), "Esc keeps its name");
 }
 
 /// 已更新到 2.0.x after an update is said where the player looks: the app opens on 记录, and v1.0.1's toast was over
