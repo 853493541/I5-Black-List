@@ -167,6 +167,9 @@ pub struct Flow {
     pub(super) quick_turn: Option<u64>,
     /// When the scenes whose pictures take a while are made ahead next (ui._ahead_timer).
     ahead_at: Option<f64>,
+    /// The corner message up is 检查中 (ui_notice.kind == "checking"): a check that fails or finds no lobby unasked takes
+    /// only that one down, never a result still worth reading.
+    notice_checking: bool,
 }
 
 /// How long after the start or a lobby shown its scenes are made ahead (ui.AHEAD_MS).
@@ -198,6 +201,7 @@ impl Flow {
             tune_waiting: None,
             tune_turn: None,
             tune_greets: false,
+            notice_checking: false,
             quick_turn: None,
             ahead_at: None,
         }
@@ -340,7 +344,7 @@ impl Flow {
     }
 
     /// A check may start (_start): not before 使用声明, nor while a check or a glance runs.
-    fn start(&mut self, now: f64) -> bool {
+    pub(super) fn start(&mut self, now: f64) -> bool {
         if !self.mode.disclaimer || self.busy {
             return false;
         }
@@ -359,7 +363,7 @@ impl Flow {
             }
             self.status = Status::Checking;
             if self.mode.safe {
-                self.ports.notice.show(NoticeKind::Checking);
+                self.show_notice(NoticeKind::Checking);
             }
         }
         true
@@ -450,9 +454,9 @@ impl Flow {
                 }
                 self.hide_marks();
                 if self.mode.safe && manual {
-                    self.ports.notice.show(NoticeKind::Failed(plain_error(&error, "等会儿再试")));
-                } else {
-                    self.ports.notice.hide();
+                    self.show_notice(NoticeKind::Failed(plain_error(&error, "等会儿再试")));
+                } else if self.notice_checking {
+                    self.hide_notice();
                 }
                 return None;
             }
@@ -472,9 +476,9 @@ impl Flow {
             }
             self.hide_marks();
             if manual {
-                self.ports.notice.show(NoticeKind::Missing);
-            } else {
-                self.ports.notice.hide();
+                self.show_notice(NoticeKind::Missing);
+            } else if self.notice_checking {
+                self.hide_notice();
             }
             return None;
         }
@@ -534,14 +538,14 @@ impl Flow {
         let unclear = result.names.iter().filter(|slot| slot.unclear).count();
         if self.mode.safe {
             self.ports.notice.people(result, &likes);
-            self.ports.notice.show(NoticeKind::Result { hits: result.hits.len(), unclear });
+            self.show_notice(NoticeKind::Result { hits: result.hits.len(), unclear });
             self.say(format!("Check {} shown: the corner message (基础模式).", self.check_number));
         } else if (self.exclusive_fullscreen)() {
             // 完整模式 over a game in exclusive full screen: Windows shows nothing over it but a plain window, so the
             // corner message comes too, as in 基础模式.
             self.say("The game is in exclusive full screen: the corner message is shown too.".to_string());
             self.ports.notice.people(result, &likes);
-            self.ports.notice.show(NoticeKind::Result { hits: result.hits.len(), unclear });
+            self.show_notice(NoticeKind::Result { hits: result.hits.len(), unclear });
         }
         let look = match (result.hits.is_empty(), likes.is_empty()) {
             (false, false) => Look::Both,
@@ -591,6 +595,16 @@ impl Flow {
     }
 
     /// Everything over the game comes down (_hide_panel_after_title).
+    fn show_notice(&mut self, kind: NoticeKind) {
+        self.notice_checking = kind == NoticeKind::Checking;
+        self.ports.notice.show(kind);
+    }
+
+    fn hide_notice(&mut self) {
+        self.notice_checking = false;
+        self.ports.notice.hide();
+    }
+
     pub fn hide_marks(&mut self) {
         self.ports.overlay.hide();
         self.stop_scene();
@@ -607,7 +621,7 @@ impl Flow {
             self.end_quick();
         } else if self.mode.safe && !mode.safe {
             // 完整模式 puts the marks on the game: 基础模式's corner message goes.
-            self.ports.notice.hide();
+            self.hide_notice();
         }
         if self.mode.target() != mode.target() || safe_now {
             self.hide_marks();

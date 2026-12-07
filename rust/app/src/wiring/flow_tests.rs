@@ -878,3 +878,28 @@ fn full_mode_takes_the_corner_message_down() {
     rig.flow.set_mode(full());
     assert!(rig.calls().contains(&"notice hide".to_string()), "基础模式's corner message goes with 完整模式");
 }
+
+/// ui._on_check_done: a check nobody asked for that fails or finds no lobby takes the corner message down only while it
+/// says 检查中. A result shown over an exclusive full-screen game stays up for the player to read.
+#[test]
+fn an_unasked_check_that_fails_leaves_the_result_message_up() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人", "心动星星"], &[0])), Err(failed(false)), Err(failed(false))]);
+    rig.flow.exclusive_fullscreen = || true;
+    rig.press(0.0);
+    assert!(rig.calls().iter().any(|call| *call == "notice Result { hits: 1, unclear: 0 }"));
+    assert!(rig.flow.start(30.0), "an automatic check starts");
+    rig.drive(Some(Job::Check), 30.0);
+    assert!(!rig.calls().iter().any(|call| *call == "notice hide"), "the result is still there to read");
+}
+
+/// The same in 基础模式, where every check says 检查中 first: a failed automatic check takes that 检查中 down.
+#[test]
+fn an_unasked_check_that_fails_takes_its_checking_message_down() {
+    let mode = Mode { safe: true, ..full() };
+    let mut rig = Rig::new(mode, vec![Err(failed(false)), Err(failed(false))]);
+    assert!(rig.flow.start(0.0));
+    rig.drive(Some(Job::Check), 0.0);
+    let calls = rig.calls();
+    assert_eq!(calls.first().map(String::as_str), Some("notice Checking"), "{calls:?}");
+    assert_eq!(calls.last().map(String::as_str), Some("notice hide"), "{calls:?}");
+}
