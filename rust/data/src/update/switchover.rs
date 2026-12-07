@@ -7,7 +7,8 @@
 //! blacklist_detect\ holds the Rust app's files (onnxruntime.dll, the OCR models under ocr\) and
 //! FILES_LIST, the list of every file the release ships. Once a start is confirmed, whatever else is
 //! under runtime\ and blacklist_detect\ (the Python runtime, the Python app, files a later release
-//! dropped) is deleted. The data folder (%APPDATA%\BlackListDetect) is never touched here.
+//! dropped) is deleted, and so is v1.0.1's own copy of its models in %LOCALAPPDATA% (drop_v1_model_copy). The data
+//! folder (%APPDATA%\BlackListDetect) is never touched here.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -115,6 +116,118 @@ fn sweep(root: &Path, folder: &Path, keep: &HashSet<String>, done: &mut Cleaned)
         } else {
             done.failed += 1;
             empty = false;
+        }
+    }
+    empty
+}
+
+/// Where v1.0.1 kept its own copy of the OCR models (ocr_engine.paddle_safe_dir): Paddle could not open a path with
+/// Chinese characters, so when the release folder had them and no ASCII short name, v1.0.1 copied its models once to
+/// <base>\BlackListDetect\models\<model>, base %LOCALAPPDATA% (else %PROGRAMDATA%). The Rust app reads its models from
+/// blacklist_detect\ocr\ wherever the folder is, so after the switch that copy (about 99 MB) only takes room.
+pub const V1_MODEL_COPY: [&str; 2] = ["BlackListDetect", "models"];
+
+/// The folders v1.0.1 may have copied its models under, in the order it tried them.
+pub fn v1_copy_bases() -> Vec<PathBuf> {
+    ["LOCALAPPDATA", "PROGRAMDATA"].iter().filter_map(std::env::var_os).filter(|value| !value.is_empty()).map(PathBuf::from).collect()
+}
+
+/// What deleting v1.0.1's model copy did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Dropped {
+    /// Files deleted.
+    pub files: usize,
+    /// Their size in bytes.
+    pub bytes: u64,
+    /// Files that could not be deleted (in use); the next start tries again.
+    pub failed: usize,
+}
+
+/// Delete v1.0.1's model copy under each base: in <base>\BlackListDetect\models, every folder that holds a model (an
+/// inference.* file), then models\ and BlackListDetect\ when that leaves them empty. Nothing else there is touched,
+/// nothing at, under or above data (the player's data folder), and links are never followed. Safe on every start.
+pub fn drop_v1_model_copy(bases: &[PathBuf], data: &Path) -> Dropped {
+    let mut done = Dropped::default();
+    for base in bases {
+        let owner = base.join(V1_MODEL_COPY[0]);
+        let models = owner.join(V1_MODEL_COPY[1]);
+        if overlaps(&models, data) || !is_plain_dir(&owner) || !is_plain_dir(&models) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&models) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir() && !kind.is_symlink()) && holds_a_model(&path) && remove_tree(&path, &mut done)
+            {
+                let _ = std::fs::remove_dir(&path);
+            }
+        }
+        // remove_dir deletes only an empty folder: whatever else is there keeps both.
+        if std::fs::remove_dir(&models).is_ok() {
+            let _ = std::fs::remove_dir(&owner);
+        }
+    }
+    done
+}
+
+/// A real folder, not a link to one.
+fn is_plain_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+}
+
+/// v1.0.1 copied a model folder whole: its inference.yml / .json / .pdmodel / .pdiparams sit at its top.
+fn holds_a_model(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_file()) && entry.file_name().to_string_lossy().to_lowercase().starts_with("inference.")
+        })
+    })
+}
+
+/// One path is the other or inside it, by Windows' rules (case ignored, either slash).
+fn overlaps(a: &Path, b: &Path) -> bool {
+    let parts = |path: &Path| -> Vec<String> {
+        path.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).filter(|part| part != "\\" && part != "/").collect()
+    };
+    let (a, b) = (parts(a), parts(b));
+    let shorter = a.len().min(b.len());
+    shorter > 0 && a[..shorter] == b[..shorter]
+}
+
+/// Delete every file and folder under folder, links left alone; true when it ends empty.
+fn remove_tree(folder: &Path, done: &mut Dropped) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else { return false };
+    let mut empty = true;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            empty = false;
+            continue;
+        };
+        if kind.is_symlink() {
+            empty = false;
+        } else if kind.is_dir() {
+            if !(remove_tree(&path, done) && std::fs::remove_dir(&path).is_ok()) {
+                empty = false;
+            }
+        } else {
+            let size = entry.metadata().map_or(0, |meta| meta.len());
+            let removed = std::fs::remove_file(&path).is_ok() || {
+                // A copy kept a read-only mark from the release: clear it and try once more.
+                std::fs::metadata(&path).is_ok_and(|meta| {
+                    let mut writable = meta.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    writable.set_readonly(false);
+                    std::fs::set_permissions(&path, writable).is_ok()
+                }) && std::fs::remove_file(&path).is_ok()
+            };
+            if removed {
+                done.files += 1;
+                done.bytes += size;
+            } else {
+                done.failed += 1;
+                empty = false;
+            }
         }
     }
     empty

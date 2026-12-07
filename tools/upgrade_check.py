@@ -12,8 +12,9 @@ a data folder filled by v1.0.1's own code (300 黑名单 names with 标签 and �
 记录, a 场景's own song, settings away from their defaults); v1.0.1 started and timed; the kit's feed started and
 v1.0.1's own updater run in v1.0.1's own runtime (fetch, download, stage, as 更新 does); the real launcher lays it
 over and starts 2.0; the data read back with v1.0.1's own code. Also: a damaged download is refused, an update
-stopped halfway is ignored, and a 2.0 that fails to start puts v1.0.1 back with the data as it was. Sizes, start
-times, memory and CPU of both. Writes out/report.json and out/report.md; exit 0 when every check holds.
+stopped halfway is ignored, a 2.0 that fails to start puts v1.0.1 back with the data as it was, and the copy of the
+models v1.0.1 makes in %LOCALAPPDATA% from a Chinese-named folder with no short name is gone after 2.0 starts. Sizes,
+start times, memory and CPU of both. Writes out/report.json and out/report.md; exit 0 when every check holds.
 """
 
 from __future__ import annotations
@@ -43,86 +44,8 @@ GH_REPO = "853493541/I5-Black-List"
 # Left out of the data comparison: what an app writes about itself, not the player's data.
 OWN_FILES = ("logs/", "mirrors.json", "sounds/", "diagnostics/", "debug_frames/")
 
-# Run by v1.0.1's own runtime (pythonw: no console, so results go to a file). argv: what, result file, data, ...
-V1_SCRIPT = r'''
-import json, sys, traceback, wave
-from pathlib import Path
-what, out = sys.argv[1], Path(sys.argv[2])
-try:
-    from blacklist_detect import __version__
-    if what in ("fill", "dump"):
-        from blacklist_detect.storage import Store
-        from blacklist_detect.model import Combo, Scenes
-        from blacklist_detect import love_scenes
-        root = Path(sys.argv[3])
-    if what == "fill":
-        store = Store(root)
-        keys = [k for k in love_scenes.KEYS if k != "classic"]
-        tags = ["外挂", "骂人", "演戏", "挂机", "抢分"]
-        for i in range(300):
-            store.add(f"示例坏人{i:03d}", reason=f"第{i}局开局就送" if i % 3 else "", tags=tuple(tags[j] for j in range(5) if (i >> j) & 1))
-        for i in range(25):
-            store.add_like(f"心动小鹿{i:02d}", nickname=f"小鹿{i}" if i % 2 else "", reason="一起赢过" if i % 4 == 0 else "",
-                           scenes=Scenes(keys=(keys[i % len(keys)], keys[(i + 3) % len(keys)]), random=bool(i % 5 == 0)))
-        store.set_combos([Combo(names=("心动小鹿00", "心动小鹿01"), scenes=Scenes(keys=("lace",))),
-                          Combo(names=("心动小鹿02", "心动小鹿03", "心动小鹿04"))])
-        seats = [{"seat": n + 1, "name": f"示例坏人{n:03d}" if n < 4 else f"心动小鹿{n:02d}", "unclear": n == 7} for n in range(12)]
-        store.add_scan(seats, 1.25)
-        first = dict(store.scans[0])
-        from datetime import datetime, timedelta
-        now = datetime.now().astimezone().replace(microsecond=0)
-        store.scans = [dict(first, at=(now - timedelta(hours=3 * d)).isoformat()) for d in range(20)]
-        store.save_scans()
-        sounds = root / "custom_sounds"
-        sounds.mkdir(parents=True, exist_ok=True)
-        with wave.open(str(sounds / "lace-1.wav"), "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050); w.writeframes(b"\x00\x10" * 22050 * 2)
-        store.add_scene_song("lace", {"file": "lace-1.wav", "name": "我的歌.mp3", "start": 0.0, "length": 2.0})
-        store.set_scene_volume("ice", 60)
-        store.custom_tags = ["演戏", "抢分"]
-        store.player_name = "示例玩家"
-        store.appearance = "dark"
-        store.consented = ["full"]
-        store.safe_mode = False
-        store.disclaimer_accepted = True
-        store.welcomed = True
-        store.env_checked = __version__
-        store.close_to_tray = True
-        store.quick_scene = "lace"
-        store.column_widths = [160, 220, 120, 140]
-        store.save_settings()
-        store.save_entries()
-        store.save_likes()
-        result = {"version": __version__}
-    elif what == "dump":
-        store = Store(root)
-        scenes = lambda s: [list(s.keys), s.random]
-        result = {
-            "warning": store.load_warning,
-            "entries": [[e.name, e.reason, list(e.tags), e.added_at] for e in store.entries],
-            "likes": [[e.name, e.nickname, e.reason, scenes(e.scenes)] for e in store.likes],
-            "combos": [[list(c.names), scenes(c.scenes)] for c in store.combos],
-            "scans": store.scans,
-            "settings": {k: getattr(store, k) for k in ("hotkey", "effect_hotkey", "appearance", "theme", "safe_mode", "consented",
-                         "disclaimer_accepted", "player_name", "custom_tags", "hidden_tags", "column_widths", "column_order",
-                         "scene_sounds", "quick_scene", "close_to_tray", "sound_muted", "stream_mode", "auto_capture")},
-        }
-    elif what == "update":
-        from blacklist_detect import updater
-        root, downloads = Path(sys.argv[3]), Path(sys.argv[4])
-        release = updater.fetch_release()
-        result = {"running": __version__, "offered": release and release.version, "updater": updater.__file__,
-                  "feed": updater.MANIFEST_URL}
-        try:
-            zip_path = updater.download(release, downloads)
-            updater.stage(zip_path, root, release.version)
-            result["staged"] = updater.staged_version(root)
-        except updater.UpdateError as error:
-            result["refused"] = str(error)
-    out.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-except Exception:
-    out.write_text(json.dumps({"error": traceback.format_exc()}), encoding="utf-8")
-'''
+# Run by v1.0.1's own runtime: what it does is in the file.
+V1_SCRIPT = (REPO / "tools" / "upgrade_v1_script.py").read_text(encoding="utf-8")
 
 
 def only_exe_in_runtime(root: Path) -> bool:
@@ -443,6 +366,22 @@ class V1Runtime:
         return result
 
 
+def short_path(path: Path) -> str:
+    """Windows' 8.3 short form of path; the long form where a part has none."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(1024)
+    got = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 1024)
+    return buffer.value if got else str(path)
+
+
+def model_copies(models: Path) -> list[str]:
+    """The model folders in v1.0.1's copy (each holds an inference.* file)."""
+    if not models.is_dir():
+        return []
+    return sorted(p.name for p in models.iterdir() if p.is_dir() and any(f.name.startswith("inference.") for f in p.iterdir()))
+
+
 def env_for(base: Path) -> dict:
     env = dict(os.environ, APPDATA=str(base / "AppData"), BLACKLIST_DETECT_SOUND="")
     env.pop("BLACKLIST_DETECT_SOUND")
@@ -598,6 +537,40 @@ def main() -> int:
     checks["new_player_takes_the_runtime_it_ships"] = takes_its_own_runtime(report["new_player_start"])
     report["new_player_reads_names"] = reads_names(root, env)
     checks["new_player_reads_names"] = report["new_player_reads_names"]["exit"] == 0 and report["new_player_reads_names"]["seats"] > 0
+
+    # 6. v1.0.1 in a Chinese-named folder with no ASCII short name: its name reader copies the models to
+    # %LOCALAPPDATA%\BlackListDetect\models (ocr_engine.paddle_safe_dir); the update's first 2.0 start deletes that copy.
+    root, data, env, before = fresh(work, "no-short-name", kit, v1)
+    base = work / "no-short-name"
+    copy = base / "Local" / FOLDER / "models"
+    (base / "Local").mkdir()
+    env = dict(env, LOCALAPPDATA=str(base / "Local"), PROGRAMDATA=str(base / "ProgramData"))
+    stripped = subprocess.run(["fsutil", "8dot3name", "strip", "/f", "/s", str(base)], capture_output=True)
+    leftover: dict = {"strip_exit": stripped.returncode, "short_path": short_path(root)}
+    leftover["short_path_has_chinese"] = not leftover["short_path"].isascii()
+    leftover["v1_start"] = start_and_measure(root, env, idle=2).get("shown_s")
+    made_by = "v1.0.1 start" if wait_for(lambda: len(model_copies(copy)) >= 2, 240) else None
+    stop_app(root)
+    if made_by is None:
+        v1.run("models", env=env, root=root)
+        made_by = "v1.0.1's model code" if model_copies(copy) else None
+    leftover |= {"made_by": made_by, "copy_bytes": size_of(copy) if copy.exists() else 0, "copies": model_copies(copy)}
+    before_files = tree(data)
+    feed = Feed(kit)
+    try:
+        leftover["update"] = v1.run("update", str(root), str(work / "downloads-no-short-name"), env=env, root=root)
+    finally:
+        feed.stop()
+    leftover["v2_start"] = start_and_measure(root, env, idle=2).get("shown_s")
+    gone = wait_for(lambda: not copy.exists() and not (root / "update.check").exists(), 180)
+    stop_app(root)
+    leftover |= {"copy_left": copy.exists(), "local_folder_left": (base / "Local" / FOLDER).exists()}
+    after = v1.run("dump", str(data), env=env)
+    report["v1_model_copy"] = leftover
+    checks["v1_copies_its_models_from_a_chinese_folder"] = leftover["copy_bytes"] > 0
+    checks["v2_deletes_v1_model_copy"] = leftover["v2_start"] is not None and gone and not leftover["local_folder_left"]
+    checks["v1_model_copy_data_kept"] = not (set(before_files) - set(tree(data))) and {
+        k: after[k] for k in ("entries", "likes", "combos", "scans", "settings")} == {k: before[k] for k in ("entries", "likes", "combos", "scans", "settings")}
 
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     sizes = report["sizes_bytes"]

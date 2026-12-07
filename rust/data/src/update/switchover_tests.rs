@@ -156,3 +156,60 @@ fn a_release_file_under_another_case_is_kept() {
     assert!(root.join("blacklist_detect/OnnxRuntime.DLL").is_file(), "the name reader's runtime is kept");
     assert!(!root.join("blacklist_detect/ui.py").exists(), "the Python app still goes");
 }
+
+/// v1.0.1's model copy as ocr_engine.paddle_safe_dir leaves it under base (one folder per model, .cache left out).
+fn v1_copy(base: &Path) {
+    put(base, "BlackListDetect/models/PP-OCRv5_mobile_det/inference.pdiparams", "det weights");
+    put(base, "BlackListDetect/models/PP-OCRv5_mobile_det/inference.yml", "det");
+    put(base, "BlackListDetect/models/PP-OCRv5_mobile_det/inference.json", "det");
+    put(base, "BlackListDetect/models/PP-OCRv5_mobile_rec/inference.pdiparams", "rec weights");
+    put(base, "BlackListDetect/models/PP-OCRv5_mobile_rec/inference.yml", "rec");
+}
+
+#[test]
+fn v1_model_copy_is_deleted_with_the_folders_it_leaves_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let (local, program, data) = (dir.path().join("Local"), dir.path().join("ProgramData"), dir.path().join("Roaming/BlackListDetect"));
+    v1_copy(&local);
+    v1_copy(&program);
+    // Not v1.0.1's copy: another app's folder, a file and a model-less folder beside the models, and the data folder.
+    put(&local, "bililive/User Data/bililive_debug.log", "other app");
+    put(&program, "BlackListDetect/models/notes/readme.txt", "not a model");
+    put(&program, "BlackListDetect/keep.txt", "not a model");
+    put(&data, "blacklist.json", "[]");
+    put(&data, "settings.json", "{}");
+    let done = drop_v1_model_copy(&[local.clone(), program.clone()], &data);
+    assert_eq!((done.files, done.failed), (10, 0));
+    assert_eq!(done.bytes, 2 * ("det weights".len() + "det".len() * 2 + "rec weights".len() + "rec".len()) as u64);
+    assert_eq!(files_under(&local), vec!["bililive/User Data/bililive_debug.log"]);
+    assert!(!local.join("BlackListDetect").exists());
+    assert_eq!(files_under(&program), vec!["BlackListDetect/keep.txt", "BlackListDetect/models/notes/readme.txt"]);
+    assert_eq!(files_under(&data), vec!["blacklist.json", "settings.json"]);
+    // Once clean, every later start does nothing.
+    assert_eq!(drop_v1_model_copy(&[local, program], &data), Dropped::default());
+}
+
+#[test]
+fn v1_model_copy_never_reaches_the_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("AppData");
+    v1_copy(&base);
+    // A base whose BlackListDetect is the data folder itself (APPDATA and LOCALAPPDATA the same): nothing is deleted.
+    let data = base.join("BlackListDetect");
+    put(&data, "blacklist.json", "[]");
+    let before = files_under(&base);
+    assert_eq!(drop_v1_model_copy(std::slice::from_ref(&base), &data), Dropped::default());
+    assert_eq!(drop_v1_model_copy(std::slice::from_ref(&base), &base), Dropped::default());
+    assert_eq!(files_under(&base), before);
+    // No base, or bases with nothing of v1.0.1's: nothing to do.
+    assert_eq!(drop_v1_model_copy(&[], &data), Dropped::default());
+    assert_eq!(drop_v1_model_copy(&[dir.path().join("missing")], &data), Dropped::default());
+}
+
+#[test]
+fn v1_model_copy_comes_from_local_app_data_then_program_data() {
+    let bases = v1_copy_bases();
+    let named = |key: &str| std::env::var_os(key).filter(|value| !value.is_empty()).map(std::path::PathBuf::from);
+    assert_eq!(bases, ["LOCALAPPDATA", "PROGRAMDATA"].iter().filter_map(|key| named(key)).collect::<Vec<_>>());
+    assert_eq!(V1_MODEL_COPY, ["BlackListDetect", "models"]);
+}

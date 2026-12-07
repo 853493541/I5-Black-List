@@ -306,6 +306,16 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
                     "After start: confirmed {}, {} old files deleted, {} left for the next start.",
                     cleaned.confirmed, cleaned.files, cleaned.failed
                 ));
+                // v1.0.1's copy of its models, made when its folder's path had Chinese characters (about 99 MB).
+                let dropped = data::update::switchover::drop_v1_model_copy(&data::update::switchover::v1_copy_bases(), &data_root);
+                if dropped.files + dropped.failed > 0 {
+                    startup::AppLog::open(&data_root).info(&format!(
+                        "After start: v1.0.1's model copy: {} files ({} MB) deleted, {} left for the next start.",
+                        dropped.files,
+                        dropped.bytes / 1_000_000,
+                        dropped.failed
+                    ));
+                }
             });
             if let Err(error) = started {
                 log.warn(&format!("After start: not run: {error}"));

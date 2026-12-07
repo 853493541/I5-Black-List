@@ -111,6 +111,12 @@ $r.windows_errors = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; 
   Select-Object -First 8 | ForEach-Object { "$($_.ProviderName): $($_.Message -replace '\s+', ' ')".Substring(0, [math]::Min(400, "$($_.ProviderName): $($_.Message -replace '\s+', ' ')".Length)) })
 $r | ConvertTo-Json | Out-File (Join-Path $out 'result.json') -Encoding UTF8
 Stop-Transcript | Out-Null
+if (Test-Path (Join-Path $share 'upgrade.ps1')) {
+  # Then the update from v1.0.1 in a Chinese-named folder to 2.0 through the private kit's feed (upgrade.ps1).
+  Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root) } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Copy-Item (Join-Path $share 'upgrade.ps1') 'C:\ProgramData\i5upgrade.ps1' -Force
+  & powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\ProgramData\i5upgrade.ps1'
+}
 if ($setups) {
   # 150 % (the custom scale Windows applies at the next sign-in), 1920x1080 kept, then a restart; the account signs in
   # again by itself and the Startup entry runs setups.ps1.

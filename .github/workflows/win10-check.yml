@@ -26,6 +26,10 @@ on:
       input_run:
         description: "The rust-input run whose app-a11y-preview exe the setups use"
         default: ""
+      upgrade:
+        description: "Also update v1.0.1, installed in a Chinese-named folder, to 2.0 through upgrade_run's private kit"
+        type: boolean
+        default: false
   push:
     branches: ["claude/project-thread-xnq34n"]
     paths: ["tools/win10/**", ".github/workflows/win10-check.yml"]
@@ -65,8 +69,21 @@ jobs:
       - name: Guest files
         run: |
           cp blacklist_detect/assets/sample-lobby.jpg shared/
-          mkdir -p oem storage && cp tools/win10/install.bat tools/win10/test.ps1 oem/
+          mkdir -p oem storage && cp tools/win10/install.bat tools/win10/test.ps1 tools/win10/oldfolder.ps1 oem/
           ls -la shared oem
+      # upgrade: the private kit (v1.0.1 pointed at its own feed, and the signed 2.0 update) the same upgrade-check run made.
+      - uses: actions/download-artifact@v4
+        if: inputs.upgrade
+        with:
+          name: private-upgrade-test-kit
+          path: shared/kit
+          run-id: ${{ inputs.upgrade_run || '47784108227' }}
+          github-token: ${{ github.token }}
+      - name: Upgrade's files
+        if: inputs.upgrade
+        run: |
+          cp tools/win10/upgrade.ps1 tools/upgrade_v1_script.py shared/
+          ls -la shared/kit | head -20; du -sh shared/kit
       # setups: Python and the driver's packages for Windows, fetched here; the drivers and the sample lobby in the
       # repository's own layout (check_visible.py finds the lobby from its own path).
       - name: Setups' files
@@ -108,6 +125,13 @@ jobs:
           echo; cat shared/out/check-stdout.txt || true; cat shared/out/check-stderr.txt || true
           { echo '### Windows 10 check'; echo '```'; cat shared/out/result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           grep -q '"check_exit": *0' shared/out/result.json && grep -q '"runtime_from_own_folder": *true' shared/out/result.json
+      - name: Upgrade's result (v1.0.1 in a Chinese-named folder to 2.0)
+        if: always() && inputs.upgrade
+        run: |
+          cat shared/out/upgrade-result.json || true
+          echo; echo '--- transcript'; tail -40 shared/out/upgrade-transcript.txt || true
+          { echo '### Upgrade from v1.0.1 in a Chinese-named folder'; echo '```'; cat shared/out/upgrade-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+          python3 -c "import json,sys; r=json.load(open('shared/out/upgrade-result.json',encoding='utf-8-sig')); print(r.get('checks')); sys.exit(0 if r.get('pass') else 1)"
       - name: Setups' results (150 %, pinyin, Chinese account)
         if: always() && inputs.setups
         run: |
