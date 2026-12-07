@@ -206,7 +206,8 @@ def dialogs_fit(app: App, out: Path) -> None:
         foot = [(n, (b.left, b.top, b.right, b.bottom)) for n, b in buttons if n in FOOT]
         lowest = max(buttons, key=lambda nb: nb[1].bottom, default=None)
         ImageGrab.grab(bbox=rect, all_screens=True).save(out / f"fit-{opener}.png")
-        ok = inside(rect, work) and bool(foot) and all(inside(r, rect) for _n, r in foot)
+        # 场景管理 has no foot: it closes by its × and Esc.
+        ok = inside(rect, work) and (bool(foot) or opener == "场景管理") and all(inside(r, rect) for _n, r in foot)
         record(f"{opener} fits at 150 %", ok, f"dialog {rect} ({rect[2] - rect[0]}x{rect[3] - rect[1]}), work area {work}, "
                f"foot buttons {foot}; lowest of all: {lowest[0] if lowest else None!r} at {lowest[1].bottom if lowest else None}")
         user32.PostMessageW(dialog, 0x0010, 0, 0)

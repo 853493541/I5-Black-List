@@ -250,8 +250,16 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
         # A page's sign: a control only that page has (嘉宾 with no one listed shows its empty state's buttons).
         for tab, signs in (("黑名单", ("批量导入",)), ("嘉宾", ("添加嘉宾", "场景管理"))):
             control = window.TabItemControl(searchDepth=30, Name=tab) if window else None
+            if control is not None and not control.Exists(3, 0.3):
+                # Read the tree again from the window (one read can come back empty) before calling the tab missing.
+                window = auto.ControlFromHandle(main_hwnd)
+                control = window.TabItemControl(searchDepth=30, Name=tab)
             if control is None or not control.Exists(3, 0.3):
-                record(f"{case}: click after marks: {tab}", False, "UIAutomation does not see the tab")
+                held = [f"{c.ControlTypeName[:-7]}:{c.Name}" for c, _ in auto.WalkControl(window, maxDepth=30) if c.Name][:40] \
+                    if window else []
+                shown = [f"{h:#x} {class_of(h)!r} {title(h)!r} visible {bool(user32.IsWindowVisible(h))}" for h in windows_of(app.proc.pid)]
+                record(f"{case}: click after marks: {tab}", False,
+                       f"UIAutomation does not see the tab; main {main_hwnd and hex(main_hwnd)}; app windows {shown}; the tree holds {held}")
                 continue
             r = control.BoundingRectangle
             x, y = (r.left + r.right) // 2, (r.top + r.bottom) // 2

@@ -111,8 +111,10 @@ pub fn set_host(main: &slint::Window) {
 pub fn place(dialog: &slint::Window) {
     belong_to_main(dialog);
     let Some((x, y, width, height)) = HOST.with(std::cell::Cell::get) else { return };
-    let own = dialog.size();
-    let (w, h) = (width.max(own.width), height.max(own.height));
+    let main = MAIN.with(|kept| kept.borrow().as_ref().and_then(slint::Weak::upgrade));
+    let host_scale = main.map(|main| main.window().scale_factor());
+    let (own_width, own_height) = own_size(dialog.size(), dialog.scale_factor(), host_scale.unwrap_or(dialog.scale_factor()));
+    let (w, h) = (width.max(own_width), height.max(own_height));
     let (left, top) = (x - (w - width) as i32 / 2, y - (h - height) as i32 / 2);
     // winit keeps its own flags and rebuilds the window style from them: a style changed behind its back came back
     // with the caption and border (CI run 44495238541). Telling winit itself makes the frameless style stay.
@@ -124,6 +126,15 @@ pub fn place(dialog: &slint::Window) {
         dialog.set_position(slint::PhysicalPosition::new(left, top));
         dialog.set_size(slint::PhysicalSize::new(w, h));
     }
+}
+
+/// The dialog's own size in the main window's pixels. Right after `show()` its native window is not made yet, so it
+/// reports its preferred size at scale 1: at 150 % a card taller than the main window (添加嘉宾, 添加组合) was read
+/// as smaller, given the main window's height, and its 添加 button cut off at the bottom (Windows 10 check, run
+/// 47906832443). A dialog that already knows its scale is left as it is.
+fn own_size(size: slint::PhysicalSize, scale: f32, host_scale: f32) -> (u32, u32) {
+    let k = host_scale / scale.max(0.01);
+    ((size.width as f32 * k).ceil() as u32, (size.height as f32 * k).ceil() as u32)
 }
 
 /// ui_kit.Modal(parent): the dialog is the main window's, so it stays in front of it and has no taskbar button of
@@ -697,5 +708,16 @@ mod tests {
         assert_eq!(name_field(Some("示例坏人"), true), ("示***".to_string(), Some("示例坏人".to_string())));
         assert_eq!(name_field(Some("示例坏人"), false), ("示例坏人".to_string(), None));
         assert_eq!(name_field(None, true), (String::new(), None), "添加 starts empty");
+    }
+
+    /// 添加嘉宾 at 150 % over a 900 x 560 main window: its 612-tall card reported at scale 1 is 918 of the main window's
+    /// pixels, so the dialog grows past the main window's 840 and keeps its 添加 button in view.
+    #[test]
+    fn a_dialog_not_made_yet_is_measured_at_the_main_windows_scale() {
+        assert_eq!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.5), (1230, 918));
+        assert!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.5).1 > 840);
+        assert_eq!(own_size(slint::PhysicalSize::new(1230, 918), 1.5, 1.5), (1230, 918), "a dialog that knows its scale");
+        assert_eq!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.0), (820, 612), "at 100 % nothing changes");
+        assert_eq!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.25), (1025, 765));
     }
 }
