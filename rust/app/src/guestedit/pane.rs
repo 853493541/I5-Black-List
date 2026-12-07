@@ -117,6 +117,15 @@ impl Pane {
         self.set_chosen(&next);
     }
 
+    /// The scene the preview opens on, still: the highlighted row's, or for 随机 one drawn at random (ScenePane's
+    /// show_still of `_scene`), never 经典 for it.
+    pub fn first_scene(&self, pick: impl FnOnce(usize) -> usize) -> String {
+        if self.selected != RANDOM.0 {
+            return self.selected.clone();
+        }
+        SCENES[pick(SCENES.len()) % SCENES.len()].0.to_string()
+    }
+
     /// A row's name clicked: it is highlighted. The scene it plays: its own, or for 随机 one drawn at random,
     /// another than `showing` (`pick` draws an index below the count it is given).
     pub fn pick(&mut self, key: &str, showing: &str, pick: impl FnOnce(usize) -> usize) -> String {

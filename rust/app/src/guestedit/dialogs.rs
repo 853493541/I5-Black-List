@@ -47,7 +47,7 @@ fn draw(count: usize) -> usize {
 
 // The pane's callbacks, the same on both dialogs: the boxes redrawn from the pane after each change.
 macro_rules! wire_pane {
-    ($ui:expr, $pane:expr, $rows:expr, $on:expr, $Act:ident) => {{
+    ($ui:expr, $pane:expr, $first:expr, $rows:expr, $on:expr, $Act:ident) => {{
         let ui = $ui.as_weak();
         let (pane, rows) = ($pane.clone(), $rows.clone());
         let redraw = move |pane: &Pane| {
@@ -69,7 +69,7 @@ macro_rules! wire_pane {
             r(&p.borrow());
         });
         let (p, r, on, ui) = (pane.clone(), redraw, $on.clone(), $ui.as_weak());
-        let showing = Rc::new(RefCell::new(pane.borrow().selected.clone()));
+        let showing = Rc::new(RefCell::new($first));
         $ui.on_picked(move |key| {
             let scene = p.borrow_mut().pick(&key, &showing.borrow(), draw);
             r(&p.borrow());
@@ -131,8 +131,9 @@ pub fn guest(fields: GuestFields, on: impl Fn(GuestAction) + 'static) -> Result<
     ui.set_scenes(ModelRc::from(rows.clone()));
     ui.set_playing(pane.borrow().playing());
     ui.set_selected(pane.borrow().selected.as_str().into());
-    ui.set_frame(poster(&pane.borrow().selected));
-    wire_pane!(ui, pane, rows, on, GuestAction);
+    let first = pane.borrow().first_scene(draw);
+    ui.set_frame(poster(&first));
+    wire_pane!(ui, pane, first, rows, on, GuestAction);
     let (weak, p, o) = (ui.as_weak(), pane.clone(), on.clone());
     let (me, taken, blacklisted) = (fields.me, fields.taken, fields.blacklisted);
     ui.on_save(move || {
@@ -192,8 +193,9 @@ pub fn combo_among(
     ui.set_scenes(ModelRc::from(rows.clone()));
     ui.set_playing(pane.borrow().playing());
     ui.set_selected(pane.borrow().selected.as_str().into());
-    ui.set_frame(poster(&pane.borrow().selected));
-    wire_pane!(ui, pane, rows, on, ComboAction);
+    let first = pane.borrow().first_scene(draw);
+    ui.set_frame(poster(&first));
+    wire_pane!(ui, pane, first, rows, on, ComboAction);
     let (ticks, pane_ways) = (people.clone(), pane.clone());
     let first_ticks: Vec<bool> = people.borrow().iter().map(|(_, item)| item.ticked).collect();
     let (pp, weak) = (people.clone(), ui.as_weak());

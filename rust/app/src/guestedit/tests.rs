@@ -487,3 +487,13 @@ fn the_scene_hotkey_note_is_muted_and_underlined() {
         crate::shots::save(&std::path::Path::new(&path).with_extension("long.png"), &crate::shots::draw(&ui, size, 1.0).unwrap()).unwrap();
     }
 }
+
+#[test]
+fn a_random_guest_opens_on_a_scene_drawn_at_random() {
+    let pane = Pane::new(Scenes { keys: Vec::new(), random: true });
+    assert_eq!(pane.selected, RANDOM.0, "随机 is the highlighted row");
+    let last = SCENES[SCENES.len() - 1].0;
+    assert_eq!(pane.first_scene(|count| count - 1), last, "随机 shows a scene drawn at random, not 经典");
+    let picked = Pane::new(Scenes { keys: vec![last.to_string()], random: false });
+    assert_eq!(picked.first_scene(|_| 0), last, "a scene ticked shows itself");
+}
