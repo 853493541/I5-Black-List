@@ -123,19 +123,33 @@ export component SoundTrimDialog inherits Stage {
         close => { root.closed(); }
         DialogBody {
             Text { text: file-name; font-size: 14px; font-weight: 600; color: root.p.text; overflow: elide; }
-            Waveform {
-                peaks: peaks;
-                duration: duration;
-                start: start;
-                length: length;
-                playhead: playhead;
-                trial: trial;
-                dark: root.dark;
-                p: root.p;
-                t: root.t;
-                pressed(x) => { root.pressed(x); }
-                dragged(x) => { root.dragged(x); }
-                released(x) => { root.released(x); }
+            // The strip takes the keys (Waveform.keyPressEvent): Tab reaches it, a press on it too, and ← → move
+            // the part picked by a nudge.
+            wave-keys := FocusScope {
+                key-pressed(event) => {
+                    if event.modifiers.control || event.modifiers.alt || event.modifiers.shift || event.modifiers.meta {
+                        return reject;
+                    }
+                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                        root.nudge(event.text == Key.LeftArrow ? -1 : 1);
+                        return accept;
+                    }
+                    reject
+                }
+                Waveform {
+                    peaks: peaks;
+                    duration: duration;
+                    start: start;
+                    length: length;
+                    playhead: playhead;
+                    trial: trial;
+                    dark: root.dark;
+                    p: root.p;
+                    t: root.t;
+                    pressed(x) => { wave-keys.focus(); root.pressed(x); }
+                    dragged(x) => { root.dragged(x); }
+                    released(x) => { root.released(x); }
+                }
             }
             HorizontalLayout {
                 spacing: 12px;
@@ -154,8 +168,8 @@ export component SoundTrimDialog inherits Stage {
             }
             HorizontalLayout {
                 spacing: 8px;
-                DialogButton { glyph: "back"; p: root.p; t: root.t; clicked => { root.nudge(-1); } }
-                DialogButton { glyph: "play"; p: root.p; t: root.t; clicked => { root.nudge(1); } }
+                DialogButton { glyph: "back"; repeat: true; p: root.p; t: root.t; clicked => { root.nudge(-1); } }
+                DialogButton { glyph: "play"; repeat: true; p: root.p; t: root.t; clicked => { root.nudge(1); } }
                 Text { text: nudge-label; font-size: 12px; color: root.p.muted; vertical-alignment: center; }
                 Spread { }
                 DialogButton {

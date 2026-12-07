@@ -326,3 +326,99 @@ fn every_dialog_draws_and_fits_a_short_screen_with_its_buttons() {
         );
     }
 }
+
+/// 选择片段 by keyboard and held buttons, as v1.0.1's (ui_sound_trim): Tab or a press reaches the strip, and ← → nudge
+/// it; ◀ ▶ held click again after 300 ms and every 100 ms after (QAbstractButton.setAutoRepeat), and a quick click
+/// is one nudge.
+#[test]
+fn the_trim_strip_takes_the_arrow_keys_and_a_held_nudge_repeats() {
+    use slint::platform::{Key, PointerEventButton};
+    use slint::LogicalPosition;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    crate::shots::init();
+    let open = || {
+        let ui = SoundTrimDialog::new().expect("built");
+        let strip = Strip::new(20.0, trim::LIMIT_S);
+        ui.set_peaks(ModelRc::new(VecModel::from(vec![0.5f32; 200])));
+        ui.set_duration(strip.duration as f32);
+        ui.set_start(strip.start as f32);
+        ui.set_length(strip.length as f32);
+        let nudges = Rc::new(RefCell::new(Vec::new()));
+        let seen = nudges.clone();
+        ui.on_nudge(move |by| seen.borrow_mut().push(by));
+        draw(&ui, ui.get_card_height(), "trim-keys");
+        (ui, nudges)
+    };
+    let press = |ui: &SoundTrimDialog, key: Key| {
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    };
+    // Tab until → nudges.
+    let (ui, nudges) = (1..20)
+        .find_map(|tabs| {
+            let (ui, nudges) = open();
+            (0..tabs).for_each(|_| press(&ui, Key::Tab));
+            press(&ui, Key::RightArrow);
+            let hit = *nudges.borrow() == [1];
+            hit.then_some((ui, nudges))
+        })
+        .expect("Tab reaches the strip, and → nudges it on");
+    press(&ui, Key::LeftArrow);
+    assert_eq!(*nudges.borrow(), [1, -1]);
+    ui.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
+    press(&ui, Key::LeftArrow);
+    ui.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
+    assert_eq!(*nudges.borrow(), [1, -1], "with Ctrl held it is not a nudge");
+
+    // A press on the strip gives it the keys too.
+    let (ui, nudges) = open();
+    let click = |ui: &SoundTrimDialog, x: f32, y: f32| {
+        let position = LogicalPosition::new(x, y);
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    };
+    // ◀: the spot whose click nudges back, found by clicking down the card.
+    let back = (0..560 / 6)
+        .flat_map(|row| (0..900 / 8).map(move |column| (column as f32 * 8.0 + 4.0, row as f32 * 6.0 + 3.0)))
+        .find(|&(x, y)| {
+            nudges.borrow_mut().clear();
+            click(&ui, x, y);
+            *nudges.borrow() == [-1]
+        })
+        .expect("◀ on the card");
+    // The strip sits above the buttons: a press somewhere over it takes the keys.
+    let strip = (1..40)
+        .map(|up| (back.0 + 40.0, back.1 - up as f32 * 4.0))
+        .find(|&(x, y)| {
+            click(&ui, x, y);
+            nudges.borrow_mut().clear();
+            press(&ui, Key::LeftArrow);
+            *nudges.borrow() == [-1]
+        });
+    assert!(strip.is_some(), "a press on the strip gives it ← →");
+
+    // Held: one at 300 ms, then one every 100 ms, and one more as it is let go.
+    nudges.borrow_mut().clear();
+    let position = LogicalPosition::new(back.0, back.1);
+    ui.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    let held = std::time::Instant::now();
+    let mut at_250 = None;
+    while held.elapsed() < std::time::Duration::from_millis(800) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        slint::platform::update_timers_and_animations();
+        if at_250.is_none() && held.elapsed() >= std::time::Duration::from_millis(250) {
+            at_250 = Some(nudges.borrow().len());
+        }
+    }
+    let during = nudges.borrow().len();
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    assert_eq!(at_250, Some(0), "nothing before 300 ms");
+    assert!((3..=8).contains(&during), "{during} repeats in 800 ms held");
+    assert_eq!(nudges.borrow().len(), during + 1, "and one as it is let go");
+    assert!(nudges.borrow().iter().all(|by| *by == -1));
+    // Let go, it stops.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    slint::platform::update_timers_and_animations();
+    assert_eq!(nudges.borrow().len(), during + 1);
+}

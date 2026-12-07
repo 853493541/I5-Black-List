@@ -324,6 +324,7 @@ pub fn fill_manager(ui: &SceneManagerDialog, state: &ManagerState) {
     ui.set_hotkey_waiting(state.hotkey_waiting);
     ui.set_volume(state.volume);
     ui.set_songs(ModelRc::from(Rc::new(VecModel::from(song_rows(state)))));
+    ui.set_chosen_song(state.chosen_song as i32);
     ui.set_has_sound(!state.songs.is_empty() || state.has_default);
     ui.set_has_default(state.has_default);
     ui.set_muted(state.muted);
