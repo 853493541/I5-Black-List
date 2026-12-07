@@ -1,0 +1,79 @@
+name: win10-check
+
+# The 2.0 full download on a real Windows 10 client (22H2, Chinese), not Windows Server: Windows 10 runs in a KVM virtual
+# machine (dockur/windows) on a Linux runner, set up clean from Microsoft's own installer, so it has no Visual C++
+# redistributable, as on a new player's PC. tools/win10/test.ps1 runs inside it at first sign-in and writes its results to
+# the shared folder. The zip is the one an upgrade-check run built (signed with that run's throwaway key).
+on:
+  workflow_dispatch:
+    inputs:
+      upgrade_run:
+        description: "The upgrade-check run whose 2.0 full zip to use"
+        required: true
+      version:
+        description: "dockur/windows VERSION (10 = Windows 10 Pro 22H2, 10l = Windows 10 LTSC 2021)"
+        default: "10"
+      language:
+        description: "Windows language"
+        default: "Chinese"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  win10:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm; nproc; free -g
+      - name: Room on disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-full-zip
+          path: shared
+          run-id: ${{ inputs.upgrade_run }}
+          github-token: ${{ github.token }}
+      - name: Guest files
+        run: |
+          cp blacklist_detect/assets/sample-lobby.jpg shared/
+          mkdir -p oem storage && cp tools/win10/install.bat tools/win10/test.ps1 oem/
+          ls -la shared oem
+      - name: Start Windows 10
+        run: |
+          docker run -d --name win10 -e VERSION="${{ inputs.version }}" -e LANGUAGE="${{ inputs.language }}" \
+            -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=40G \
+            --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -p 8006:8006 \
+            -v "$PWD/storage:/storage" -v "$PWD/oem:/oem" -v "$PWD/shared:/data" -v "$PWD/shared:/shared" \
+            --stop-timeout 120 dockurr/windows
+      - name: Wait for the test inside Windows (download, setup, first sign-in, test)
+        run: |
+          for i in $(seq 1 480); do
+            if [ -f shared/out/done.txt ]; then echo "done after $((i*15)) s"; break; fi
+            if ! docker ps -q -f name=win10 | grep -q .; then echo "the VM stopped"; break; fi
+            if [ $((i % 20)) -eq 0 ]; then echo "--- $((i*15)) s"; docker logs --tail 5 win10 2>&1; ls shared/out 2>/dev/null; fi
+            sleep 15
+          done
+          docker logs --tail 40 win10 2>&1 || true
+      - name: Result
+        if: always()
+        run: |
+          ls -la shared/out || true
+          cat shared/out/result.json || true
+          echo; cat shared/out/check-stdout.txt || true; cat shared/out/check-stderr.txt || true
+          { echo '### Windows 10 check'; echo '```'; cat shared/out/result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+          grep -q '"check_exit": *0' shared/out/result.json && grep -q '"runtime_from_own_folder": *true' shared/out/result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win10-result
+          path: shared/out
+          retention-days: 14

@@ -75,3 +75,10 @@ jobs:
           name: private-upgrade-test-kit
           path: ${{ runner.temp }}/upgrade/kit
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-full-zip
+          path: ${{ runner.temp }}/upgrade/BlackListDetect-*-full.zip
+          retention-days: 3
+          compression-level: 0

@@ -405,7 +405,7 @@ def runtime_dlls_loaded(procs: list[psutil.Process], root: Path) -> dict[str, li
 
 
 def takes_its_own_runtime(start: dict) -> bool:
-    """onnxruntime.dll and every Visual C++ DLL it uses come from blacklist_detect\, so a PC without the redistributable
+    """onnxruntime.dll and every Visual C++ DLL it uses come from the blacklist_detect folder, so a PC without the redistributable
     reads names too (with them in System32 the runner cannot show that by itself; where they load from does)."""
     loaded = start.get("runtime_dlls") or {}
     return all(loaded.get(name) == ["blacklist_detect"] for name in ("onnxruntime.dll", "msvcp140.dll", "vcruntime140.dll"))
@@ -617,6 +617,7 @@ def main() -> int:
     print(json.dumps({k: v for k, v in report.items() if k not in ("update_step", "damaged_download")}, ensure_ascii=False, indent=1)[:20000])
     bad_checks = [name for name, ok in checks.items() if not ok]
     print("FAILED: " + ", ".join(bad_checks) if bad_checks else "All checks hold.")
+    shutil.copyfile(work / "release" / sizes["full_name"], out / sizes["full_name"])  # for the Windows 10 run (win10-check.yml)
     shutil.rmtree(work, ignore_errors=True)
     return 1 if bad_checks else 0
 
