@@ -449,8 +449,11 @@ pub fn connect(window: &MainWindow, act: impl Fn(ShellAction) + 'static) {
     window.on_update_clicked(move || a(ShellAction::OpenUpdate));
     let a = act.clone();
     let weak = window.as_weak();
+    // The box takes 64 characters at most, as v1.0.1's setMaxLength(64).
+    window.on_name_cut(|text| text.chars().take(data::store::text::MAX_NAME).collect::<String>().into());
     window.on_player_renamed(move |name| {
-        let name = name.trim().to_string();
+        // Kept the way the next start reads it back: cleaned and at most 64 characters (ui._save_player_name).
+        let name = data::store::py::cut(&data::store::text::clean_stored_name(name.trim()), data::store::text::MAX_NAME);
         if let Some(window) = weak.upgrade() {
             window.set_player_initial(initial(&name).into());
             window.set_player_name(name.as_str().into());

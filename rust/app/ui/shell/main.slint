@@ -83,6 +83,8 @@ export component MainWindow inherits Window {
     callback page-changed(int);
     callback update-clicked;
     callback player-renamed(string);
+    // The player's name cut to 64 characters, as its box takes no more (setMaxLength).
+    pure callback name-cut(string) -> string;
     callback display-changed(bool);
     callback auto-changed(bool);
     callback hotkey-clicked;
@@ -175,6 +177,7 @@ export component MainWindow inherits Window {
                 dark: dark;
                 p: p;
                 renamed(name) => { player-renamed(name); }
+                cut(text) => { return name-cut(text); }
             }
         }
         Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }

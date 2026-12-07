@@ -1329,3 +1329,25 @@ fn the_header_is_reached_by_the_tab_key() {
     });
     assert!(renamed.is_some_and(|tabs| tabs > pill), "Tab reaches the player's name: Enter opens its box");
 }
+
+/// ui._save_player_name and the box's setMaxLength(64): the name is kept cleaned and at most 64 characters, the
+/// way the next start reads it back.
+#[test]
+fn the_players_name_is_cleaned_and_cut_to_64() {
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    ui.window.invoke_player_renamed("  心动小鹿…  ".into());
+    ui.pump();
+    assert_eq!(store.borrow().settings.player_name, "心动小鹿", "a trailing … is no part of the name");
+    assert_eq!(ui.window.get_player_name(), "心动小鹿");
+    let long = "鹿".repeat(80);
+    ui.window.invoke_player_renamed(long.as_str().into());
+    ui.pump();
+    assert_eq!(store.borrow().settings.player_name.chars().count(), 64);
+    assert_eq!(ui.window.invoke_name_cut(long.as_str().into()).chars().count(), 64, "the box takes 64 at most");
+    // Read back at the next start, it is the same name.
+    let saved = store.borrow().settings.player_name.clone();
+    let again = data::store::Store::open(Some(store.borrow().root.clone()), data::store::Clock::default());
+    assert_eq!(again.settings.player_name, saved);
+}

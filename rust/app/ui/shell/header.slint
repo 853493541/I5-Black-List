@@ -182,6 +182,8 @@ export component ProfileChip inherits Rectangle {
     in property <Palette> p;
     in-out property <bool> editing;
     callback renamed(string);
+    // The text cut to the 64 characters the box takes (QLineEdit.setMaxLength(64)).
+    pure callback cut(string) -> string;
     property <color> accent: dark ? p.accent-line : p.accent;
     height: 30px;
     width: editing ? 180px : 3px + 24px + 8px + shown.width + 6px + 12px + 10px;
@@ -253,6 +255,7 @@ export component ProfileChip inherits Rectangle {
         font-size: 14px;
         color: p.text;
         single-line: true;
+        edited => { if self.text.character-count > 64 { self.text = root.cut(self.text); } }
         accepted => { editing = false; renamed(self.text); }
         key-pressed(event) => {
             if event.text == Key.Escape { editing = false; return accept; }

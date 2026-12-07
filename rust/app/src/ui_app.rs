@@ -824,6 +824,8 @@ impl MainUi {
                 crate::settings::Applied::ForApp(crate::settings::Action::Reset) => {
                     // 清空数据: the store is new; nothing older can be put back. The runner does the app's side.
                     self.undo.borrow_mut().drop_it();
+                    // 黑名单 shows every tag again (ui._reset_data: _tag_filter = "").
+                    self.list.state.borrow_mut().view.tag.clear();
                     *self.history.borrow_mut() = history::View::default();
                     self.dropped_note.borrow_mut().clear();
                     self.sound.key_note.borrow_mut().clear();

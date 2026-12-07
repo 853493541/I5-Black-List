@@ -32,9 +32,17 @@ fn the_clear_questions_clear_after_yes() {
     assert!(store.borrow().scans.is_empty(), "清空记录");
     assert!(store.borrow().likes.is_empty(), "清空嘉宾");
     assert!(!store.borrow().entries.is_empty());
+    // A tag picked on 黑名单, one an emptied store still lists: 清空数据 shows every tag again (ui._reset_data).
+    let kept = data::store::settings::Settings::default().tag_catalog();
+    let picked = kept.first().cloned().expect("an emptied store still lists its tags");
+    ui.list.state.borrow_mut().view.tag = picked.clone();
+    ui.refresh();
+    assert_eq!(ui.list.state.borrow().view.tag, picked);
     let left = step(&ui, Yes::Reset.event().unwrap());
     assert_eq!(left, vec![UiEvent::Settings(crate::settings::Action::Reset)], "the runner does the app's side");
     assert!(store.borrow().entries.is_empty(), "清空数据");
+    ui.refresh();
+    assert_eq!(ui.list.state.borrow().view.tag, "", "the 标签 filter goes with the data");
     tidy(&store);
 }
 
