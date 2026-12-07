@@ -109,7 +109,11 @@ pub fn download(
             true
         });
         drop(out);
-        written.map_err(|error| UpdateError::Io(error.to_string()))?;
+        if let Err(error) = written {
+            // A full disk: what was written is no use, and only takes more room.
+            let _ = std::fs::remove_file(&target);
+            return Err(UpdateError::Io(error.to_string()));
+        }
         if fetched.is_err() {
             let _ = std::fs::remove_file(&target);
             continue;
