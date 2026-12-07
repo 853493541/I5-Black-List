@@ -360,11 +360,22 @@ export component ListPage inherits Rectangle {
         }
     }
 
-    // Enter opens the row under the pointer, Delete removes it (ui._list_key).
+    // The row lit is the table's current one (ui._hover_blacklist_row: selectRow): the pointer's, or one moved to
+    // with ↑ ↓ as in a QTableWidget, kept in view. Enter opens it, Delete removes it (ui._list_key).
     keys := FocusScope {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow) && rows.length > 0 {
+                hover = hover < 0 ? 0 : event.text == Key.UpArrow ? max(0, hover - 1) : min(rows.length - 1, hover + 1);
+                if hover * 40px + ListData.table-scroll < 0 {
+                    ListData.table-scroll = -hover * 40px;
+                }
+                if (hover + 1) * 40px + ListData.table-scroll > table.height - 40px {
+                    ListData.table-scroll = table.height - 40px - (hover + 1) * 40px;
+                }
+                return accept;
+            }
             if hover >= 0 && hover < rows.length {
                 if event.text == Key.Return {
                     ListData.edit(rows[hover].index);
@@ -421,10 +432,10 @@ export component ListPage inherits Rectangle {
         width: 140px;
         MenuCard {
             p: p;
-            MenuItem { label: "编辑"; p: p; clicked => { ListData.edit(menu-index); } }
-            MenuItem { label: "复制名字"; p: p; clicked => { ListData.copy-name(menu-index); } }
+            MenuItem { label: "编辑"; icon: "edit"; p: p; clicked => { ListData.edit(menu-index); } }
+            MenuItem { label: "复制名字"; icon: "copy"; p: p; clicked => { ListData.copy-name(menu-index); } }
             MenuLine { p: p; }
-            MenuItem { label: "删除"; danger: true; p: p; clicked => { ListData.delete(menu-index); } }
+            MenuItem { label: "删除"; icon: "delete"; danger: true; p: p; clicked => { ListData.delete(menu-index); } }
         }
     }
     tag-menu := PopupWindow {
@@ -433,9 +444,9 @@ export component ListPage inherits Rectangle {
         width: 120px;
         MenuCard {
             p: p;
-            MenuItem { label: "编辑"; p: p; clicked => { start-edit(menu-tag); } }
+            MenuItem { label: "编辑"; icon: "edit"; p: p; clicked => { start-edit(menu-tag); } }
             MenuLine { p: p; }
-            MenuItem { label: "删除"; danger: true; p: p; clicked => { ListData.remove-tag(menu-tag); } }
+            MenuItem { label: "删除"; icon: "delete"; danger: true; p: p; clicked => { ListData.remove-tag(menu-tag); } }
         }
     }
 }

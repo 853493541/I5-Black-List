@@ -1162,3 +1162,82 @@ fn the_search_boxes_have_a_clearing_x_once_there_are_words() {
     let root = store.borrow().root.clone();
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// 黑名单's table by keyboard as v1.0.1's QTableWidget: Tab reaches it, ↑ ↓ light a row (kept in view), Enter opens
+/// it and Delete removes it; and its right-click menu has v1.0.1's icons (_mark_menu_item: 编辑, 复制名字, 删除).
+#[test]
+fn the_blacklist_rows_take_the_arrow_keys_and_its_menu_has_icons() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::{Global, LogicalPosition, Model};
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("stress")));
+        let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+        ui.window.set_page(crate::shell::Page::Blacklist as i32);
+        ui.refresh();
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        (ui, store)
+    };
+    let press = |ui: &MainUi, key: Key| {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    let index = |ui: &MainUi, row: usize| crate::ListData::get(&ui.window).get_rows().row_data(row).unwrap().index as usize;
+    let (ui, store) = (1..30)
+        .find_map(|tabs| {
+            let (ui, store) = open();
+            (0..tabs).for_each(|_| press(&ui, Key::Tab));
+            press(&ui, Key::DownArrow);
+            press(&ui, Key::Return);
+            let first = index(&ui, 0);
+            (ui.about() == Some(About::Name(Some(first)))).then_some((ui, store))
+        })
+        .expect("Tab reaches the table, ↓ lights the first row and Enter opens it");
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    let rows = crate::ListData::get(&ui.window).get_rows().row_count();
+    assert!(rows > 12, "seeded rows: {rows}");
+    for _ in 0..rows + 2 {
+        press(&ui, Key::DownArrow);
+    }
+    assert!(crate::ListData::get(&ui.window).get_table_scroll() < 0.0, "the last row lit is scrolled into view");
+    press(&ui, Key::Return);
+    assert_eq!(ui.about(), Some(About::Name(Some(index(&ui, rows - 1)))), "↓ stops on the last row");
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    for _ in 0..rows + 2 {
+        press(&ui, Key::UpArrow);
+    }
+    assert_eq!(crate::ListData::get(&ui.window).get_table_scroll(), 0.0, "back at the top");
+    press(&ui, Key::DownArrow);
+    let second = store.borrow().entries[index(&ui, 1)].name.clone();
+    press(&ui, Key::Delete);
+    assert!(!store.borrow().entries.iter().any(|entry| entry.name == second), "Delete removes the row lit");
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+
+    // The row menu: 编辑's words start after its icon.
+    let (ui, store) = open();
+    let window = ui.window.window();
+    let (x, y) = (420.0, 215.0);
+    let position = LogicalPosition::new(x, y);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Right });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Right });
+    ui.pump();
+    let picture = crate::shots::draw_window(&crate::shots::newest(), 900, 560);
+    if let Some(dir) = std::env::var_os("BLACKLIST_MENU_SHOT") {
+        let _ = crate::shots::save(&std::path::Path::new(&dir).join("blacklist-row-menu.png"), &picture);
+    }
+    let pixel = |px: u32, py: u32| {
+        let at = ((py * picture.width + px) * 3) as usize;
+        (picture.rgb[at], picture.rgb[at + 1], picture.rgb[at + 2])
+    };
+    // The 编辑 line: 32 px from the card's top padding; its words' right end.
+    let card_bg = pixel(x as u32 + 60, y as u32 + 4);
+    let line = (y as u32 + 8..y as u32 + 40).collect::<Vec<_>>();
+    let right = (x as u32..x as u32 + 120)
+        .filter(|px| line.iter().any(|py| pixel(*px, *py) != card_bg))
+        .max()
+        .expect("the menu is drawn");
+    assert!(right >= x as u32 + 50, "编辑 ends {} px in: its icon goes first", right - x as u32);
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
