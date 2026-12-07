@@ -374,6 +374,20 @@ fn basic_mode_with_stream_mode_draws_only_into_the_stream() {
 }
 
 #[test]
+fn turning_stream_mode_off_in_basic_mode_takes_the_stream_marks_down_and_draws_no_more() {
+    let mode = Mode { safe: true, stream: true, ..full() };
+    let mut rig = Rig::new(mode, vec![Ok(lobby(&["示例坏人"], &[0])), Ok(lobby(&["示例坏人"], &[0]))]);
+    rig.press(0.0);
+    rig.calls();
+    rig.flow.set_mode(Mode { safe: true, stream: false, ..full() });
+    assert_eq!(rig.calls(), ["overlay hide"], "the stream's marks come down at once");
+    rig.press(1.0);
+    let calls = rig.calls();
+    assert!(calls.iter().any(|call| call.starts_with("notice Result")), "the next check ran: {calls:?}");
+    assert!(!calls.iter().any(|call| call.starts_with("overlay ") && call != "overlay hide"), "nothing drawn after: {calls:?}");
+}
+
+#[test]
 fn basic_mode_with_stream_mode_never_puts_checking_on_the_screen() {
     let mode = Mode { safe: true, stream: true, ..full() };
     let mut rig = Rig::new(mode, vec![Ok(lobby(&["示例坏人"], &[0])), Ok(lobby(&["示例坏人"], &[0]))]);
