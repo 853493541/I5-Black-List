@@ -53,14 +53,14 @@ pub fn float_window(hwnd: isize) -> bool {
 /// minimised, shown when hidden, in front. Slint's show() leaves a minimised window minimised, so 显示 did nothing.
 /// True when it is on screen and not minimised afterwards.
 pub fn bring_back(hwnd: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible, ShowWindow, SW_RESTORE, SW_SHOW};
     let hwnd = HWND(hwnd as *mut core::ffi::c_void);
     // SAFETY: shows and raises a window handle the caller owns.
     unsafe {
         let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
-        let _ = SetForegroundWindow(hwnd);
+        // In front even from the background, as a second launch asks (ui.py _show_from_tray's bring_to_front):
+        // a plain SetForegroundWindow only flashes the taskbar button then.
+        crate::capture::bring_to_front(hwnd);
         IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool()
     }
 }
