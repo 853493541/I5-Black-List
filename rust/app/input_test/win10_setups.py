@@ -56,6 +56,13 @@ class MONITORINFO(ctypes.Structure):
 
 # A monitor handle can be past a C int: passed bare, ctypes refused it (OverflowError, run 47917097770).
 user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFO)]
+user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetDC.argtypes, user32.GetDC.restype = [wintypes.HWND], wintypes.HANDLE
+user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HANDLE]
+gdi32 = ctypes.windll.gdi32
+gdi32.GetDeviceCaps.argtypes = [wintypes.HANDLE, ctypes.c_int]
 
 
 def rect_of(hwnd: int) -> tuple[int, int, int, int]:
@@ -187,7 +194,7 @@ def pinyin_into(app: App, name: str, edit, out: Path) -> None:
 
 def scale(app: App) -> None:
     hdc = user32.GetDC(0)
-    system_dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)  # LOGPIXELSX
+    system_dpi = gdi32.GetDeviceCaps(hdc, 88)  # LOGPIXELSX
     user32.ReleaseDC(0, hdc)
     monitor, work = work_area(app.hwnd)
     window_dpi = user32.GetDpiForWindow(app.hwnd)
@@ -285,7 +292,10 @@ def guarded(step, *args) -> None:
     try:
         step(*args)
     except Exception as error:  # noqa: BLE001 - the report must still be written
-        record(f"{step.__name__} crashed", False, repr(error)[:300])
+        where = error.__traceback__
+        while where and where.tb_next:
+            where = where.tb_next
+        record(f"{step.__name__} crashed", False, f"{error!r}"[:300] + (f" at line {where.tb_lineno}" if where else ""))
 
 
 def main() -> int:
