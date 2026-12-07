@@ -205,3 +205,12 @@ fn every_section_and_card_state_renders_and_fits() {
         assert!(card.get_card_height() <= 672.0, "{name} card fits 672 px: {}", card.get_card_height());
     }
 }
+
+#[test]
+fn the_setup_card_is_set_in_the_app_font() {
+    render::init();
+    let card = SetupWindow::new().unwrap();
+    card.set_font_family("Arial".into());
+    model::show_setup(&card, &SetupModel::default());
+    assert_eq!(card.get_font_family().as_str(), crate::shell::font_family(), "Microsoft YaHei on Windows, which has no Noto");
+}

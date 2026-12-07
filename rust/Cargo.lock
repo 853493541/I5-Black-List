@@ -259,6 +259,7 @@ dependencies = [
  "unicode-normalization",
  "wgpu 25.0.2",
  "win",
+ "zip",
 ]
 
 [[package]]

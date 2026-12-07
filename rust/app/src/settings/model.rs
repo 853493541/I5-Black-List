@@ -53,6 +53,7 @@ pub fn show_settings_main(window: &crate::MainWindow, state: &SettingsState) {
 }
 
 pub fn show_setup(window: &SetupWindow, model: &SetupModel) {
+    window.set_font_family(crate::shell::font_family().into());
     window.set_state(
         match model.state {
             State::Ok => "ok",

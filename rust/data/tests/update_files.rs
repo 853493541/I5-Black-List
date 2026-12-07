@@ -50,6 +50,20 @@ fn a_download_that_does_not_match_tries_another_address_and_remembers_it() {
     assert_eq!(mirrors::mirrors(routes.path())[0], MIRRORS[1]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_download_cut_by_a_full_disk_leaves_no_partial_zip() {
+    // /dev/full takes the file's place: every write fails as on a disk with no room left.
+    let (zips, routes) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let payload = vec![b'z'; 200_000];
+    let wanted = release(&payload);
+    let target = fetch::zip_path(&wanted, zips.path());
+    std::os::unix::fs::symlink("/dev/full", &target).unwrap();
+    let mut pages = common::Pages::default().with(&wanted.url, Some((200, payload)));
+    assert!(matches!(fetch::download(&wanted, zips.path(), None, &mut pages, routes.path()), Err(UpdateError::Io(_))));
+    assert!(std::fs::symlink_metadata(&target).is_err(), "the half-written zip is still there");
+}
+
 fn update_zip(path: &Path, extra: &[(&str, &[u8])]) {
     let mut bundle = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
