@@ -115,6 +115,22 @@ def changed_outside(a, b, box) -> tuple[int, int, int, int] | None:
     return None if found is None else (found[0] + left, found[1] + top, found[2] + left, found[3] + top)
 
 
+def near(a, b, tolerance: int = 10) -> bool:
+    return all(abs(x - y) <= tolerance for x, y in zip(a, b, strict=False))
+
+
+def colour_runs(picture, x: int) -> list[tuple[int, int, str]]:
+    """The column at x as runs of one colour (rows relative to the picture): (first, last, #rrggbb), the long ones."""
+    runs: list[list] = []
+    for y in range(picture.height):
+        colour = picture.getpixel((x, y))[:3]
+        if runs and near(runs[-1][2], colour):
+            runs[-1][1] = y
+        else:
+            runs.append([y, y, colour])
+    return [(a, b, "#%02x%02x%02x" % c) for a, b, c in runs if b - a >= 3]
+
+
 def edits(root) -> list:
     return [c for c, _ in auto.WalkControl(root, maxDepth=30) if c.ControlTypeName == "EditControl"]
 
@@ -205,11 +221,20 @@ def dialogs_fit(app: App, out: Path) -> None:
         # The foot's buttons must be in view; a scene list's rows may run under its own scrolled edge.
         foot = [(n, (b.left, b.top, b.right, b.bottom)) for n, b in buttons if n in FOOT]
         lowest = max(buttons, key=lambda nb: nb[1].bottom, default=None)
-        ImageGrab.grab(bbox=rect, all_screens=True).save(out / f"fit-{opener}.png")
+        picture = ImageGrab.grab(bbox=rect, all_screens=True)
+        picture.save(out / f"fit-{opener}.png")
+        # What is drawn, not only what UIAutomation says: down the column through the foot button, where the card
+        # ends. The dimmed backdrop is the colour at the dialog's left edge; a card cut by the window reaches its last row.
+        column = foot[0][1][0] + (foot[0][1][2] - foot[0][1][0]) // 2 - rect[0] if foot else picture.width // 2
+        runs = colour_runs(picture, column)
+        backdrop = picture.getpixel((4, picture.height - 2))[:3]
+        card_cut = not near(picture.getpixel((column, picture.height - 2))[:3], backdrop)
         # 场景管理 has no foot: it closes by its × and Esc.
-        ok = inside(rect, work) and (bool(foot) or opener == "场景管理") and all(inside(r, rect) for _n, r in foot)
+        ok = inside(rect, work) and (bool(foot) or opener == "场景管理") and not card_cut
         record(f"{opener} fits at 150 %", ok, f"dialog {rect} ({rect[2] - rect[0]}x{rect[3] - rect[1]}), work area {work}, "
-               f"foot buttons {foot}; lowest of all: {lowest[0] if lowest else None!r} at {lowest[1].bottom if lowest else None}")
+               f"card reaches the bottom edge {card_cut}; drawn down x={column + rect[0]}: {runs}; "
+               f"UIAutomation's foot buttons {foot}; lowest of all: {lowest[0] if lowest else None!r} at "
+               f"{lowest[1].bottom if lowest else None}")
         user32.PostMessageW(dialog, 0x0010, 0, 0)
         time.sleep(1)
 

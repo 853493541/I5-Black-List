@@ -235,7 +235,9 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
         went = wait_down(app, root, 10)
         record(f"{case}: marks down after check 2{' and its scene' if likes else ''}", went is not None,
                f"after {went:.1f} s" if went is not None else f"still up after 10 s; log: {errors_since(app, start_at) or tail(app, start_at)[-400:]}")
-        main_hwnd = next((h for h in windows_of(app.proc.pid) if class_of(h) != MARKS and title(h).startswith("模仿者小工具")), None)
+        # The main window's title carries the version; a notice window is titled 模仿者小工具 alone.
+        named = [h for h in windows_of(app.proc.pid) if class_of(h) != MARKS and title(h).startswith("模仿者小工具")]
+        main_hwnd = max(named, key=lambda h: len(title(h)), default=None)
         if main_hwnd is None:
             for h in windows_of(app.proc.pid):
                 print(f"  app window {h:#x} {class_of(h)!r} {title(h)!r}")
@@ -255,8 +257,10 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
                 window = auto.ControlFromHandle(main_hwnd)
                 control = window.TabItemControl(searchDepth=30, Name=tab)
             if control is None or not control.Exists(3, 0.3):
-                held = [f"{c.ControlTypeName[:-7]}:{c.Name}" for c, _ in auto.WalkControl(window, maxDepth=30) if c.Name][:40] \
-                    if window else []
+                try:
+                    held = [f"{c.ControlTypeName[:-7]}:{c.Name}" for c, _ in auto.WalkControl(window, maxDepth=30) if c.Name][:40]
+                except Exception as error:  # noqa: BLE001
+                    held = [f"{type(error).__name__}"]
                 shown = [f"{h:#x} {class_of(h)!r} {title(h)!r} visible {bool(user32.IsWindowVisible(h))}" for h in windows_of(app.proc.pid)]
                 record(f"{case}: click after marks: {tab}", False,
                        f"UIAutomation does not see the tab; main {main_hwnd and hex(main_hwnd)}; app windows {shown}; the tree holds {held}")
