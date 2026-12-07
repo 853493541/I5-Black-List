@@ -62,6 +62,8 @@ export component MainWindow inherits Window {
     in property <bool> guests-show-search;
     in property <bool> guests-show-more;
     in property <bool> guests-add-combo-enabled;
+    // 嘉宾 rows drag into another order while nothing is searched and there are two to order (model.rs Page.drag).
+    in property <bool> guests-drag-enabled;
     in property <string> guests-empty-icon: "heart";
     in property <string> guests-empty-text;
     in property <bool> guests-empty-buttons;
@@ -200,6 +202,7 @@ export component MainWindow inherits Window {
         show-search: guests-show-search;
         show-more: guests-show-more;
         add-combo-enabled: guests-add-combo-enabled;
+        drag-enabled: guests-drag-enabled;
         empty-icon: guests-empty-icon;
         empty-text: guests-empty-text;
         empty-buttons: guests-empty-buttons;

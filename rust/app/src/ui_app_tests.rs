@@ -1007,3 +1007,123 @@ fn guests_show_the_nickname_in_rose_and_when_met_in_grey() {
     assert!(count(muted, 0.82, 0.98) > 50 && count(text, 0.82, 0.98) < 5, "最近遇到 in grey");
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
+
+/// A 嘉宾 row dragged to another place stays the row picked there (ui_likes._moved: selectRow(to)): Enter then opens
+/// the 嘉宾 dragged, not the one now in its old place.
+#[test]
+fn a_dragged_guest_row_stays_picked_where_it_was_dropped() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    let (ui, store) = ui_with_store();
+    let mut likes = crate::history::tests_seed_likes();
+    likes.push(data::store::Like { name: "一起开黑的朋友".into(), ..likes[1].clone() });
+    store.borrow_mut().likes = likes;
+    store.borrow_mut().combos.clear();
+    ui.window.set_page(crate::shell::Page::Guests as i32);
+    ui.refresh();
+    let draw = || crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    draw();
+    let window = ui.window.window();
+    let at = |y: f32| LogicalPosition::new(200.0, y);
+    // Where each 嘉宾's row is: a click on it opens 编辑嘉宾 on that 嘉宾.
+    let rows: Vec<(f32, usize)> = (0..140)
+        .filter_map(|step| {
+            let y = step as f32 * 4.0;
+            window.dispatch_event(WindowEvent::PointerPressed { position: at(y), button: PointerEventButton::Left });
+            window.dispatch_event(WindowEvent::PointerReleased { position: at(y), button: PointerEventButton::Left });
+            ui.pump();
+            let opened = match ui.about() {
+                Some(About::Guest(Some(index))) => Some((y, index)),
+                _ => None,
+            };
+            step_close(&ui);
+            draw();
+            opened
+        })
+        .collect();
+    let first = |index: usize| rows.iter().find(|(_, i)| *i == index).map(|(y, _)| *y + 8.0).expect("the row");
+    let names = |store: &Shared| store.borrow().likes.iter().map(|like| like.name.clone()).collect::<Vec<_>>();
+    let before = names(&store);
+    // The 嘉宾 on the top 嘉宾 row dragged onto the bottom one.
+    let top = rows.iter().map(|(y, i)| (*y, *i)).fold(None, |found: Option<(f32, usize)>, row| match found {
+        Some(f) if f.0 <= row.0 => Some(f),
+        _ => Some(row),
+    });
+    let (top_y, top_index) = top.expect("rows");
+    let bottom_index = rows.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    let dragged = before[top_index].clone();
+    window.dispatch_event(WindowEvent::PointerPressed { position: at(top_y + 8.0), button: PointerEventButton::Left });
+    for y in (top_y as i32 + 8..=first(bottom_index) as i32).step_by(6) {
+        window.dispatch_event(WindowEvent::PointerMoved { position: at(y as f32) });
+    }
+    window.dispatch_event(WindowEvent::PointerMoved { position: at(first(bottom_index)) });
+    window.dispatch_event(WindowEvent::PointerReleased { position: at(first(bottom_index)), button: PointerEventButton::Left });
+    ui.pump();
+    draw();
+    assert_ne!(names(&store), before, "the drag moved the 嘉宾");
+    window.dispatch_event(WindowEvent::KeyPressed { text: Key::Return.into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: Key::Return.into() });
+    ui.pump();
+    let at_now = names(&store).iter().position(|name| *name == dragged).unwrap();
+    assert_eq!(ui.about(), Some(About::Guest(Some(at_now))), "Enter opens the 嘉宾 dragged");
+    let root = store.borrow().root.clone();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn step_close(ui: &MainUi) {
+    if ui.about().is_some() {
+        step(ui, UiEvent::GuestEdit(crate::guestedit::GuestAction::Close));
+    }
+}
+
+/// 嘉宾's and 黑名单's search boxes have Qt's × once there are words (setClearButtonEnabled): a click on it empties
+/// the box and the whole list is back.
+#[test]
+fn the_search_boxes_have_a_clearing_x_once_there_are_words() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{Global, LogicalPosition, Model};
+    let (ui, store) = ui_with_store();
+    store.borrow_mut().likes = crate::history::tests_seed_likes();
+    let window = ui.window.window();
+    let draw = || crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    // A click along the search box's row, right to left from past its end, until `cleared` says the words went.
+    let clear_by_click = |from: i32, to: i32, cleared: &dyn Fn() -> bool| {
+        (60..140).step_by(4).any(|y| {
+            (from..to).rev().step_by(4).any(|x| {
+                let position = LogicalPosition::new(x as f32, y as f32);
+                window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+                window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+                ui.pump();
+                cleared()
+            })
+        })
+    };
+
+    ui.window.set_page(crate::shell::Page::Guests as i32);
+    ui.refresh();
+    draw();
+    let whole = ui.window.get_guests_rows().row_count();
+    ui.window.set_guests_search("星星".into());
+    ui.window.global::<crate::GuestsBridge>().invoke_search_edited("星星".into());
+    draw();
+    assert!(ui.window.get_guests_rows().row_count() < whole, "the search narrows 嘉宾");
+    let guests = clear_by_click(0, 300, &|| ui.window.get_guests_search().is_empty());
+    assert!(guests, "嘉宾's search has a × that empties it");
+    assert_eq!(ui.window.get_guests_rows().row_count(), whole, "and the whole list is back");
+
+    ui.window.set_page(crate::shell::Page::Blacklist as i32);
+    ui.refresh();
+    draw();
+    let data = crate::ListData::get(&ui.window);
+    let whole = data.get_rows().row_count();
+    data.set_search("示例".into());
+    data.invoke_search_edited("示例".into());
+    ui.pump();
+    draw();
+    assert!(data.get_rows().row_count() < whole, "the search narrows 黑名单");
+    let list = clear_by_click(200, 580, &|| data.get_search().is_empty());
+    assert!(list, "黑名单's search has a × that empties it");
+    assert_eq!(data.get_rows().row_count(), whole, "and the whole list is back");
+    let root = store.borrow().root.clone();
+    let _ = std::fs::remove_dir_all(root);
+}

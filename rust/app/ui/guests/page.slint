@@ -3,6 +3,7 @@
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { GuestTones, GuestColors, GuestIcon, GuestButton, GuestTag, SceneCell, MenuLine } from "parts.slint";
+import { ClearMark } from "../list/parts.slint";
 
 export struct GuestPerson { name: string, present: bool }
 
@@ -87,7 +88,7 @@ export component GuestsPage inherits Rectangle {
             if search == "": Text { x: 39px; y: (parent.height - self.height) / 2; text: "搜索"; font-size: 14px; color: p.muted; }
             field := TextInput {
                 x: 39px;
-                width: parent.width - 39px - 10px;
+                width: parent.width - 39px - 30px;
                 y: (parent.height - self.height) / 2;
                 text <=> search;
                 font-size: 14px;
@@ -95,6 +96,16 @@ export component GuestsPage inherits Rectangle {
                 single-line: true;
                 accessible-label: "搜索名字、昵称或原因";
                 edited => { GuestsBridge.search-edited(self.text); }
+            }
+            // Its ×, once there are words (QLineEdit.setClearButtonEnabled): they go and the list is whole again.
+            if search != "": ClearMark {
+                x: parent.width - self.width - 6px;
+                y: (parent.height - self.height) / 2;
+                p: p;
+                clicked => {
+                    search = "";
+                    GuestsBridge.search-edited("");
+                }
             }
         }
         if show-toolbar: GuestButton { x: 275px; label: "场景管理"; p: p; clicked => { GuestsBridge.manage-scenes(); } }
@@ -281,6 +292,8 @@ export component GuestsPage inherits Rectangle {
                             }
                             if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
                                 if (drag-from >= 0 && drag-to != drag-from) {
+                                    // The row picked goes with the 嘉宾 to where it was dropped (ui_likes._moved: selectRow).
+                                    current = drag-to;
                                     GuestsBridge.row-moved(drag-from, drag-to);
                                 } else if (self.has-hover) {
                                     GuestsBridge.row-clicked(r);

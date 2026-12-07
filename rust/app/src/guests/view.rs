@@ -107,6 +107,7 @@ impl Surface for crate::MainWindow {
         self.set_guests_show_search(page.show_search);
         self.set_guests_show_more(page.show_more);
         self.set_guests_add_combo_enabled(page.add_combo_enabled);
+        self.set_guests_drag_enabled(page.drag);
         self.set_guests_empty_icon(page.empty_icon.into());
         self.set_guests_empty_text(page.empty_text.as_str().into());
         self.set_guests_empty_buttons(page.empty_buttons);

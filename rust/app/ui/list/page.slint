@@ -197,6 +197,7 @@ export component ListPage inherits Rectangle {
                     horizontal-stretch: 1;
                     placeholder: "搜索";
                     icon: "search";
+                    clearable: true;
                     p: p;
                     text <=> search;
                     edited(text) => { ListData.search-edited(text); }

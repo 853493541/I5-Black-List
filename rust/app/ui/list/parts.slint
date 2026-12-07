@@ -117,12 +117,34 @@ export component IconButton inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// The × of a search box with words in it (Qt's line-edit clear button): it clears them.
+export component ClearMark inherits Rectangle {
+    in property <Palette> p;
+    callback clicked();
+    width: 20px;
+    height: 20px;
+    accessible-role: button;
+    accessible-label: "清除";
+    Path {
+        width: 16px;
+        height: 16px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: touch.has-hover ? p.text : p.muted;
+        stroke-width: 1.6px;
+        commands: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5";
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 // A text box (QLineEdit): a border that turns the accent while typing, a gray placeholder, maybe an icon in front.
 export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <string> icon;
     in property <Palette> p;
     in-out property <string> text <=> input.text;
+    // A × at the end once there are words, which clears them (QLineEdit.setClearButtonEnabled).
+    in property <bool> clearable;
     callback edited(string);
     callback accepted(string);
     callback cancelled();
@@ -144,7 +166,7 @@ export component Field inherits Rectangle {
     }
     input := TextInput {
         x: icon != "" ? 32px : 10px;
-        width: parent.width - self.x - 10px;
+        width: parent.width - self.x - (clearable ? 30px : 10px);
         height: parent.height;
         vertical-alignment: center;
         font-size: 14px;
@@ -159,6 +181,14 @@ export component Field inherits Rectangle {
                 return accept;
             }
             reject
+        }
+    }
+    if clearable && input.text != "": ClearMark {
+        x: parent.width - self.width - 6px;
+        p: p;
+        clicked => {
+            input.text = "";
+            root.edited("");
         }
     }
 }

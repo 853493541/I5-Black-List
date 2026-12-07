@@ -858,12 +858,10 @@ impl MainUi {
                 let before = GuestsBefore::of(&store);
                 let done = crate::guests::effect(&mut store, action)?.ok()?;
                 drop(store);
-                if done.changed {
-                    if matches!(action, A::DeleteGuest(_) | A::DeleteCombo(_) | A::Clear) {
-                        self.say_guests_undo(&done.say, before);
-                        return Some(true);
-                    }
-                    self.drop_guests_undo();
+                // 置顶 and a dragged row leave the toast and its 撤销 as they are (ui_likes.to_top, _moved).
+                if done.changed && matches!(action, A::DeleteGuest(_) | A::DeleteCombo(_) | A::Clear) {
+                    self.say_guests_undo(&done.say, before);
+                    return Some(true);
                 }
                 if let Some(text) = &done.copy {
                     #[cfg(windows)]
@@ -1125,11 +1123,8 @@ impl MainUi {
                 let before = GuestsBefore::of(&store);
                 match about {
                     About::Me => saved(store.set_me(scenes)),
-                    About::Guest(Some(index)) => {
-                        saved(store.update_like(index, name, nickname, reason, scenes).map(drop));
-                        drop(store);
-                        self.drop_guests_undo();
-                    }
+                    // 编辑嘉宾 says nothing and leaves an older toast and its 撤销 for its eight seconds (ui_likes.edit).
+                    About::Guest(Some(index)) => saved(store.update_like(index, name, nickname, reason, scenes).map(drop)),
                     // 添加嘉宾: 「昵称 or name」加进嘉宾了, with 撤销 (ui_likes.add_one).
                     _ => match store.add_like(name, nickname, reason, scenes) {
                         Ok(Some(like)) => {
@@ -1161,9 +1156,8 @@ impl MainUi {
                     }
                     _ => {}
                 }
+                // As 编辑嘉宾: an older toast and its 撤销 stay (ui_likes.add_combo, edit_combo).
                 saved(store.set_combos(combos));
-                drop(store);
-                self.drop_guests_undo();
             }
             _ => return None,
         }
