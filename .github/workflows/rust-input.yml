@@ -236,6 +236,12 @@ jobs:
         run: cargo clippy -p app --all-targets --features preview,a11y -- -D warnings
       - name: Build (preview, with UIAutomation)
         run: cargo build --release -p app --bin blacklist-detect --features preview,a11y
+      # The same exe for the Windows 10 virtual machine (win10-check.yml's setups: pinyin and 150 %).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-a11y-preview
+          path: rust/target/release/blacklist-detect.exe
+          retention-days: 7
       - name: Screen
         shell: pwsh
         run: |

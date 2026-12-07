@@ -1,0 +1,261 @@
+r"""Windows 10 setups a player has and a Windows Server runner does not (tools/win10, .github/workflows/win10-check.yml):
+pinyin typed with the system's Microsoft Pinyin into the app's text boxes, and every page dialog at the screen's scale.
+
+    python -I win10_setups.py <exe built with a11y> <empty folder for APPDATA> <report folder>
+
+Run inside the Windows 10 virtual machine after the screen is set to 1920x1080 at 150 %, in a Windows account whose name
+is Chinese. Steps, each a row in report.md (failures also in failures.txt):
+  scale          the system's DPI (144 at 150 %), the screen and its work area, and the main window's DPI and rect
+  dialogs fit    each page dialog opened from its button: inside the work area, with its lowest button in view
+  pinyin search  黑名单's 搜索 box: "ceshi" then Space with Microsoft Pinyin on gives 测试 in the box; the candidate
+                 window shows near the box (not at the screen's corner)
+  pinyin dialog  the same in 添加's first text box (a dialog window of its own)
+Silent (BLACKLIST_DETECT_SILENT=1).
+"""
+
+import ctypes
+import sys
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import uiautomation as auto  # noqa: E402
+from drive import (App, INPUT, KEYBDINPUT, _U, agree, center, click, finish, notes, open_tab, own_windows, record, send,  # noqa: E402
+                   user32, window_info)
+from PIL import ImageGrab  # noqa: E402
+
+user32.MonitorFromWindow.restype = wintypes.HANDLE
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetKeyboardLayout.restype = ctypes.c_void_p
+
+# The page dialogs and the tab they open from (drive.py's dialog_buttons openers).
+DIALOGS = [("嘉宾", "添加嘉宾"), ("嘉宾", "添加组合"), ("嘉宾", "场景管理"), ("黑名单", "添加"), ("黑名单", "批量导入")]
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+def rect_of(hwnd: int) -> tuple[int, int, int, int]:
+    r = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+def work_area(hwnd: int) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+    info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+    user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(info))
+    m, w = info.rcMonitor, info.rcWork
+    return (m.left, m.top, m.right, m.bottom), (w.left, w.top, w.right, w.bottom)
+
+
+def inside(inner, outer) -> bool:
+    return inner[0] >= outer[0] and inner[1] >= outer[1] and inner[2] <= outer[2] and inner[3] <= outer[3]
+
+
+def type_keys(text: str) -> None:
+    """Letters and Space as real key presses (virtual key and scan code), the way a keyboard reaches the IME."""
+    for ch in text:
+        vk = 0x20 if ch == " " else ord(ch.upper())
+        scan = user32.MapVirtualKeyW(vk, 0)
+        send(INPUT(1, _U(ki=KEYBDINPUT(vk, scan, 0, 0, 0))), INPUT(1, _U(ki=KEYBDINPUT(vk, scan, 2, 0, 0))))
+        time.sleep(0.12)
+
+
+def tap(vk: int) -> None:
+    scan = user32.MapVirtualKeyW(vk, 0)
+    send(INPUT(1, _U(ki=KEYBDINPUT(vk, scan, 0, 0, 0))), INPUT(1, _U(ki=KEYBDINPUT(vk, scan, 2, 0, 0))))
+    time.sleep(0.3)
+
+
+def value_of(edit) -> str:
+    try:
+        return edit.GetValuePattern().Value
+    except Exception as error:  # noqa: BLE001 - reported, not raised
+        return f"<no value: {error!r}>"
+
+
+def visible_windows() -> dict[int, str]:
+    found: dict[int, str] = {}
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            found[hwnd] = window_info(hwnd)
+        return True
+
+    user32.EnumWindows(proc(each), 0)
+    return found
+
+
+def edits(root) -> list:
+    return [c for c, _ in auto.WalkControl(root, maxDepth=30) if c.ControlTypeName == "EditControl"]
+
+
+def layout() -> str:
+    hkl = user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)) or 0
+    return f"{hkl & 0xFFFFFFFF:#010x}"
+
+
+def pinyin_into(app: App, name: str, edit, out: Path) -> None:
+    """Click the box, type ceshi (with a picture of the candidates up), Space, read the box. If the letters land as
+    they are, the IME was in English mode: Shift once (Microsoft Pinyin's own toggle) and try again."""
+    box = edit.BoundingRectangle
+    for attempt in (1, 2):
+        click(*center(edit))
+        time.sleep(0.6)
+        tap(0x23)  # End
+        before_windows = visible_windows()
+        before = value_of(edit)
+        type_keys("ceshi")
+        time.sleep(1.0)
+        shot = ImageGrab.grab(all_screens=True)
+        shot.save(out / f"{name}-composing-{attempt}.png")
+        appeared = {h: info for h, info in visible_windows().items() if h not in before_windows}
+        type_keys(" ")
+        time.sleep(1.0)
+        after = value_of(edit)
+        added = after[len(before):] if after.startswith(before) else after
+        notes.append(f"{name} try {attempt}: keyboard layout {layout()}, box {box.left},{box.top},{box.right},{box.bottom}, "
+                     f"before {before!r}, after {after!r}; windows that appeared while composing: {list(appeared.values())}")
+        if "测试" in added:
+            near = []
+            for h in appeared:
+                left, top, right, bottom = rect_of(h)
+                if right - left > 40 and bottom - top > 20:
+                    near.append(abs(left - box.left) < 400 and -150 < top - box.bottom < 300)
+            where = ("near the box" if any(near) else "away from the box" if near else "no candidate window found to measure")
+            record(f"pinyin {name}", True, f"typed 'ceshi'+Space gave {added!r} (try {attempt}); candidate window {where}")
+            if near and not any(near):
+                record(f"pinyin {name}: candidate window near the box", False,
+                       f"box {box.left},{box.top},{box.right},{box.bottom}; windows: {[rect_of(h) for h in appeared]}")
+            return
+        if added.lower() == "ceshi" and attempt == 1:
+            # English mode: clear what went in, Shift to Chinese, again.
+            for _ in range(len(added)):
+                tap(0x08)
+            tap(0x10)
+            continue
+        record(f"pinyin {name}", False, f"typed 'ceshi'+Space gave {added!r} (try {attempt}); layout {layout()}")
+        return
+
+
+def scale(app: App) -> None:
+    hdc = user32.GetDC(0)
+    system_dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)  # LOGPIXELSX
+    user32.ReleaseDC(0, hdc)
+    monitor, work = work_area(app.hwnd)
+    window_dpi = user32.GetDpiForWindow(app.hwnd)
+    rect = rect_of(app.hwnd)
+    record("scale 150 %", system_dpi == 144 and window_dpi == 144,
+           f"system DPI {system_dpi}, main window DPI {window_dpi}, screen {monitor}, work area {work}")
+    record("main window inside the work area", inside(rect, monitor), f"window {rect}, work area {work}")
+
+
+def dialogs_fit(app: App, out: Path) -> None:
+    for tab, opener in DIALOGS:
+        if not open_tab(app, tab):
+            record(f"{opener} fits", False, f"tab {tab} not reachable")
+            continue
+        button = app.main.ButtonControl(Name=opener, searchDepth=30)
+        if not button.Exists(2, 0.3):
+            record(f"{opener} fits", False, "UIAutomation does not see the button")
+            continue
+        before = set(own_windows(app.proc.pid))
+        click(*center(button))
+        end, opened = time.time() + 5, []
+        while time.time() < end and not opened:
+            opened = [h for h in own_windows(app.proc.pid) if h not in before]
+            time.sleep(0.3)
+        if not opened:
+            record(f"{opener} fits", False, "no dialog within 5 s")
+            continue
+        dialog = opened[0]
+        time.sleep(0.8)
+        rect = rect_of(dialog)
+        _monitor, work = work_area(dialog)
+        root = auto.ControlFromHandle(dialog)
+        buttons = [c.BoundingRectangle for c, _ in auto.WalkControl(root, maxDepth=30)
+                   if c.ControlTypeName == "ButtonControl" and c.BoundingRectangle.width() > 0]
+        lowest = max((b.bottom for b in buttons), default=None)
+        ImageGrab.grab(bbox=rect, all_screens=True).save(out / f"fit-{opener}.png")
+        ok = inside(rect, work) and lowest is not None and lowest <= min(rect[3], work[3])
+        record(f"{opener} fits at 150 %", ok, f"dialog {rect} ({rect[2] - rect[0]}x{rect[3] - rect[1]}), work area {work}, "
+               f"lowest button bottom {lowest}")
+        user32.PostMessageW(dialog, 0x0010, 0, 0)
+        time.sleep(1)
+
+
+def pinyin_search(app: App, out: Path) -> None:
+    if not open_tab(app, "黑名单"):
+        record("pinyin 搜索", False, "tab 黑名单 not reachable")
+        return
+    found = edits(app.main)
+    notes.append(f"edit boxes on 黑名单: {[(e.Name, str(e.BoundingRectangle)) for e in found]}")
+    if not found:
+        record("pinyin 搜索", False, "UIAutomation sees no text box on 黑名单")
+        return
+    pinyin_into(app, "搜索", found[0], out)
+    tap(0x1B)  # Esc clears the search
+
+
+def pinyin_dialog(app: App, out: Path) -> None:
+    if not open_tab(app, "黑名单"):
+        record("pinyin 添加", False, "tab 黑名单 not reachable")
+        return
+    button = app.main.ButtonControl(Name="添加", searchDepth=30)
+    if not button.Exists(2, 0.3):
+        record("pinyin 添加", False, "UIAutomation does not see 添加")
+        return
+    before = set(own_windows(app.proc.pid))
+    click(*center(button))
+    time.sleep(1.5)
+    opened = [h for h in own_windows(app.proc.pid) if h not in before]
+    if not opened:
+        record("pinyin 添加", False, "no dialog")
+        return
+    found = edits(auto.ControlFromHandle(opened[0]))
+    notes.append(f"edit boxes in 添加: {[(e.Name, str(e.BoundingRectangle)) for e in found]}")
+    if not found:
+        record("pinyin 添加", False, "UIAutomation sees no text box in 添加")
+    else:
+        pinyin_into(app, "添加", found[0], out)
+    user32.PostMessageW(opened[0], 0x0010, 0, 0)
+    time.sleep(1)
+
+
+def guarded(step, *args) -> None:
+    try:
+        step(*args)
+    except Exception as error:  # noqa: BLE001 - the report must still be written
+        record(f"{step.__name__} crashed", False, repr(error)[:300])
+
+
+def main() -> int:
+    exe, home, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+    home.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
+    app = App(exe, home, out)
+    try:
+        if not app.find_main():
+            record("main window shows", False, "not found within 60 s")
+            return finish(app)
+        record("main window shows", True, window_info(app.hwnd))
+        time.sleep(3)
+        agree(app)
+        app.front()
+        app.snapshot("start-150")
+        guarded(scale, app)
+        guarded(dialogs_fit, app, out)
+        guarded(pinyin_search, app, out)
+        guarded(pinyin_dialog, app, out)
+        app.snapshot("end-150")
+    finally:
+        if app.proc.poll() is None:
+            app.proc.kill()
+    return finish(app)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
