@@ -256,15 +256,16 @@ impl WithStream {
         }
         self.follows = self.follows();
         self.followed = Some(now);
-        if glows(result) {
-            self.show_glow(MirrorRect::new(screen.x, screen.y, screen.w, screen.h));
-        } else {
-            self.leave_glow();
-        }
         if marked {
             self.draw_marks(game, &overlay_result(result), mine, overlay::Moment::default());
         } else {
             self.marks.clear();
+        }
+        // After the marks are drawn, so the glow's fade starts as it shows.
+        if glows(result) {
+            self.show_glow(MirrorRect::new(screen.x, screen.y, screen.w, screen.h));
+        } else {
+            self.leave_glow();
         }
         self.compose();
     }

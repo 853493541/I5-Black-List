@@ -44,6 +44,9 @@ pub(super) struct SceneSound {
     /// version took).
     pub key_waiting: Cell<bool>,
     pub key_note: RefCell<String>,
+    /// The note is about the hotkey as it stands (a key an earlier version took, 检查 on its key): it stays as
+    /// 场景管理 opens again (EffectsPage.held); one about a key once pressed goes.
+    pub key_held: Cell<bool>,
     /// Out of sight (the window minimised, or another program in front), the preview rests, held still by this
     /// and not by ⏸; `sight` says whether the dialog is in sight (tests give their own).
     rested: Cell<bool>,
@@ -91,6 +94,7 @@ impl SceneSound {
             assets,
             key_waiting: Cell::new(false),
             key_note: RefCell::default(),
+            key_held: Cell::new(false),
             rested: Cell::new(false),
             sight: RefCell::new(Box::new(sight_of)),
             reading: RefCell::default(),
@@ -127,7 +131,9 @@ impl MainUi {
             *self.sound.shown.borrow_mut() = crate::guestedit::shown(&quick).to_string();
         }
         *self.sound.note.borrow_mut() = Default::default();
-        self.sound.key_note.borrow_mut().clear();
+        if !self.sound.key_held.get() {
+            self.sound.key_note.borrow_mut().clear();
+        }
         self.sound.key_waiting.set(false);
         self.sound.muted.set(self.store.borrow().settings.sound_muted);
         self.refill_scenes();
@@ -252,6 +258,7 @@ impl MainUi {
             S::BeginHotkey => {
                 self.sound.key_waiting.set(true);
                 self.sound.key_note.borrow_mut().clear();
+                self.sound.key_held.set(false);
             }
             S::HotkeyKey { text, ctrl, alt, shift, win } => self.take_scene_key(text, &super::held_modifiers(*ctrl, *alt, *shift, *win)),
             S::Close => return None,
@@ -266,6 +273,7 @@ impl MainUi {
     fn take_scene_key(&self, text: &str, modifiers: &[win::hotkey::Modifier]) {
         use crate::shell::Pressed;
         let (waiting, note) = (&self.sound.key_waiting, &self.sound.key_note);
+        self.sound.key_held.set(false);
         let mut store = self.store.borrow_mut();
         let check = store.settings.hotkey.clone();
         let mut keep = |display: String, what: &str| {

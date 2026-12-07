@@ -185,6 +185,7 @@ impl MainUi {
             setup: RefCell::default(),
             sound: scene_music::SceneSound::new(assets),
         };
+        ui.sound.key_held.set(!scene_key_note.is_empty());
         *ui.sound.key_note.borrow_mut() = scene_key_note;
         ui.refresh();
         Ok(ui)
