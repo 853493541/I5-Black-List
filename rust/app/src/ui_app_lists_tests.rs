@@ -217,3 +217,27 @@ fn a_list_delete_takes_an_add_s_undo_off_the_guests_toast() {
     assert!(!store.borrow().contains_name(&first), "the 删除 stays");
     tidy(&store);
 }
+
+fn tab_count(ui: &MainUi, page: crate::shell::Page) -> i32 {
+    use slint::Model;
+    ui.window.get_tabs().row_data(page as usize).map_or(-1, |tab| tab.count)
+}
+
+/// 删除 on a 黑名单 row and its toast's 撤销 change the list: the 黑名单 tab's count follows each (ui._refresh_blacklist_tab).
+#[test]
+fn the_blacklist_tab_counts_a_row_deleted_and_put_back() {
+    use crate::shell::Page;
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(Page::Blacklist as i32);
+    ui.refresh();
+    let count = store.borrow().entries.len() as i32;
+    assert_eq!(tab_count(&ui, Page::Blacklist), count);
+    ui.window.global::<crate::ListData>().invoke_delete(0);
+    ui.pump();
+    assert_eq!(store.borrow().entries.len() as i32, count - 1);
+    assert_eq!(tab_count(&ui, Page::Blacklist), count - 1, "the tab counts the row deleted");
+    ui.window.global::<crate::ListData>().invoke_undo();
+    ui.pump();
+    assert_eq!(tab_count(&ui, Page::Blacklist), count, "and the row put back");
+    tidy(&store);
+}
