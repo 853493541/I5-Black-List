@@ -93,6 +93,8 @@ jobs:
         run: |
           for i in $(seq 1 520); do
             if [ -f shared/out/done.txt ]; then echo "done after $((i*15)) s"; break; fi
+            # The second sign-in's scripts have 75 minutes in all (setups.ps1 caps each at 30 or less).
+            if [ -f shared/out/setups-started.txt ] && [ $(( $(date +%s) - $(stat -c %Y shared/out/setups-started.txt) )) -gt 4500 ]; then echo "setups ran past 75 min"; break; fi
             if ! docker ps -q -f name=win10 | grep -q .; then echo "the VM stopped"; break; fi
             if [ $((i % 20)) -eq 0 ]; then echo "--- $((i*15)) s"; docker logs --tail 5 win10 2>&1; ls shared/out 2>/dev/null || true; fi
             sleep 15
@@ -109,6 +111,7 @@ jobs:
       - name: Setups' results (150 %, pinyin, Chinese account)
         if: always() && inputs.setups
         run: |
+          echo '--- setups-transcript.txt'; cat shared/out/setups-transcript.txt || true
           echo '--- setups-result.json'; cat shared/out/setups-result.json || true
           echo; echo '--- pip'; cat shared/out/pip.txt || true
           { echo '### Setups'; echo '```'; cat shared/out/setups-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true

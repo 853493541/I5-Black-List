@@ -65,8 +65,11 @@ try {
 
   # Python and the driver's packages, from the host (no download inside Windows).
   $py = 'C:\i5py\python.exe'
-  Start-Process (Join-Path $share 'py\python-installer.exe') -ArgumentList '/quiet', 'InstallAllUsers=0', 'TargetDir=C:\i5py',
-    'Include_launcher=0', 'Include_test=0', 'Include_doc=0', 'Shortcuts=0', 'PrependPath=0' -Wait
+  # Copied first: started from \\host.lan (a dotted name, so the Internet zone) Windows holds it at a security prompt.
+  Copy-Item (Join-Path $share 'py\python-installer.exe') "$env:TEMP\python-installer.exe"
+  $setup = Start-Process "$env:TEMP\python-installer.exe" -PassThru -ArgumentList '/quiet', 'InstallAllUsers=0', 'TargetDir=C:\i5py',
+    'Include_launcher=0', 'Include_test=0', 'Include_doc=0', 'Shortcuts=0', 'PrependPath=0'
+  if (-not $setup.WaitForExit(600000)) { $setup | Stop-Process -Force; throw 'the Python installer did not finish in 10 minutes' }
   & $py -m pip install -q --no-index --find-links (Join-Path $share 'py\wheels') uiautomation==2.0.20 pillow 2>&1 | Out-File (Join-Path $out 'pip.txt')
   $r.python = (& $py --version 2>&1) -join ' '
   Copy-Item (Join-Path $share 'repo') 'C:\i5repo' -Recurse -Force
