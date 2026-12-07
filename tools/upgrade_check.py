@@ -50,7 +50,7 @@ from pathlib import Path
 what, out = sys.argv[1], Path(sys.argv[2])
 try:
     from blacklist_detect import __version__
-    if what in ("fill", "dump"):
+    if what in ("fill", "dump", "paste"):
         from blacklist_detect.storage import Store
         from blacklist_detect.model import Combo, Scenes
         from blacklist_detect import love_scenes
@@ -107,6 +107,21 @@ try:
                          "disclaimer_accepted", "player_name", "custom_tags", "hidden_tags", "column_widths", "column_order",
                          "scene_sounds", "quick_scene", "close_to_tray", "sound_muted", "stream_mode", "auto_capture")},
         }
+    elif what == "paste":
+        # 批量导入 as a player does it: each file pasted, the rows it ticks, the 标签 it offers all left on, 导入.
+        from blacklist_detect import importing
+        store = Store(root)
+        result = {"files": []}
+        for name in sys.argv[4:]:
+            text = Path(name).read_text(encoding="utf-8-sig")
+            rows = importing.plan_import(text, store.entries, store.tag_catalog(), store.likes)
+            chosen = [(row.name, row.tags, row.reason, row.target) for row in rows if row.checked]
+            offered = importing.suggest_tags(chosen, store.tag_catalog())
+            if offered:
+                chosen = importing.with_tags(chosen, offered)
+            added, merged = store.import_rows(chosen)
+            result["files"].append({"file": Path(name).name, "rows": len(rows), "added": added, "merged": merged})
+        result["entries"] = len(store.entries)
     elif what == "update":
         from blacklist_detect import updater
         root, downloads = Path(sys.argv[3]), Path(sys.argv[4])
@@ -259,8 +274,31 @@ The test copy's 2.0 never updates itself: it only trusts the kit's key, and noth
 """
 
 
-def make_kit(kit: Path, v1_root: Path) -> None:
+EXTREME_README = """Extreme lists: three big 批量导入 pastes, written the way a friend writes her 黑名单 notes
+(名字（原因）, one person a line, notes broken onto the next line). All names are made up.
+
+- 1 two thousand names.txt   2,000 people.
+- 2 very long notes.txt      312 people with very long notes (the app keeps the first 200 characters of each).
+- 3 odd text.txt             symbols, emoji, other scripts, odd brackets and spaces; 52 of them are names
+                             already in file 1, so they are merged, not added. The title and two names too
+                             long for the game come in unticked.
+
+With them all pasted, the test copy's 黑名单 has 2,605 more names than before.
+
+Steps, in the test copy (v1.0.1, opened with "2 open test copy.bat"), before you click 更新:
+1. Open "1 two thousand names.txt" in Notepad, press Ctrl+A then Ctrl+C.
+2. In the test copy: 黑名单, then 批量导入. Paste with Ctrl+V and click 导入.
+   If it then offers 标签, click 导入 again.
+3. Do the same with file 2, then file 3.
+4. Click 更新 and let it restart as 2.0. The 黑名单 should show the same names and notes.
+"""
+
+
+def make_kit(kit: Path, v1_root: Path, extreme: Path | None = None) -> None:
     shutil.copytree(v1_root, kit / FOLDER)
+    if extreme:
+        shutil.copytree(extreme, kit / "extreme lists", ignore=shutil.ignore_patterns("*.md"))
+        (kit / "extreme lists" / "README.txt").write_text(EXTREME_README, encoding="utf-8-sig")
     (kit / "serve.ps1").write_text(SERVE_PS1, encoding="utf-8-sig")
     (kit / "1 start test feed.bat").write_bytes(FEED_BAT.encode("ascii"))
     (kit / "2 open test copy.bat").write_bytes(START_BAT.encode("utf-8"))
@@ -479,6 +517,8 @@ def main() -> int:
     parser.add_argument("--onnxruntime", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--extreme", type=Path, help="tests/fixtures/extreme: also update with these 批量导入 pastes in, "
+                        "and put them in the kit")
     args = parser.parse_args()
     out = args.out.resolve()
     work, kit = out / "work", out / "kit"
@@ -494,7 +534,7 @@ def main() -> int:
     test_root = work / "v1.0.1-test"
     shutil.copytree(pristine, test_root)
     report["v1_changes"] = point_at_feed(test_root, public)
-    make_kit(kit, test_root)
+    make_kit(kit, test_root, args.extreme)
     report["sizes_bytes"] |= make_feed(work, kit, args, pem, public, key, pristine / LAUNCHER)
     v1 = V1Runtime(pristine, work)
 
@@ -586,6 +626,41 @@ def main() -> int:
     if not checks["failed_start_data_reads_back_the_same"]:
         report["failed_start_difference"] = {k: [before[k], after[k]] for k in before if before[k] != after.get(k)}
 
+    # 6. The extreme lists (tests/fixtures/extreme, in the friend's 名字（原因） way) pasted into v1.0.1 by its own
+    # 批量导入 on top of the filled data, then the update: 2.0 starts on thousands of names and keeps every one.
+    if args.extreme:
+        golden = json.loads((REPO / "rust" / "data" / "tests" / "golden" / "import" / "extreme.json").read_text(encoding="utf-8"))
+        root, data, env, _filled = fresh(work, "extreme", kit, v1)
+        pasted = v1.run("paste", str(data), *[str(path) for path in sorted(args.extreme.glob("*.txt"))], env=env)
+        before = v1.run("dump", str(data), env=env)
+        before_files = tree(data)
+        want = 300 + sum(item["added"] for item in golden["files"])
+        report["extreme"] = {"pasted": pasted, "entries": len(before["entries"]),
+                             "blacklist_json_bytes": (data / "blacklist.json").stat().st_size}
+        checks["extreme_v1_imports_every_name"] = len(before["entries"]) == want and not before["warning"]
+        report["extreme"]["v1_start"] = start_and_measure(root, env)
+        stop_app(root)
+        feed = Feed(kit)
+        try:
+            updated = v1.run("update", str(root), str(work / "downloads-extreme"), env=env, root=root)
+        finally:
+            feed.stop()
+        checks["extreme_v1_offered_2_0"] = updated.get("staged") == VERSION
+        first = start_and_measure(root, env)
+        checks["extreme_v2_started_after_update"] = first.get("shown_s") is not None and wait_for(
+            lambda: not (root / "update.check").exists() and only_exe_in_runtime(root), 180)
+        stop_app(root)
+        report["extreme"]["v2_start"] = start_and_measure(root, env)
+        stop_app(root)
+        after = v1.run("dump", str(data), env=env)
+        after_files = tree(data)
+        keys = ("entries", "likes", "combos", "scans", "settings")
+        checks["extreme_data_reads_back_the_same"] = {k: after[k] for k in keys} == {k: before[k] for k in keys} and not after["warning"]
+        report["extreme"]["files_changed_by_2_0"] = sorted(rel for rel in after_files if before_files.get(rel) != after_files[rel])
+        checks["extreme_no_data_file_removed"] = not (set(before_files) - set(after_files))
+        if not checks["extreme_data_reads_back_the_same"]:
+            report["extreme"]["difference"] = {k: [len(before[k]), len(after[k])] for k in keys if before[k] != after.get(k)}
+
     # 5. A new player: the 2.0 full download unzipped and started, no old copy, no data.
     base = work / "new"
     with zipfile.ZipFile(work / "release" / report["sizes_bytes"]["full_name"]) as archive:
@@ -612,6 +687,14 @@ def main() -> int:
                             ("Memory, private (MB)", "private_mb"), ("CPU at rest (%)", "idle_cpu_percent")):
         lines.append(f"| {label} | {report['v1_start'].get(key_name)} | {report['v2_start'].get(key_name)} |")
     lines += ["", f"Data: {report['data']}", f"Files 2.0 rewrote (same content read back): {report['data_files_changed_by_2_0']}"]
+    if "extreme" in report:
+        big = report["extreme"]
+        lines += ["", f"Extreme lists: {big['entries']} names on the list ({big['blacklist_json_bytes'] / 1e6:.1f} MB), "
+                  f"pasted {[(f['file'], f['added'], f['merged']) for f in big['pasted']['files']]}", "",
+                  "| With the extreme lists | v1.0.1 | 2.0 |", "|---|---|---|"]
+        for label, key_name in (("Start to window (s)", "shown_s"), ("Memory, working set (MB)", "working_set_mb"),
+                                ("Memory, private (MB)", "private_mb"), ("CPU at rest (%)", "idle_cpu_percent")):
+            lines.append(f"| {label} | {big['v1_start'].get(key_name)} | {big['v2_start'].get(key_name)} |")
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print(json.dumps({k: v for k, v in report.items() if k not in ("update_step", "damaged_download")}, ensure_ascii=False, indent=1)[:20000])
