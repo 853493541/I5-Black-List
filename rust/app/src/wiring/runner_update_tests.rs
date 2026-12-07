@@ -5,11 +5,12 @@ use super::super::stubs::{CheckError, CheckResult, Checker, Quiet};
 use super::super::updates::Found;
 use data::update::{Release, UpdateError};
 
-/// Looks that answer what the test says.
-struct Looks(Rc<RefCell<Vec<Found>>>);
+/// Looks that answer what the test says, counted.
+struct Looks(Rc<RefCell<Vec<Found>>>, Rc<std::cell::Cell<u32>>);
 
 impl UpdateCheck for Looks {
     fn check(&mut self) -> bool {
+        self.1.set(self.1.get() + 1);
         true
     }
     fn poll(&mut self) -> Option<Found> {
@@ -37,6 +38,10 @@ impl Checker for NoChecks {
 }
 
 fn runner(answers: Rc<RefCell<Vec<Found>>>) -> (Runner, tempfile::TempDir) {
+    counted(answers, Rc::default())
+}
+
+fn counted(answers: Rc<RefCell<Vec<Found>>>, looks: Rc<std::cell::Cell<u32>>) -> (Runner, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = Rc::new(RefCell::new(Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default())));
     let ports = Ports {
@@ -50,7 +55,7 @@ fn runner(answers: Rc<RefCell<Vec<Found>>>) -> (Runner, tempfile::TempDir) {
         ports,
         worker: Worker::start(Box::new(super::super::worker::RealScreen), Box::new(NoChecks)),
         keys: Box::new(NoKeys),
-        update_check: Box::new(Looks(answers)),
+        update_check: Box::new(Looks(answers, looks)),
         tray: Box::new(Icon),
         tray_actions: std::sync::mpsc::channel().1,
         installed: true,
@@ -154,4 +159,26 @@ fn a_version_found_while_one_installs_does_not_replace_it() {
     runner.installing = Some(events);
     runner.update_answered(Ok(Some(release("v2.0.2"))));
     assert_eq!(runner.offer.as_ref().map(|r| r.version.as_str()), Some("v2.0.1"));
+}
+
+/// ui.py _check_updates_later and _check_updates_on_return return while a version downloads: the half-hour look and the
+/// look when the window comes back wait until it is done, rather than asking the server again for nothing.
+#[test]
+fn no_look_for_a_new_version_while_one_downloads() {
+    let looks = Rc::new(std::cell::Cell::new(0));
+    let (mut runner, _dir) = counted(Rc::new(RefCell::new(Vec::new())), looks.clone());
+    let back = |runner: &mut Runner, minutes: u64| runner.started_at -= std::time::Duration::from_secs(minutes * 60);
+    back(&mut runner, 1);
+    runner.pump();
+    assert_eq!(looks.get(), 1, "the look after start");
+    runner.offer = Some(release("v2.0.1"));
+    let (_sender, events) = std::sync::mpsc::channel();
+    runner.installing = Some(events);
+    back(&mut runner, 120);
+    runner.pump();
+    runner.window_returned();
+    assert_eq!(looks.get(), 1, "no look on the timer or on return while v2.0.1 downloads");
+    runner.installing = None;
+    runner.window_returned();
+    assert_eq!(looks.get(), 2, "once it is done, the window coming back looks again");
 }

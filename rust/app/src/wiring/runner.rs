@@ -240,6 +240,8 @@ impl Runner {
             let job = self.flow.tick(seconds);
             self.request(job);
         }
+        // No look while a version downloads (ui.py _check_updates_later returns while _updating).
+        self.updates.updating = self.updating();
         if let Some(look) = self.updates.tick(now) {
             self.look_for_update(look);
         }
@@ -476,6 +478,7 @@ impl Runner {
 
     /// The window is in front again.
     pub fn window_returned(&mut self) {
+        self.updates.updating = self.updating();
         if let Some(look) = self.updates.on_return(self.now_ms()) {
             self.look_for_update(look);
         }
