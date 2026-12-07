@@ -241,3 +241,27 @@ fn the_blacklist_tab_counts_a_row_deleted_and_put_back() {
     assert_eq!(tab_count(&ui, Page::Blacklist), count, "and the row put back");
     tidy(&store);
 }
+
+/// 清空数据 is final: a 嘉宾 or 记录 toast still offering 撤销 for a change made just before it goes with it, so its
+/// 撤销 cannot put the old 嘉宾 and the whole old 黑名单 back into the new data (v1.0.1: "清空数据后无法恢复").
+#[test]
+fn clearing_the_data_takes_the_undo_off_every_toast() {
+    use crate::guestedit::{GuestAction as G, Scenes};
+    use crate::guests::GuestAction;
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(2);
+    step(&ui, UiEvent::Guests(GuestAction::AddGuest));
+    let save = G::Save { name: "心动小鹿".into(), nickname: String::new(), reason: String::new(), scenes: Scenes::any() };
+    step(&ui, UiEvent::GuestEdit(save));
+    assert!(ui.window.global::<crate::GuestsBridge>().get_notice_undo(), "添加嘉宾 offers 撤销");
+    assert!(!store.borrow().entries.is_empty());
+    ui.window.set_page(3);
+    step(&ui, Yes::Reset.event().unwrap());
+    assert!(store.borrow().entries.is_empty() && store.borrow().likes.is_empty(), "清空数据");
+    assert!(!ui.window.global::<crate::GuestsBridge>().get_notice_undo(), "the 嘉宾 toast's 撤销 goes");
+    ui.window.set_page(2);
+    step(&ui, UiEvent::Guests(GuestAction::Undo));
+    assert!(store.borrow().entries.is_empty(), "the old 黑名单 is not put back");
+    assert!(store.borrow().likes.is_empty(), "nor the old 嘉宾");
+    tidy(&store);
+}

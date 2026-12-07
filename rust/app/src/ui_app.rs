@@ -854,7 +854,17 @@ impl MainUi {
                 crate::settings::Applied::ForApp(crate::settings::Action::Reset) => {
                     // 清空数据: the store is new; nothing older can be put back. The runner does the app's side.
                     self.undo.borrow_mut().drop_it();
+                    // Nor can a toast's 撤销 from just before: a 嘉宾 one would put the old 黑名单 back whole.
+                    self.drop_older_undos(crate::shell::Page::Settings);
+                    if self.window.get_settings_notice_undo() {
+                        self.settings_toast.stop();
+                        self.window.set_settings_notice("".into());
+                        self.window.set_settings_notice_undo(false);
+                    }
                     *self.history.borrow_mut() = history::View::default();
+                    // The hotkey boxes start over too (ui._ask_reset: _set_settings_note(""), clearFocus).
+                    self.hotkey_waiting.set(false);
+                    self.key_note.borrow_mut().clear();
                     self.dropped_note.borrow_mut().clear();
                     self.sound.key_note.borrow_mut().clear();
                     return None;
