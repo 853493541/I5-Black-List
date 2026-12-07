@@ -59,10 +59,21 @@ impl Opened {
 }
 
 fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, PlatformError> {
+    opened_at(ui, about, None)
+}
+
+/// A dialog whose card can be taller than the main window (添加嘉宾, 添加组合, 场景管理), opened at its own natural
+/// size (logical width, height) when that is bigger than the main window's client area.
+fn opened_natural<C: ComponentHandle + 'static>(ui: C, about: About, natural: (f32, f32)) -> Result<Opened, PlatformError> {
+    opened_at(ui, about, Some(natural))
+}
+
+fn opened_at<C: ComponentHandle + 'static>(ui: C, about: About, natural: Option<(f32, f32)>) -> Result<Opened, PlatformError> {
     // After show: placing first made the native window before `no-frame` applied, so it kept its caption and border
     // (CI run 44490460111, style 0x16cf0000).
     ui.show()?;
-    lay(&ui);
+    crate::modal::dim(&ui, behind());
+    place_at(ui.window(), natural);
     let weak = ui.as_weak();
     let close = Box::new(move || {
         if let Some(ui) = weak.upgrade() {
@@ -109,13 +120,23 @@ pub fn set_host(main: &slint::Window) {
 /// the dimming; a card bigger than a small main window keeps its own size, centred on it, so its buttons stay in view
 /// (ui_kit.py: "the dimming grows around it"). Without a known main window it keeps its own size and place.
 pub fn place(dialog: &slint::Window) {
+    place_at(dialog, None);
+}
+
+/// `place`, with the card's natural size (logical) when the dialog knows it. Right after `show()` the dialog's own
+/// size is not yet the one it was made at, so a card taller than the main window was given the main window's height
+/// and cut at the bottom, its 添加 out of view (Windows 10 at 150 %, runs 47906832443 and 47917067946).
+fn place_at(dialog: &slint::Window, natural: Option<(f32, f32)>) {
     belong_to_main(dialog);
-    let Some((x, y, width, height)) = HOST.with(std::cell::Cell::get) else { return };
+    let Some(host) = HOST.with(std::cell::Cell::get) else { return };
     let main = MAIN.with(|kept| kept.borrow().as_ref().and_then(slint::Weak::upgrade));
-    let host_scale = main.map(|main| main.window().scale_factor());
-    let (own_width, own_height) = own_size(dialog.size(), dialog.scale_factor(), host_scale.unwrap_or(dialog.scale_factor()));
-    let (w, h) = (width.max(own_width), height.max(own_height));
-    let (left, top) = (x - (w - width) as i32 / 2, y - (h - height) as i32 / 2);
+    let scale = main.map_or(dialog.scale_factor(), |main| main.window().scale_factor());
+    let own = dialog.size();
+    let own = natural.map_or((own.width, own.height), |natural| {
+        let (w, h) = natural_px(natural, scale);
+        (own.width.max(w), own.height.max(h))
+    });
+    let (left, top, w, h) = cover(host, own, work_px(scale));
     // winit keeps its own flags and rebuilds the window style from them: a style changed behind its back came back
     // with the caption and border (CI run 44495238541). Telling winit itself makes the frameless style stay.
     {
@@ -128,13 +149,36 @@ pub fn place(dialog: &slint::Window) {
     }
 }
 
-/// The dialog's own size in the main window's pixels. Right after `show()` its native window is not made yet, so it
-/// reports its preferred size at scale 1: at 150 % a card taller than the main window (添加嘉宾, 添加组合) was read
-/// as smaller, given the main window's height, and its 添加 button cut off at the bottom (Windows 10 check, run
-/// 47906832443). A dialog that already knows its scale is left as it is.
-fn own_size(size: slint::PhysicalSize, scale: f32, host_scale: f32) -> (u32, u32) {
-    let k = host_scale / scale.max(0.01);
-    ((size.width as f32 * k).ceil() as u32, (size.height as f32 * k).ceil() as u32)
+/// A natural size in logical pixels as physical ones at `scale`, rounded up so the card is never a pixel short.
+fn natural_px((width, height): (f32, f32), scale: f32) -> (u32, u32) {
+    ((width * scale).ceil() as u32, (height * scale).ceil() as u32)
+}
+
+/// Where the dialog lies: over the host (the main window's client area: x, y, width, height), grown evenly round it to
+/// its own size when that is bigger, then moved up or down as little as needed to stay inside the work area (x, y,
+/// width, height), when known. All in physical pixels.
+fn cover(host: (i32, i32, u32, u32), own: (u32, u32), work: Option<(i32, i32, i32, i32)>) -> (i32, i32, u32, u32) {
+    let (x, y, width, height) = host;
+    let (w, h) = (width.max(own.0), height.max(own.1));
+    let (left, mut top) = (x - (w - width) as i32 / 2, y - (h - height) as i32 / 2);
+    if let Some((_, work_top, _, work_height)) = work {
+        let lowest = work_top + work_height - h as i32;
+        top = top.min(lowest).max(work_top);
+    }
+    (left, top, w, h)
+}
+
+/// The primary screen's work area in physical pixels, at the main window's scale.
+#[cfg(windows)]
+fn work_px(scale: f32) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, w, h) = win::float::work_area()?;
+    let px = |v: i32| (v as f32 * scale).round() as i32;
+    Some((px(x), px(y), px(w), px(h)))
+}
+
+#[cfg(not(windows))]
+fn work_px(_scale: f32) -> Option<(i32, i32, i32, i32)> {
+    None
 }
 
 /// ui_kit.Modal(parent): the dialog is the main window's, so it stays in front of it and has no taskbar button of
@@ -487,7 +531,8 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
     };
     let ui = edit::guest(fields, bus.sender(UiEvent::GuestEdit))?;
     let weak = ui.as_weak();
-    with_frame(opened(ui, if me { About::Me } else { About::Guest(index) }), move |image| {
+    let natural = (ui.get_natural_width(), ui.get_natural_height());
+    with_frame(opened_natural(ui, if me { About::Me } else { About::Guest(index) }, natural), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
@@ -503,7 +548,8 @@ pub fn combo(store: &Store, bus: &Bus, index: Option<usize>) -> Result<Opened, P
     let held = held.map(|c| (c.names.as_slice(), from_store(&c.scenes)));
     let ui = edit::combo_among(&people(store), held, &others, bus.sender(UiEvent::Combo))?;
     let weak = ui.as_weak();
-    with_frame(opened(ui, About::Combo(index)), move |image| {
+    let natural = (ui.get_natural_width(), ui.get_natural_height());
+    with_frame(opened_natural(ui, About::Combo(index), natural), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
@@ -553,7 +599,8 @@ pub fn scenes(store: &Store, bus: &Bus, assets: &std::path::Path) -> Result<Open
     let state = manager_state(store, crate::guestedit::shown(&store.settings.quick_scene), assets);
     let ui = edit::scene_manager(&state, bus.sender(UiEvent::Scenes))?;
     let weak = ui.as_weak();
-    with_frame(opened(ui, About::Scenes), move |image| {
+    let natural = (ui.get_natural_width(), ui.get_natural_height());
+    with_frame(opened_natural(ui, About::Scenes, natural), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
@@ -710,14 +757,17 @@ mod tests {
         assert_eq!(name_field(None, true), (String::new(), None), "添加 starts empty");
     }
 
-    /// 添加嘉宾 at 150 % over a 900 x 560 main window: its 612-tall card reported at scale 1 is 918 of the main window's
-    /// pixels, so the dialog grows past the main window's 840 and keeps its 添加 button in view.
+    /// 添加嘉宾 at 150 % over a 900 x 560 main window at (49, 83): a 612-tall card is 918 pixels, so the dialog grows
+    /// evenly past the main window's 840 and keeps its 添加 in view; at 100 % or over a big main window it covers it.
     #[test]
-    fn a_dialog_not_made_yet_is_measured_at_the_main_windows_scale() {
-        assert_eq!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.5), (1230, 918));
-        assert!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.5).1 > 840);
-        assert_eq!(own_size(slint::PhysicalSize::new(1230, 918), 1.5, 1.5), (1230, 918), "a dialog that knows its scale");
-        assert_eq!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.0), (820, 612), "at 100 % nothing changes");
-        assert_eq!(own_size(slint::PhysicalSize::new(820, 612), 1.0, 1.25), (1025, 765));
+    fn a_tall_card_grows_the_dialog_past_the_main_window() {
+        let host = (49, 83, 1350, 840);
+        assert_eq!(natural_px((820.0, 612.0), 1.5), (1230, 918));
+        assert_eq!(cover(host, natural_px((820.0, 612.0), 1.5), Some((0, 0, 1920, 1020))), (49, 44, 1350, 918));
+        assert_eq!(cover((10, 20, 900, 560), natural_px((820.0, 612.0), 1.0), None), (10, -6, 900, 612));
+        assert_eq!(cover((10, 20, 1600, 900), natural_px((820.0, 612.0), 1.0), None), (10, 20, 1600, 900), "covers a big one");
+        // The tallest card USABLE allows (672 with its margins) stays inside the 1020-tall work area, not above it.
+        assert_eq!(cover(host, natural_px((820.0, 672.0), 1.5), Some((0, 0, 1920, 1020))), (49, 0, 1350, 1008));
+        assert_eq!(cover((49, 300, 1350, 840), (1350, 1008), Some((0, 0, 1920, 1020))), (49, 12, 1350, 1008), "moved up");
     }
 }
