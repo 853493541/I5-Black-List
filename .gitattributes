@@ -1,2 +1,3 @@
 rust/**/tests/golden/** -text
 rust/**/tests/*.json -text
+tests/fixtures/extreme/*.txt -text

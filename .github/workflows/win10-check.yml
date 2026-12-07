@@ -26,6 +26,10 @@ on:
       input_run:
         description: "The rust-input run whose app-a11y-preview exe the setups use"
         default: ""
+      upgrade:
+        description: "Also run the 1.0.1 -> 2.0 update with upgrade_run's private test kit, with and without the extreme lists"
+        type: boolean
+        default: false
   push:
     branches: ["claude/project-thread-xnq34n"]
     paths: ["tools/win10/**", ".github/workflows/win10-check.yml"]
@@ -37,7 +41,7 @@ permissions:
 jobs:
   win10:
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@v5
       - name: KVM
@@ -62,6 +66,27 @@ jobs:
           path: shared/a11y
           run-id: ${{ inputs.input_run }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: inputs.upgrade
+        with:
+          name: private-upgrade-test-kit
+          path: shared/kit
+          run-id: ${{ inputs.upgrade_run }}
+          github-token: ${{ github.token }}
+      # upgrade: Python and psutil for Windows, fetched here, and the check with the lists it pastes, in the repository's layout.
+      - name: Upgrade's files
+        if: inputs.upgrade
+        run: |
+          mkdir -p shared/py/wheels shared/upgrade-repo/tools shared/upgrade-repo/tests/fixtures \
+            shared/upgrade-repo/rust/data/tests/golden/import shared/upgrade-repo/blacklist_detect/assets
+          [ -f shared/py/python-installer.exe ] || curl -sSfL -o shared/py/python-installer.exe https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe
+          python3 -m pip download -q --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp -d shared/py/wheels psutil
+          cp tools/upgrade_check.py shared/upgrade-repo/tools/
+          cp -r tests/fixtures/extreme shared/upgrade-repo/tests/fixtures/
+          cp rust/data/tests/golden/import/extreme.json shared/upgrade-repo/rust/data/tests/golden/import/
+          cp blacklist_detect/assets/sample-lobby.jpg shared/upgrade-repo/blacklist_detect/assets/
+          touch shared/upgrade.txt
+          du -sh shared/kit; ls shared/kit shared/py/wheels
       - name: Guest files
         run: |
           cp blacklist_detect/assets/sample-lobby.jpg shared/
@@ -91,7 +116,7 @@ jobs:
             --stop-timeout 120 dockurr/windows
       - name: Wait for the test inside Windows (download, setup, first sign-in, test)
         run: |
-          for i in $(seq 1 520); do
+          for i in $(seq 1 ${{ inputs.upgrade && '760' || '520' }}); do
             if [ -f shared/out/done.txt ]; then echo "done after $((i*15)) s"; break; fi
             # The second sign-in's scripts have 75 minutes in all (setups.ps1 caps each at 30 or less).
             if [ -f shared/out/setups-started.txt ] && [ $(( $(date +%s) - $(stat -c %Y shared/out/setups-started.txt) )) -gt 4500 ]; then echo "setups ran past 75 min"; break; fi
@@ -108,6 +133,15 @@ jobs:
           echo; cat shared/out/check-stdout.txt || true; cat shared/out/check-stderr.txt || true
           { echo '### Windows 10 check'; echo '```'; cat shared/out/result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           grep -q '"check_exit": *0' shared/out/result.json && grep -q '"runtime_from_own_folder": *true' shared/out/result.json
+      - name: Upgrade's results (1.0.1 -> 2.0 with and without the extreme lists, on Windows 10)
+        if: always() && inputs.upgrade
+        run: |
+          echo '--- upgrade/result.json'; cat shared/out/upgrade/result.json || true
+          echo '--- pip'; cat shared/out/upgrade/pip.txt || true
+          echo '--- stderr'; tail -40 shared/out/upgrade/stderr.txt || true
+          echo '--- stdout'; tail -150 shared/out/upgrade/stdout.txt || true
+          cat shared/out/upgrade/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          grep -q 'All checks hold.' shared/out/upgrade/stdout.txt
       - name: Setups' results (150 %, pinyin, Chinese account)
         if: always() && inputs.setups
         run: |
