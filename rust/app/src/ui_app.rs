@@ -333,7 +333,7 @@ impl MainUi {
         crate::modal::paint(&card, self.window.get_dark());
         if card.show().is_ok() {
             ui_dialogs::lay(&card);
-            self.dialogs.borrow_mut().push(Box::new(card));
+            self.keep_dialog(Box::new(card));
         }
         true
     }
@@ -1012,7 +1012,7 @@ impl MainUi {
         match shown {
             Ok(dialog) => {
                 crate::modal::paint(&*dialog, self.window.get_dark());
-                self.dialogs.borrow_mut().push(dialog);
+                self.keep_dialog(dialog);
             }
             Err(error) => eprintln!("dialog: {error}"),
         }
@@ -1020,6 +1020,23 @@ impl MainUi {
 }
 
 impl MainUi {
+    /// Keeps `dialog` alive while it shows, and lets go of those closed since: each holds the main window's picture
+    /// behind its card, so a kept closed one grew the app's memory with every question asked.
+    fn keep_dialog(&self, dialog: Box<dyn std::any::Any>) {
+        let showing = |dialog: &dyn std::any::Any| {
+            if let Some(ui) = dialog.downcast_ref::<ConfirmDialog>() {
+                return ui.window().is_visible();
+            }
+            if let Some(ui) = dialog.downcast_ref::<DisclaimerDialog>() {
+                return ui.window().is_visible();
+            }
+            true
+        };
+        let mut dialogs = self.dialogs.borrow_mut();
+        dialogs.retain(|kept| showing(&**kept));
+        dialogs.push(dialog);
+    }
+
     /// Puts `made` in place of the dialog open now.
     fn show_current(&self, made: Result<Opened, slint::PlatformError>) {
         self.close_current();

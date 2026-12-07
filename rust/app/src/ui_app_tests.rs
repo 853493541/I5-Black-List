@@ -947,3 +947,22 @@ fn guests_show_the_nickname_in_rose_and_when_met_in_grey() {
     assert!(count(muted, 0.82, 0.98) > 50 && count(text, 0.82, 0.98) < 5, "最近遇到 in grey");
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
+
+/// A question closed is let go (v1.0.1's ConfirmDialog was deleted on close): each kept the main window's picture behind
+/// its card, so asking 清空黑名单 again and again grew the app's memory by a picture each time.
+#[test]
+fn a_question_closed_is_let_go() {
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    for _ in 0..5 {
+        ui.bus.send(UiEvent::List(ListAction::AskClear));
+        assert!(ui.pump().is_empty());
+        let asked = ui.dialogs.borrow().last().and_then(|d| d.downcast_ref::<crate::ConfirmDialog>().map(|d| d.as_weak()));
+        asked.expect("清空黑名单 asks").upgrade().unwrap().invoke_closed();
+    }
+    ui.bus.send(UiEvent::List(ListAction::AskClear));
+    assert!(ui.pump().is_empty());
+    assert_eq!(ui.dialogs.borrow().len(), 1, "only the question open now is kept");
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
