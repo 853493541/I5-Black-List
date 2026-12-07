@@ -35,18 +35,24 @@ impl NetUpdate {
 /// went): read again at every look, so a proxy turned on later counts.
 pub fn connect(version: &str) -> Connect {
     let agent = version.to_string();
-    Box::new(move || Box::new(data::update::net::Net::with_proxy(&agent, system_proxy().as_deref())))
+    Box::new(move || {
+        let (proxy, bypass) = system_proxy();
+        Box::new(data::update::net::Net::with_proxy(&agent, proxy.as_deref(), bypass.as_deref()))
+    })
 }
 
+/// Windows' own proxy, and the hosts Internet Settings say it is not used for.
 #[cfg(windows)]
-fn system_proxy() -> Option<String> {
-    let (enabled, server) = win::proxy::internet_settings();
-    data::update::net::system_proxy(enabled, &server)
+fn system_proxy() -> (Option<String>, Option<String>) {
+    let (enabled, server, bypass) = win::proxy::internet_settings();
+    let proxy = data::update::net::system_proxy(enabled, &server);
+    let bypass = (proxy.is_some() && !bypass.trim().is_empty()).then_some(bypass);
+    (proxy, bypass)
 }
 
 #[cfg(not(windows))]
-fn system_proxy() -> Option<String> {
-    None
+fn system_proxy() -> (Option<String>, Option<String>) {
+    (None, None)
 }
 
 impl UpdateCheck for NetUpdate {
