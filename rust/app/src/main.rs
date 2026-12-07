@@ -323,12 +323,17 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         slint::CloseRequestResponse::HideWindow
     });
     let launches = second_launches(&runner.borrow().log);
-    // 直播模式: 直播姬's state in its row, looked at every 2 s while it is on (ui.py _stream_watch, _check_stream_setup).
+    // 直播模式: 直播姬's state in its row, looked at every 2 s while it is on, and at once when the mode changes or a
+    // check finds the game (ui.py _stream_watch, _check_stream_setup).
     let stream_watch = slint::Timer::default();
     let (watched, stream_pages, mut look) = (runner.clone(), ui.clone(), livehime_look());
-    stream_watch.start(slint::TimerMode::Repeated, Duration::from_millis(stream::WATCH_MS), move || {
+    let mut due = stream::Watch::default();
+    stream_watch.start(slint::TimerMode::Repeated, Duration::from_millis(50), move || {
         let on = !watched.borrow().store.borrow().settings.stream_mode.is_empty();
         let point = watched.borrow().game_point();
+        if !due.due(on, point, std::time::Instant::now()) {
+            return;
+        }
         if let Some(key) = stream_pages.show_livehime(if on { look(point) } else { None }).filter(|key| !key.is_empty()) {
             watched.borrow().log.info(&format!("直播模式 in 直播姬: {key}."));
         }

@@ -66,6 +66,32 @@ pub const FOLLOW_MS: u64 = 3_000;
 /// How often 直播姬's state is checked while 直播模式 is on (ui.py `_stream_watch`).
 pub const WATCH_MS: u64 = 2_000;
 
+/// When 直播姬 is looked at (ui.py `_stream_watch`, `_check_stream_setup`): every WATCH_MS while 直播模式 is on, and
+/// at once when the mode changes (at start, 关闭 / 开启, 清空数据) or, while it is on, a check finds the game's window
+/// somewhere new.
+#[derive(Default)]
+pub struct Watch {
+    seen: Option<(bool, Option<(i32, i32)>)>,
+    looked: Option<std::time::Instant>,
+}
+
+impl Watch {
+    /// Whether to look now, given the mode and the game's point from the last check.
+    pub fn due(&mut self, on: bool, point: Option<(i32, i32)>, now: std::time::Instant) -> bool {
+        let changed = match self.seen {
+            None => true,
+            Some((was_on, was_point)) => was_on != on || (on && was_point != point),
+        };
+        let tick = on && self.looked.is_none_or(|at| now.duration_since(at).as_millis() >= u128::from(WATCH_MS));
+        if !(changed || tick) {
+            return false;
+        }
+        self.seen = Some((on, point));
+        self.looked = Some(now);
+        true
+    }
+}
+
 impl LivehimeState {
     /// win::livehime's answer (`livehime.status`); None, not known yet, says nothing.
     pub fn from_status(status: Option<win::livehime::Status>) -> LivehimeState {
