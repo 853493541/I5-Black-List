@@ -241,6 +241,20 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     step(&ui, UiEvent::Scenes(S::Close));
     step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
     assert_eq!(ui.shown_scene(), "ice", "reopened on the one shown last");
+    // A wrong key said under the hotkey's box is old news once 场景管理 opens again (EffectsPage.forget_said).
+    step(&ui, UiEvent::Scenes(S::BeginHotkey));
+    key(&ui, "q", false, false);
+    assert_eq!(scene_box(&ui).1, "加上 Ctrl 或 Alt，比如 Alt+1");
+    step(&ui, UiEvent::Scenes(S::Close));
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    assert_eq!(scene_box(&ui).1, "", "the note of a key pressed before stays");
+    assert!(!scene_box(&ui).2, "the box no longer waits");
+    // After 清空数据 it opens on the hotkey's 场景 again (ui._reset_data).
+    step(&ui, UiEvent::Scenes(S::Close));
+    step(&ui, crate::ui_events::Yes::Reset.event().unwrap());
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    assert_eq!(ui.shown_scene(), crate::guestedit::shown(&store.borrow().settings.quick_scene), "after 清空数据");
+    step(&ui, UiEvent::Scenes(S::Show("ice".into())));
 
     let files = tempfile::tempdir().unwrap();
     ui.read_soon("ice", upload_file(files.path(), 3.0));

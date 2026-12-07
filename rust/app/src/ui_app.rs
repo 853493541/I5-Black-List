@@ -819,6 +819,8 @@ impl MainUi {
                     *self.history.borrow_mut() = history::View::default();
                     self.dropped_note.borrow_mut().clear();
                     self.sound.key_note.borrow_mut().clear();
+                    // 场景管理 opens next on the hotkey's 场景 (ui._reset_data: effects_page.select(quick_scene)).
+                    self.sound.shown.borrow_mut().clear();
                     return None;
                 }
                 // 静音 / 播放 reach the runner's player too (it redraws the pages after).

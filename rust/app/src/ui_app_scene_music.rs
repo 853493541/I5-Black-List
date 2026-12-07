@@ -32,7 +32,7 @@ pub(super) struct SceneSound {
     music: RefCell<Option<MusicPort>>,
     play: RefCell<ScenePlay>,
     /// The 场景 shown on the right, and a note about its 配乐 (warn: in red), said for the 场景 it was about.
-    shown: RefCell<String>,
+    pub(super) shown: RefCell<String>,
     note: RefCell<(String, bool, String)>,
     trim: RefCell<Option<TrimOpen>>,
     removed_at: Cell<f64>,
@@ -119,13 +119,16 @@ impl MainUi {
     }
 
     /// 场景管理 just opened, on the 场景 it showed last (ui._show_scene_manager; the hotkey's the first time):
-    /// what a note said before is old news.
+    /// what a note said before, about a 配乐 or a key once pressed, is old news (EffectsPage.forget_said), and the
+    /// hotkey's box no longer waits.
     pub(super) fn scenes_opened(&self) {
         if self.sound.shown.borrow().is_empty() {
             let quick = self.store.borrow().settings.quick_scene.clone();
             *self.sound.shown.borrow_mut() = crate::guestedit::shown(&quick).to_string();
         }
         *self.sound.note.borrow_mut() = Default::default();
+        self.sound.key_note.borrow_mut().clear();
+        self.sound.key_waiting.set(false);
         self.sound.muted.set(self.store.borrow().settings.sound_muted);
         self.refill_scenes();
     }
