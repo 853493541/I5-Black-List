@@ -265,3 +265,29 @@ fn a_maximised_window_started_in_the_tray_is_maximised_when_first_shown() {
     assert!(!MaximizeLater::new(&big, false).take(), "shown at start, it was maximised there");
     assert!(!MaximizeLater::new(&Place { maximized: false, ..big }, true).take());
 }
+
+#[test]
+fn the_hotkey_note_is_muted_and_underlined() {
+    let shot = shots().into_iter().find(|s| s.name == "header_检查_直播模式").unwrap();
+    let plain = draw(&shot, 1.0, MIN_SIZE).unwrap();
+    let note = ShellModel { hotkey_note: "这个键被别的程序占了，换一个".into(), ..shot.model.clone() };
+    let noted = draw(&Shot { model: note, name: shot.name, panel_open: shot.panel_open }, 1.0, MIN_SIZE).unwrap();
+    if let Ok(path) = std::env::var("HOTKEY_NOTE_SHOT") {
+        super::render::save(std::path::Path::new(&path), &noted).unwrap();
+    }
+    let area = crate::shots::changed_band(&plain.rgb, &noted.rgb, noted.width, 20).expect("the note shows");
+    crate::shots::a_muted_underlined_note(&noted.rgb, noted.width, area, [0x5d, 0x6d, 0x82]);
+    // A longer note wraps under the box: nothing of it runs past the panel's right edge (x 737).
+    let long = ShellModel { hotkey_note: "快捷键 Ctrl+Shift+F12 已不能用，换成了 Alt+F12，按了没反应的话换一个".into(), ..shot.model.clone() };
+    let wrapped = draw(&Shot { model: long, ..shot }, 1.0, MIN_SIZE).unwrap();
+    if let Ok(path) = std::env::var("HOTKEY_NOTE_SHOT") {
+        super::render::save(&std::path::Path::new(&path).with_extension("long.png"), &wrapped).unwrap();
+    }
+    let (_, y0, _, _) = crate::shots::changed_band(&plain.rgb, &wrapped.rgb, wrapped.width, 1).unwrap();
+    for y in y0..y0 + 30 {
+        for x in 718..736 {
+            let at = ((y * wrapped.width + x) * 3) as usize;
+            assert_eq!(wrapped.rgb[at..at + 3], [0xff, 0xff, 0xff], "the long note runs into the panel's margin at ({x}, {y})");
+        }
+    }
+}

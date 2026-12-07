@@ -269,3 +269,20 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     assert_eq!(store.borrow().scene_songs("ice").len(), 1, "read at the next tick");
     assert_eq!(note(&ui), "");
 }
+
+/// A key another program holds is said under its own box (ui._sync_hotkey_mode, _sync_effect_hotkey): 检查's in the
+/// panel, 场景's in 场景管理, each in v1.0.1's words.
+#[test]
+fn a_taken_key_is_said_under_its_own_box() {
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    let held = "这个键被别的程序占了，换一个";
+    ui.set_hotkey_note("", held);
+    assert_eq!(scene_box(&ui).1, held, "said in 场景管理 as it stands open");
+    assert_eq!(ui.window.get_hotkey_note(), "", "not under 检查's box");
+    ui.set_hotkey_note(held, "");
+    assert_eq!(scene_box(&ui).1, "");
+    assert_eq!(ui.window.get_hotkey_note(), held);
+}

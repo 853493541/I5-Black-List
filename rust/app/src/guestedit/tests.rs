@@ -463,3 +463,27 @@ fn the_posters_come_from_the_installed_assets() {
     let named = std::path::PathBuf::from("/named");
     assert_eq!(poster::folder_from(Some(named.clone()), installed.path(), source), named, "the variable still wins");
 }
+
+/// ui_effects' note under the 场景 hotkey (rowHint, warn): muted and underlined, as v1.0.1 shows a key another
+/// program holds, not red.
+#[test]
+fn the_scene_hotkey_note_is_muted_and_underlined() {
+    let _renderer = Renderer::new().unwrap();
+    let state = ManagerState { shown: "classic".into(), hotkey_scene: "classic".into(), hotkey: "Alt+F12".into(), ..ManagerState::default() };
+    let ui = dialogs::scene_manager(&state, |_| {}).unwrap();
+    let size = (ui.get_natural_width(), ui.get_natural_height());
+    let plain = crate::shots::draw(&ui, size, 1.0).unwrap();
+    ui.set_note("这个键被别的程序占了，换一个".into());
+    let noted = crate::shots::draw(&ui, size, 1.0).unwrap();
+    if let Ok(path) = std::env::var("SCENE_NOTE_SHOT") {
+        crate::shots::save(std::path::Path::new(&path), &noted).unwrap();
+    }
+    let area = crate::shots::changed_band(&plain.rgb, &noted.rgb, noted.width, 20).expect("the note shows");
+    crate::shots::a_muted_underlined_note(&noted.rgb, noted.width, area, [0x5d, 0x6d, 0x82]);
+    // A longer note wraps in its column: the dialog is no wider for it.
+    ui.set_note("场景快捷键 Ctrl+Shift+F12 已不能用，换成了 Alt+F12".into());
+    assert_eq!((ui.get_natural_width(), ui.get_natural_height()), size, "a two-line note widened 场景管理");
+    if let Ok(path) = std::env::var("SCENE_NOTE_SHOT") {
+        crate::shots::save(&std::path::Path::new(&path).with_extension("long.png"), &crate::shots::draw(&ui, size, 1.0).unwrap()).unwrap();
+    }
+}

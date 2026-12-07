@@ -158,7 +158,8 @@ impl MainUi {
             sounding: play.scene_playing(),
             note: if told { note } else { String::new() },
             note_warn: told && warn,
-            key_note: self.sound.key_note.borrow().clone(),
+            // A key pressed in the box is said first; else the 场景 key another program holds (held, as v1.0.1).
+            key_note: Some(self.sound.key_note.borrow().clone()).filter(|note| !note.is_empty()).unwrap_or_else(|| self.scene_taken_note.borrow().clone()),
             hotkey_waiting: self.sound.key_waiting.get(),
             ..ui_dialogs::manager_state(&self.store.borrow(), &shown, &self.sound.assets)
         }

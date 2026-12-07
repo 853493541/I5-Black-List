@@ -378,7 +378,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             ui_wiring::rekey(&mut pumped.borrow_mut(), &mut hotkeys);
         }
         debug_frames.store(pumped.borrow().store.borrow().settings.save_debug_frames, Ordering::Relaxed);
-        pages.set_hotkey_note(&pumped.borrow().hotkey_note());
+        let (check_note, scene_note) = (pumped.borrow().hotkey_note(), pumped.borrow().scene_key_note());
+        pages.set_hotkey_note(&check_note, &scene_note);
         for words in ui_wiring::said() {
             pages.say_settings(&words);
         }

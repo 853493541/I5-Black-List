@@ -65,6 +65,8 @@ pub struct MainUi {
     version: String,
     /// Under the hotkey box: a key another program holds (Runner::hotkey_note).
     hotkey_note: RefCell<String>,
+    /// Under 场景管理's hotkey box: the 场景 key another program holds (Runner::scene_key_note).
+    scene_taken_note: RefCell<String>,
     /// 导出's last word, under 设置's 导出日志 row.
     settings_toast: slint::Timer,
     /// 有更新, 发现新版本 and 检查更新's words as the runner has them (main.rs hands them over every turn).
@@ -168,6 +170,7 @@ impl MainUi {
             asking: Rc::default(),
             version: version.to_string(),
             hotkey_note: RefCell::default(),
+            scene_taken_note: RefCell::default(),
             settings_toast: slint::Timer::default(),
             update: RefCell::default(),
             hotkey_waiting: std::cell::Cell::new(false),
@@ -709,11 +712,15 @@ impl MainUi {
         true
     }
 
-    /// The hotkey box's note, shown at once when it changed.
-    pub fn set_hotkey_note(&self, note: &str) {
+    /// The hotkey boxes' notes (检查's, 场景管理's), shown at once when they changed.
+    pub fn set_hotkey_note(&self, note: &str, scene_note: &str) {
         if *self.hotkey_note.borrow() != note {
             *self.hotkey_note.borrow_mut() = note.to_string();
             self.refresh();
+        }
+        if *self.scene_taken_note.borrow() != scene_note {
+            *self.scene_taken_note.borrow_mut() = scene_note.to_string();
+            self.refill_scenes();
         }
     }
 

@@ -116,7 +116,9 @@ export component CheckCard inherits Rectangle {
         // Under the hotkey it is about, underlined as every warning is.
         if hotkey-note != "": HorizontalLayout {
             padding-left: 108px;
-            Text { text: hotkey-note; wrap: word-wrap; font-size: 12px; color: p.red; }
+            // Muted and underlined: v1.0.1's rowHint in its warn tone.
+            // It wraps in the panel, as a Text's word-wrap: its one long line never widens the panel.
+            StyledText { min-width: 0px; preferred-width: 0px; text: @markdown("<u>\{hotkey-note}</u>"); default-font-size: 12px; default-color: p.muted; }
         }
         if hotkey-note != "": Rectangle { height: 8px; }
         Rectangle { height: 1px; background: p.border; }

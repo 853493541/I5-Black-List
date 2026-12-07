@@ -114,12 +114,16 @@ export component SceneManagerDialog inherits Window {
                     Text { text: "按快捷键，在当前窗口播放勾选的场景"; font-size: 12px; color: p.muted; }
                     // NOTE_LINES (2) lines kept for a note, so the dialog keeps its size as one comes and goes: under
                     // the hint while there is one, at the column's foot while there is none (as Qt lays the room out).
-                    if note != "": Text {
+                    // Muted and underlined: v1.0.1's rowHint in its warn tone.
+                    if note != "": StyledText {
+                        // It wraps in the column, as a Text's word-wrap: its one long line never widens the dialog.
+                        min-width: 0px;
+                        preferred-width: 0px;
                         height: max(2 * 17px, self.preferred-height);
-                        text: note;
-                        font-size: 12px;
-                        color: p.red;
-                        wrap: word-wrap;
+                        text: @markdown("<u>\{note}</u>");
+                        default-font-size: 12px;
+                        default-color: p.muted;
+                        vertical-alignment: top;
                     }
                     // LIST_GAP (12) to the list: this and the column's 4 px on either side.
                     Rectangle { height: 4px; }
