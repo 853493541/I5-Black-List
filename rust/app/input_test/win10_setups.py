@@ -6,9 +6,9 @@ pinyin typed with the system's Microsoft Pinyin into the app's text boxes, and e
 Run inside the Windows 10 virtual machine after the screen is set to 1920x1080 at 150 %, in a Windows account whose name
 is Chinese. Steps, each a row in report.md (failures also in failures.txt):
   scale          the system's DPI (144 at 150 %), the screen and its work area, and the main window's DPI and rect
-  dialogs fit    each page dialog opened from its button: inside the work area, with its lowest button in view
+  dialogs fit    each page dialog opened from its button: inside the work area, with its foot's buttons in view
   pinyin search  黑名单's 搜索 box: "ceshi" then Space with Microsoft Pinyin on gives 测试 in the box; the candidate
-                 window shows near the box (not at the screen's corner)
+                 list shows by the box (where the screen changes while composing), not at the screen's corner
   pinyin dialog  the same in 添加's first text box (a dialog window of its own)
 Silent (BLACKLIST_DETECT_SILENT=1).
 """
@@ -21,15 +21,32 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uiautomation as auto  # noqa: E402
-from drive import (App, INPUT, KEYBDINPUT, _U, agree, center, click, finish, notes, open_tab, own_windows, record, send,  # noqa: E402
-                   user32, window_info)
-from PIL import ImageGrab  # noqa: E402
+from drive import (  # noqa: E402
+    _U,
+    INPUT,
+    KEYBDINPUT,
+    App,
+    agree,
+    center,
+    click,
+    finish,
+    notes,
+    open_tab,
+    own_windows,
+    record,
+    send,
+    user32,
+    window_info,
+)
+from PIL import ImageChops, ImageGrab  # noqa: E402
 
 user32.MonitorFromWindow.restype = wintypes.HANDLE
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetKeyboardLayout.restype = ctypes.c_void_p
 
 # The page dialogs and the tab they open from (drive.py's dialog_buttons openers).
+# The buttons of a dialog's foot (DialogButton / the frame's buttons).
+FOOT = {"添加", "保存", "导入", "完成", "确定", "取消", "关闭", "删除", "知道了", "返回"}
 DIALOGS = [("嘉宾", "添加嘉宾"), ("嘉宾", "添加组合"), ("嘉宾", "场景管理"), ("黑名单", "添加"), ("黑名单", "批量导入")]
 
 
@@ -89,6 +106,15 @@ def visible_windows() -> dict[int, str]:
     return found
 
 
+def changed_outside(a, b, box) -> tuple[int, int, int, int] | None:
+    """The bounding box of what differs between two screen pictures, the text box itself left out."""
+    left, top = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)
+    diff = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").point(lambda v: 255 if v > 24 else 0)
+    diff.paste(0, (box[0] - left - 4, box[1] - top - 4, box[2] - left + 4, box[3] - top + 4))
+    found = diff.getbbox()
+    return None if found is None else (found[0] + left, found[1] + top, found[2] + left, found[3] + top)
+
+
 def edits(root) -> list:
     return [c for c, _ in auto.WalkControl(root, maxDepth=30) if c.ControlTypeName == "EditControl"]
 
@@ -108,11 +134,14 @@ def pinyin_into(app: App, name: str, edit, out: Path) -> None:
         tap(0x23)  # End
         before_windows = visible_windows()
         before = value_of(edit)
+        quiet = ImageGrab.grab(all_screens=True)
         type_keys("ceshi")
         time.sleep(1.0)
         shot = ImageGrab.grab(all_screens=True)
         shot.save(out / f"{name}-composing-{attempt}.png")
         appeared = {h: info for h, info in visible_windows().items() if h not in before_windows}
+        # Where the screen changed while composing, outside the box: the candidate list (and nothing else moves).
+        changed = changed_outside(quiet, shot, (box.left, box.top, box.right, box.bottom))
         type_keys(" ")
         time.sleep(1.0)
         after = value_of(edit)
@@ -120,16 +149,11 @@ def pinyin_into(app: App, name: str, edit, out: Path) -> None:
         notes.append(f"{name} try {attempt}: keyboard layout {layout()}, box {box.left},{box.top},{box.right},{box.bottom}, "
                      f"before {before!r}, after {after!r}; windows that appeared while composing: {list(appeared.values())}")
         if "测试" in added:
-            near = []
-            for h in appeared:
-                left, top, right, bottom = rect_of(h)
-                if right - left > 40 and bottom - top > 20:
-                    near.append(abs(left - box.left) < 400 and -150 < top - box.bottom < 300)
-            where = ("near the box" if any(near) else "away from the box" if near else "no candidate window found to measure")
-            record(f"pinyin {name}", True, f"typed 'ceshi'+Space gave {added!r} (try {attempt}); candidate window {where}")
-            if near and not any(near):
-                record(f"pinyin {name}: candidate window near the box", False,
-                       f"box {box.left},{box.top},{box.right},{box.bottom}; windows: {[rect_of(h) for h in appeared]}")
+            record(f"pinyin {name}", True, f"typed 'ceshi'+Space gave {added!r} (try {attempt})")
+            near = changed is not None and abs(changed[0] - box.left) < 500 and -200 < changed[1] - box.bottom < 300 \
+                and changed[3] - box.bottom < 500
+            record(f"pinyin {name}: candidates show by the box", near,
+                   f"box {box.left},{box.top},{box.right},{box.bottom}; screen changed outside it at {changed}")
             return
         if added.lower() == "ceshi" and attempt == 1:
             # English mode: clear what went in, Shift to Chinese, again.
@@ -176,13 +200,15 @@ def dialogs_fit(app: App, out: Path) -> None:
         rect = rect_of(dialog)
         _monitor, work = work_area(dialog)
         root = auto.ControlFromHandle(dialog)
-        buttons = [c.BoundingRectangle for c, _ in auto.WalkControl(root, maxDepth=30)
+        buttons = [(c.Name, c.BoundingRectangle) for c, _ in auto.WalkControl(root, maxDepth=30)
                    if c.ControlTypeName == "ButtonControl" and c.BoundingRectangle.width() > 0]
-        lowest = max((b.bottom for b in buttons), default=None)
+        # The foot's buttons must be in view; a scene list's rows may run under its own scrolled edge.
+        foot = [(n, (b.left, b.top, b.right, b.bottom)) for n, b in buttons if n in FOOT]
+        lowest = max(buttons, key=lambda nb: nb[1].bottom, default=None)
         ImageGrab.grab(bbox=rect, all_screens=True).save(out / f"fit-{opener}.png")
-        ok = inside(rect, work) and lowest is not None and lowest <= min(rect[3], work[3])
+        ok = inside(rect, work) and bool(foot) and all(inside(r, rect) for _n, r in foot)
         record(f"{opener} fits at 150 %", ok, f"dialog {rect} ({rect[2] - rect[0]}x{rect[3] - rect[1]}), work area {work}, "
-               f"lowest button bottom {lowest}")
+               f"foot buttons {foot}; lowest of all: {lowest[0] if lowest else None!r} at {lowest[1].bottom if lowest else None}")
         user32.PostMessageW(dialog, 0x0010, 0, 0)
         time.sleep(1)
 
