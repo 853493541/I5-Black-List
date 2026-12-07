@@ -45,6 +45,9 @@ export component SetupWindow inherits Window {
     in property <string> message;
     in property <string> close-label: "关闭";
     in property <string> retry-label: "重试";
+    // Microsoft YaHei on Windows (show_setup sets it, as the main window's); Noto Sans CJK SC elsewhere. Windows has no
+    // Noto, so a fixed Noto here drew the card's Latin in Arial and its 汉字 in whatever face Windows falls back to.
+    in property <string> font-family: "Noto Sans CJK SC";
     // The card's height: it fits 672 px of usable height (1080p at 150%) with its buttons in view.
     out property <length> card-height: card.height;
     callback retry;
@@ -57,7 +60,7 @@ export component SetupWindow inherits Window {
     preferred-width: 900px;
     preferred-height: 560px;
     background: p.bg;
-    default-font-family: "Noto Sans CJK SC";
+    default-font-family: font-family;
 
     card := Rectangle {
         x: (parent.width - self.width) / 2;
