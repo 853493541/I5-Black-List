@@ -154,7 +154,7 @@ pub struct Row {
     pub key: &'static str,
     pub name: &'static str,
     pub description: String,
-    /// "choice", "button" or "danger".
+    /// "choice", "button", "primary" (有更新 while a version waits) or "danger".
     pub kind: &'static str,
     pub choices: Vec<&'static str>,
     /// The chosen choice's words.
@@ -184,11 +184,12 @@ fn row(state: &SettingsState, spec: &RowSpec, first: bool) -> Row {
             let value = options.iter().find(|(k, _)| *k == key).unwrap_or(&options[0]).1;
             ("choice", options.iter().map(|(_, l)| *l).collect(), value.to_string(), "")
         }
-        Control::Button(words) => ("button", Vec::new(), String::new(), match spec.key {
-            UPDATE if state.update_checking => UPDATE_CHECKING,
-            UPDATE if state.update_waiting => UPDATE_WAITING,
-            _ => words,
-        }),
+        Control::Button(words) => match spec.key {
+            UPDATE if state.update_checking => ("button", Vec::new(), String::new(), UPDATE_CHECKING),
+            // 有更新 in the accent color while a version waits (ui._show_update_button's "primary").
+            UPDATE if state.update_waiting => ("primary", Vec::new(), String::new(), UPDATE_WAITING),
+            _ => ("button", Vec::new(), String::new(), words),
+        },
         Control::Danger(words) => ("danger", Vec::new(), String::new(), words),
     };
     Row {

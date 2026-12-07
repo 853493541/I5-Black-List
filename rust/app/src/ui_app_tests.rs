@@ -1241,3 +1241,91 @@ fn the_blacklist_rows_take_the_arrow_keys_and_its_menu_has_icons() {
     assert!(right >= x as u32 + 50, "编辑 ends {} px in: its icon goes first", right - x as u32);
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
+
+/// ui_kit.TabButton, ui_header.StatusChip and ProfileChip (Qt.TabFocus) and the 有更新 QPushButton: Tab reaches each
+/// header control and Space or Enter presses it, with a ring only when the keyboard brought the focus; Esc on the
+/// panel puts the focus back on its pill (CheckPanel.keyPressEvent).
+#[test]
+fn the_header_is_reached_by_the_tab_key() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+        let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+        let release = data::update::Release { version: "2.0.1".into(), ..Default::default() };
+        ui.set_update(crate::ui_app::UpdateShown { offered: Some(release), ..Default::default() });
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        (ui, store)
+    };
+    let press = |ui: &MainUi, key: &str| {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    let tab: slint::SharedString = Key::Tab.into();
+    let tab = tab.to_string();
+    // The light theme's accent-line, the ring's color, counted along the header.
+    let ringed = |ui: &MainUi| {
+        let picture = crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        (20..64u32)
+            .flat_map(|y| (0..900u32).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let at = ((y * picture.width + x) * 3) as usize;
+                picture.rgb[at..at + 3].iter().zip([0x2c, 0x6c, 0xb3]).all(|(a, b)| a.abs_diff(b) <= 12)
+            })
+            .count()
+    };
+    // Tabs pressed until Space does what is wanted.
+    let reach = |did: &dyn Fn(&MainUi) -> bool| {
+        (1..40).find(|&tabs| {
+            let (ui, _) = open();
+            (0..tabs).for_each(|_| press(&ui, &tab));
+            press(&ui, " ");
+            did(&ui)
+        })
+    };
+    let blacklist = reach(&|ui| ui.window.get_page() == crate::shell::Page::Blacklist as i32).expect("Tab reaches the 黑名单 tab");
+    let (ui, _) = open();
+    (0..blacklist).for_each(|_| press(&ui, &tab));
+    if let Some(path) = std::env::var_os("HEADER_RING_SHOT") {
+        crate::shots::save(std::path::Path::new(&path), &crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap()).unwrap();
+    }
+    assert!(ringed(&ui) >= 60, "a tab the keyboard is on has its ring: {} ring pixels", ringed(&ui));
+    let return_key: slint::SharedString = Key::Return.into();
+    press(&ui, &return_key);
+    assert_eq!(ui.window.get_page(), crate::shell::Page::Blacklist as i32, "Enter presses it too");
+
+    let (ui, _) = open();
+    let plain = ringed(&ui);
+    ui.window.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(150.0, 42.0), button: PointerEventButton::Left });
+    ui.window.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(150.0, 42.0), button: PointerEventButton::Left });
+    ui.window.window().dispatch_event(WindowEvent::PointerExited);
+    ui.pump();
+    assert_eq!(ui.window.get_page(), crate::shell::Page::Blacklist as i32);
+    assert_eq!(ringed(&ui), plain, "a click leaves no ring");
+
+    let pill = reach(&|ui| ui.window.get_panel_open()).expect("Tab reaches the status pill");
+    let (ui, _) = open();
+    (0..pill).for_each(|_| press(&ui, &tab));
+    press(&ui, " ");
+    let escape: slint::SharedString = Key::Escape.into();
+    press(&ui, &escape);
+    assert!(!ui.window.get_panel_open(), "Esc closes the panel");
+    press(&ui, " ");
+    assert!(ui.window.get_panel_open(), "the focus went back to the pill: Space opens it again");
+
+    let update = reach(&|ui| ui.window.get_update_open()).expect("Tab reaches 有更新");
+    assert!(update < pill, "有更新 comes before the pill, as it stands left of it");
+
+    let renamed = (1..40).find(|&tabs| {
+        let (ui, store) = open();
+        (0..tabs).for_each(|_| press(&ui, &tab));
+        press(&ui, &return_key);
+        press(&ui, "新");
+        press(&ui, &return_key);
+        let named = store.borrow().settings.player_name == "新";
+        named
+    });
+    assert!(renamed.is_some_and(|tabs| tabs > pill), "Tab reaches the player's name: Enter opens its box");
+}

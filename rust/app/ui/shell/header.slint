@@ -4,6 +4,24 @@
 import { Palette } from "../theme.slint";
 import { Icon } from "../kit.slint";
 
+// Tab reaches a header control and Space or Enter presses it (ui_kit.activates); its ring shows only when the
+// keyboard brought the focus, as _KeyboardRing's, so a click never leaves one behind. Clicks keep the focus where it is.
+component HeaderKeys inherits FocusScope {
+    out property <bool> ring;
+    callback activate;
+    focus-on-click: false;
+    focus-gained(reason) => { ring = reason == FocusReason.tab-navigation; }
+    focus-lost(reason) => { ring = false; }
+    key-pressed(event) => {
+        if (event.text == " " || event.text == Key.Return) && !event.modifiers.control && !event.modifiers.alt
+            && !event.modifiers.shift && !event.modifiers.meta {
+            root.activate();
+            return accept;
+        }
+        reject
+    }
+}
+
 // One page tab: its name, a count badge when there is something to count, and an accent underline while open.
 export component TabButton inherits Rectangle {
     in property <string> label;
@@ -47,6 +65,17 @@ export component TabButton inherits Rectangle {
         background: accent;
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+    keys := HeaderKeys { activate => { root.clicked(); } }
+    // The keyboard's ring (TabButton.paintEvent): inside the tab, clear of its underline.
+    if keys.ring && keys.has-focus: Rectangle {
+        x: 2px;
+        y: 3px;
+        width: parent.width - 4px;
+        height: parent.height - 8px;
+        border-radius: 5px;
+        border-width: 1.2px;
+        border-color: p.accent-line;
+    }
 }
 
 // What checking is doing: idle (gray dot), watch-off (手动检查, hollow ring, its hotkey after it in gray),
@@ -107,21 +136,40 @@ export component StatusChip inherits Rectangle {
     }
     key-words := Text { visible: false; text: "·  " + key; font-size: 12px; }
     touch := TouchArea { clicked => { root.clicked(); } }
+    keys := HeaderKeys { activate => { root.clicked(); } }
+    // The keyboard's ring of a pill (ui_header._ring), just inside its edge.
+    if keys.ring && keys.has-focus: Rectangle {
+        x: 1.5px;
+        y: 1.5px;
+        width: parent.width - 3px;
+        height: parent.height - 3px;
+        border-radius: self.height / 2;
+        border-width: 1.4px;
+        border-color: p.accent-line;
+    }
+    // The focus back on the pill as its panel closes by Esc (CheckPanel.keyPressEvent), with no ring.
+    public function grab() { keys.focus(); }
 }
 
 // 有更新: a new version found while the app was open. A click opens 发现新版本 under it.
 export component UpdatePill inherits Rectangle {
+    // Only while a version waits; else it takes no room and no focus.
+    in property <bool> shown: true;
     in property <Palette> p;
     in property <color> on-accent;
     callback clicked;
+    visible: shown;
     height: 28px;
-    width: words.preferred-width + 26px;
+    width: shown ? words.preferred-width + 26px : 0px;
     border-radius: 14px;
     background: touch.has-hover ? p.accent.mix(p.accent-line, 0.8) : p.accent;
     accessible-role: button;
     accessible-label: "有更新";
     words := Text { text: "有更新"; font-size: 12px; color: on-accent; }
     touch := TouchArea { clicked => { root.clicked(); } }
+    // A QPushButton: Tab reaches it and Space presses it (its stylesheet draws no ring).
+    keys := HeaderKeys { enabled: shown; activate => { root.clicked(); } }
+    public function grab() { keys.focus(); }
 }
 
 // 角色名称 with a round initial and a pen, at the far right. A click turns it into a box for the name, in
@@ -171,14 +219,25 @@ export component ProfileChip inherits Rectangle {
         color: name != "" ? p.text : p.muted;
     }
     if !editing: Icon { x: shown.x + shown.width + 6px; y: 10px; name: "pencil"; size: 10px; tone: p.muted; }
+    function edit() {
+        box.text = name;
+        editing = true;
+        box.focus();
+        box.select-all();
+    }
     touch := TouchArea {
         enabled: !editing;
-        clicked => {
-            box.text = name;
-            editing = true;
-            box.focus();
-            box.select-all();
-        }
+        clicked => { edit(); }
+    }
+    keys := HeaderKeys { enabled: !editing; activate => { edit(); } }
+    if !editing && keys.ring && keys.has-focus: Rectangle {
+        x: 1.5px;
+        y: 1.5px;
+        width: parent.width - 3px;
+        height: parent.height - 3px;
+        border-radius: self.height / 2;
+        border-width: 1.4px;
+        border-color: p.accent-line;
     }
     if editing: Rectangle {
         border-radius: 6px;

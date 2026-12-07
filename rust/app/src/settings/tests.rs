@@ -79,6 +79,7 @@ fn rows_follow_the_state() {
     assert!(general[0].enabled && general[0].first && !general[1].first);
     let about = rows::rows(&state, "about");
     assert_eq!((about[0].description.as_str(), about[0].label, about[0].note.as_str()), ("当前版本 2.3.4", "有更新", "已是最新版本"));
+    assert_eq!(about[0].kind, "primary", "有更新 in the accent color (ui._show_update_button)");
     assert!(!rows::rows(&fresh(), "general")[0].enabled, "开机启动 grayed where it cannot be set");
 }
 
@@ -204,4 +205,24 @@ fn every_section_and_card_state_renders_and_fits() {
         keep(&format!("rust-setup-{name}"), render::draw(&card, 900, 560, scale).unwrap());
         assert!(card.get_card_height() <= 672.0, "{name} card fits 672 px: {}", card.get_card_height());
     }
+}
+
+/// ui._show_update_button: 有更新 is the primary button, filled in the accent color, where 检查更新 is a plain one.
+#[test]
+fn a_waiting_version_fills_the_update_button_with_the_accent() {
+    render::init();
+    let page = SettingsPreview::new().unwrap();
+    page.set_section("about".into());
+    let accent = |waiting: bool| {
+        let mut state = fresh();
+        state.update_waiting = waiting;
+        model::show_settings(&page, &state);
+        let (rgb, _, _) = render::draw(&page, 900, 560, 1.0).unwrap();
+        if let (true, Ok(path)) = (waiting, std::env::var("UPDATE_BUTTON_SHOT")) {
+            render::save(std::path::Path::new(&path), &rgb, 900, 560).unwrap();
+        }
+        rgb.chunks(3).filter(|px| *px == [0x12, 0x32, 0x5a]).count()
+    };
+    let (plain, waiting) = (accent(false), accent(true));
+    assert!(waiting >= plain + 1500, "有更新 is not filled: {plain} accent pixels before, {waiting} with a version waiting");
 }

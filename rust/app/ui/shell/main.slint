@@ -119,9 +119,12 @@ export component MainWindow inherits Window {
 
     // Esc closes the panel and nothing else here; every other key goes on to the page.
     keys := FocusScope {
+        // Not a stop of its own on the Tab key's way round.
+        focus-on-tab-navigation: false;
         key-pressed(event) => {
-            if event.text == Key.Escape && panel-open { panel-open = false; return accept; }
-            if event.text == Key.Escape && update-open { update-open = false; return accept; }
+            // Closed by Esc, the focus goes back to the pill it opened from (CheckPanel.keyPressEvent).
+            if event.text == Key.Escape && panel-open { panel-open = false; pill.grab(); return accept; }
+            if event.text == Key.Escape && update-open { update-open = false; update-pill.grab(); return accept; }
             reject
         }
     }
@@ -151,7 +154,7 @@ export component MainWindow inherits Window {
             height: 32px;
             spacing: 0px;
             alignment: end;
-            if has-update: UpdatePill { y: 2px; p: p; on-accent: on-accent; clicked => { panel-open = false; update-open = !update-open; } }
+            update-pill := UpdatePill { shown: has-update; y: 2px; p: p; on-accent: on-accent; clicked => { panel-open = false; update-open = !update-open; } }
             if has-update: Rectangle { width: 8px; }
             pill := StatusChip {
                 y: 1px;
