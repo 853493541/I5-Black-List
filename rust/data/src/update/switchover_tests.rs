@@ -141,3 +141,18 @@ fn the_rust_stager_takes_the_rust_release_layout() {
         assert!(stage::allowed(&refs), "{rel}");
     }
 }
+
+/// Windows' names ignore case: a release file on disk under another case than files.txt gives it (an older copy laid
+/// over with the same name) is the release's own, and deleting it would break the app.
+#[test]
+fn a_release_file_under_another_case_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    switched(root);
+    std::fs::remove_file(root.join("blacklist_detect/onnxruntime.dll")).unwrap();
+    put(root, "blacklist_detect/OnnxRuntime.DLL", "ort");
+    let done = after_good_start(root, "v2.0.0");
+    assert!(done.confirmed);
+    assert!(root.join("blacklist_detect/OnnxRuntime.DLL").is_file(), "the name reader's runtime is kept");
+    assert!(!root.join("blacklist_detect/ui.py").exists(), "the Python app still goes");
+}

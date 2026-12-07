@@ -74,6 +74,8 @@ pub fn after_good_start(root: &Path, current: &str) -> Cleaned {
         return done;
     }
     if let Some(keep) = release_files(root) {
+        // Windows' names ignore case: a file kept under another case than the list's is still the release's.
+        let keep: HashSet<String> = keep.iter().map(|rel| rel.to_lowercase()).collect();
         for folder in SWEPT {
             sweep(root, &root.join(folder), &keep, &mut done);
         }
@@ -87,7 +89,7 @@ fn rel_of(root: &Path, path: &Path) -> Option<String> {
     Some(parts?.join("/"))
 }
 
-/// Delete every file under folder that keep does not name, then the folders left empty. Links are
+/// Delete every file under folder that keep (in lower case) does not name, then the folders left empty. Links are
 /// removed as links, never followed.
 fn sweep(root: &Path, folder: &Path, keep: &HashSet<String>, done: &mut Cleaned) -> bool {
     let Ok(entries) = std::fs::read_dir(folder) else { return false };
@@ -106,7 +108,7 @@ fn sweep(root: &Path, folder: &Path, keep: &HashSet<String>, done: &mut Cleaned)
             }
             continue;
         }
-        if rel_of(root, &path).is_some_and(|rel| keep.contains(&rel)) {
+        if rel_of(root, &path).is_some_and(|rel| keep.contains(&rel.to_lowercase())) {
             empty = false;
         } else if std::fs::remove_file(&path).is_ok() {
             done.files += 1;
