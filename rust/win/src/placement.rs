@@ -93,7 +93,16 @@ fn primary(screens: &[Screen]) -> Option<&Screen> {
 /// layout changed) opens centred on the primary screen instead. None without screens: Windows places it.
 pub fn restore(screens: &[Screen], corner: (i32, i32), size: (u32, u32)) -> Option<(i32, i32)> {
     let main = primary(screens)?;
-    if let Some(screen) = screens.iter().find(|screen| screen.dip_area().contains(corner)) {
+    // The screen the corner is on, else the one most under the title bar: a window flush with a screen's left edge
+    // has its frame corner just off it, in Windows 10's invisible border.
+    let title_dip = Rect::new(corner.0, corner.1, i32::try_from(size.0).unwrap_or(i32::MAX).min(1 << 16), TITLE_HEIGHT);
+    let under = |screen: &&Screen| {
+        let (w, h) = screen.dip_area().overlap(&title_dip);
+        i64::from(w) * i64::from(h)
+    };
+    let on = screens.iter().find(|screen| screen.dip_area().contains(corner));
+    let on = on.or_else(|| screens.iter().filter(|screen| under(screen) > 0).max_by_key(under));
+    if let Some(screen) = on {
         let (x, y) = screen.native_of(corner);
         let width = (f64::from(size.0) * screen.scale).round() as i32;
         let title = Rect::new(x, y, width, TITLE_HEIGHT);
@@ -249,6 +258,20 @@ mod tests {
         // Its title bar showing only a sliver at the right edge.
         assert_eq!(restore(&[screens[0]], (1260, 100), (900, 560)), centre);
         assert_eq!(restore(&[], (100, 100), (900, 560)), None);
+    }
+
+    #[test]
+    fn a_window_flush_with_the_left_edge_stays_there() {
+        // Windows 10 keeps a 7 px invisible border round a window (11 px at 150 %): a window snapped to the left half
+        // (Win+Left) or dragged flush to the left edge has its frame corner just off the screen. Qt kept it there.
+        let screens = two_screens();
+        let snapped = Native { frame: Rect::new(-11, 0, 982, 1043), client: Rect::new(0, 45, 960, 987), maximized: false };
+        let saved = record(&screens, &snapped).unwrap();
+        assert_eq!((saved.frame.x, saved.frame.y), (-7, 0));
+        let size = (saved.client.width as u32, saved.client.height as u32);
+        assert_eq!(restore(&screens, (saved.frame.x, saved.frame.y), size), Some((-11, 0)));
+        // The same at 100 %, on the second screen's left edge seen from a single screen.
+        assert_eq!(restore(&[screens[1]], (1913, 200), (900, 560)), Some((1913, 200)));
     }
 
     #[test]
