@@ -172,15 +172,16 @@ pub fn read_paste(text: &str, catalog: &[String]) -> Vec<Person> {
 }
 
 /// The entry this name is: the same name, or one of the two is the other cut short.
-fn find(name: &str, entries: &[Entry]) -> i64 {
-    let key = fold(name);
-    if let Some(index) = entries.iter().position(|entry| fold(&entry.name) == key) {
+/// The entry this name is: the same comparison form, else one of 4 or more that starts the other (the game cut it).
+/// `keys` are the entries' comparison forms, worked out once for the whole paste: a list of thousands would fold
+/// every name again for every row.
+fn find(key: &str, keys: &[String]) -> i64 {
+    if let Some(index) = keys.iter().position(|other| other == key) {
         return index as i64;
     }
-    for (index, entry) in entries.iter().enumerate() {
-        let other = fold(&entry.name);
-        let (short, long) = if len(&other) < len(&key) { (&other, &key) } else { (&key, &other) };
-        if len(short) >= SAME_PREFIX && long.starts_with(short.as_str()) {
+    for (index, other) in keys.iter().enumerate() {
+        let (short, long) = if len(other) < len(key) { (other.as_str(), key) } else { (key, other.as_str()) };
+        if len(short) >= SAME_PREFIX && long.starts_with(short) {
             return index as i64;
         }
     }
@@ -224,17 +225,19 @@ pub fn plan_import(text: &str, entries: &[Entry], catalog: &[String], elsewhere:
             headers.insert(key);
         }
     }
+    let keys: Vec<String> = entries.iter().map(|entry| fold(&entry.name)).collect();
+    let others: HashSet<String> = elsewhere.iter().map(|other| fold(&other.name)).collect();
     for row in &mut rows {
         let key = fold(&row.name);
         if looks_odd(&row.name) || headers.contains(&key) {
             (row.status, row.checked) = (Status::Odd, false);
             continue;
         }
-        if elsewhere.iter().any(|other| fold(&other.name) == key) {
+        if others.contains(&key) {
             (row.status, row.checked) = (Status::Elsewhere, false);
             continue;
         }
-        row.target = find(&row.name, entries);
+        row.target = find(&key, &keys);
         if row.target >= 0 {
             let changes = adds_to(row, &entries[row.target as usize]);
             (row.status, row.checked) = if changes { (Status::Merge, true) } else { (Status::Same, false) };
