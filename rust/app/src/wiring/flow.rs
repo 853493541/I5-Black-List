@@ -602,6 +602,13 @@ impl Flow {
     /// 设置 changed. 基础模式 takes everything off the game at once and turns 自动检查 off until 完整模式 (_set_safe_mode).
     pub fn set_mode(&mut self, mode: Mode) {
         let safe_now = mode.safe && !self.mode.safe;
+        if safe_now {
+            // Off the game at once: a 场景 hotkey play is cut short, its music too (_end_quick_play()).
+            self.end_quick();
+        } else if self.mode.safe && !mode.safe {
+            // 完整模式 puts the marks on the game: 基础模式's corner message goes.
+            self.ports.notice.hide();
+        }
         if self.mode.target() != mode.target() || safe_now {
             self.hide_marks();
         }
