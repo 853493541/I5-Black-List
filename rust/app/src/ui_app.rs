@@ -863,7 +863,7 @@ impl MainUi {
                 crate::settings::Applied::SavedForApp(_) | crate::settings::Applied::ForApp(_) => return None,
             },
             UiEvent::Shell(ShellAction::RenamePlayer(name)) => {
-                store.settings.player_name = name.clone();
+                store.settings.player_name = crate::shell::stored_player_name(name);
                 store.save_settings().ok()?;
             }
             UiEvent::Shell(ShellAction::PageShown(_)) => {}
