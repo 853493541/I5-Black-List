@@ -966,3 +966,16 @@ fn a_question_closed_is_let_go() {
     assert_eq!(ui.dialogs.borrow().len(), 1, "only the question open now is kept");
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
+
+/// The name on the chip is kept the way the next start reads it back (ui._save_player_name): cleaned, at most 64.
+#[test]
+fn the_players_name_is_saved_cleaned_and_cut_as_the_next_start_reads_it() {
+    let (ui, store) = ui_with_store();
+    let long: String = "名".repeat(70);
+    step(&ui, UiEvent::Shell(ShellAction::RenamePlayer(long)));
+    assert_eq!(store.borrow().settings.player_name, "名".repeat(64));
+    let root = store.borrow().root.clone();
+    let reread = data::store::Store::open(Some(root.clone()), data::store::Clock::default());
+    assert_eq!(reread.settings.player_name, store.borrow().settings.player_name, "the same after a restart");
+    let _ = std::fs::remove_dir_all(root);
+}

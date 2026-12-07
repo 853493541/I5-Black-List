@@ -450,7 +450,7 @@ pub fn connect(window: &MainWindow, act: impl Fn(ShellAction) + 'static) {
     let a = act.clone();
     let weak = window.as_weak();
     window.on_player_renamed(move |name| {
-        let name = name.trim().to_string();
+        let name = stored_player_name(&name);
         if let Some(window) = weak.upgrade() {
             window.set_player_initial(initial(&name).into());
             window.set_player_name(name.as_str().into());
@@ -476,3 +476,9 @@ pub fn connect(window: &MainWindow, act: impl Fn(ShellAction) + 'static) {
 
 #[cfg(test)]
 mod tests;
+
+/// The player's name the way the next start reads it back (ui._save_player_name): cleaned, at most 64 characters.
+pub fn stored_player_name(typed: &str) -> String {
+    let cleaned = data::store::text::clean_stored_name(typed.trim());
+    cleaned.chars().take(data::store::text::MAX_NAME).collect::<String>().trim().to_string()
+}

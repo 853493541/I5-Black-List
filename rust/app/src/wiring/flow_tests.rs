@@ -856,3 +856,25 @@ fn a_greeting_dropped_unheard_is_taken_back() {
     rig.flow.hide_marks();
     assert_eq!(rig.heard.ungreeted.get(), 1, "its music never started: checked again, it is greeted as new");
 }
+
+#[test]
+fn basic_mode_cuts_a_scene_hotkey_play_short_music_and_all() {
+    // ui._set_safe_mode: _end_quick_play() with no turn, so its music stops too.
+    let mut rig = Rig::new(full(), Vec::new());
+    let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+    assert!(rig.flow.quick_play("stars", || (screen, "the screen".to_string(), screen), 0.0));
+    rig.calls();
+    rig.flow.set_mode(Mode { safe: true, ..full() });
+    assert!(rig.calls().contains(&"tune stopped".to_string()), "the 场景 hotkey's music stops with 基础模式");
+    assert!(rig.flow.quick_until.is_none());
+}
+
+#[test]
+fn full_mode_takes_the_corner_message_down() {
+    // ui._set_safe_mode(False): self.notice.hide().
+    let mut rig = Rig::new(Mode { safe: true, ..full() }, vec![Ok(lobby(&["示例坏人"], &[0]))]);
+    rig.press(0.0);
+    assert!(rig.calls().iter().any(|call| call.starts_with("notice Result")));
+    rig.flow.set_mode(full());
+    assert!(rig.calls().contains(&"notice hide".to_string()), "基础模式's corner message goes with 完整模式");
+}

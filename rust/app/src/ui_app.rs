@@ -748,20 +748,22 @@ impl MainUi {
         self.scenes_tick();
         self.follow_system();
         let mut events = self.bus.drain();
+        let mut changed = false;
         let listed = {
             let mut store = self.store.borrow_mut();
             let before = store.entries.clone();
             let listed = self.list.handle(&self.window, &mut store, &mut self.undo.borrow_mut()).unwrap_or_default();
             if store.entries != before {
-                // Changed on the 黑名单 page itself: its own toast says so, every older 撤销 goes.
+                // Changed on the 黑名单 page itself: its own toast says so, every older 撤销 goes, and the tab's count,
+                // 记录's seats and 嘉宾 follow (ui._list_changed, _refresh_blacklist_tab).
                 drop(store);
                 self.drop_older_undos(crate::shell::Page::Blacklist);
+                changed = true;
             }
             listed
         };
         events.extend(listed.into_iter().map(UiEvent::List));
         let mut left = Vec::new();
-        let mut changed = false;
         for event in events {
             if let UiEvent::History(seat @ HistoryAction::Seat { .. }) = &event {
                 // 记录's seats: the entry's or 嘉宾's dialog, or nothing for a seat on neither list (never the runner).
@@ -861,7 +863,7 @@ impl MainUi {
                 crate::settings::Applied::SavedForApp(_) | crate::settings::Applied::ForApp(_) => return None,
             },
             UiEvent::Shell(ShellAction::RenamePlayer(name)) => {
-                store.settings.player_name = name.clone();
+                store.settings.player_name = crate::shell::stored_player_name(name);
                 store.save_settings().ok()?;
             }
             UiEvent::Shell(ShellAction::PageShown(_)) => {}
