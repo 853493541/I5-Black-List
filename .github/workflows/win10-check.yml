@@ -62,7 +62,7 @@ jobs:
           for i in $(seq 1 480); do
             if [ -f shared/out/done.txt ]; then echo "done after $((i*15)) s"; break; fi
             if ! docker ps -q -f name=win10 | grep -q .; then echo "the VM stopped"; break; fi
-            if [ $((i % 20)) -eq 0 ]; then echo "--- $((i*15)) s"; docker logs --tail 5 win10 2>&1; ls shared/out 2>/dev/null; fi
+            if [ $((i % 20)) -eq 0 ]; then echo "--- $((i*15)) s"; docker logs --tail 5 win10 2>&1; ls shared/out 2>/dev/null || true; fi
             sleep 15
           done
           docker logs --tail 40 win10 2>&1 || true
