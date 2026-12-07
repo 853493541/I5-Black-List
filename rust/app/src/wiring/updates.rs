@@ -125,6 +125,55 @@ mod tests {
         assert!(!dir.path().join("app").join("update.new").exists());
     }
 
+    /// Every address answers with the same zip.
+    struct Serves(Vec<u8>);
+
+    impl Http for Serves {
+        fn get(&mut self, _url: &str) -> Result<Response, HttpError> {
+            Ok(Response { status: 200, body: self.0.clone() })
+        }
+        fn stream(&mut self, _url: &str, chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), HttpError> {
+            for part in self.0.chunks(1000) {
+                if !chunk(part) {
+                    break;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    fn update_zip() -> Vec<u8> {
+        use std::io::Write as _;
+        let mut bundle = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, data) in [("BlackListDetect/blacklist_detect/__init__.py", "v = 1\n"), ("BlackListDetect/使用说明.txt", "说明")] {
+            bundle.start_file(name, options).unwrap();
+            bundle.write_all(data.as_bytes()).unwrap();
+        }
+        bundle.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_staged_update_leaves_no_zip_in_the_data_folder() {
+        // ui_update.Download._run: once update.new is laid out, the downloaded zip (up to 100 MB) goes.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("app")).unwrap();
+        let payload = update_zip();
+        let release = Release {
+            version: "9.9.9".into(),
+            url: "a.zip".into(),
+            sha256: data::update::sha256_hex(&payload),
+            size: payload.len() as i64,
+            ..Release::default()
+        };
+        let events = install(release, dir.path().join("data"), dir.path().join("app"), Box::new(move || Box::new(Serves(payload.clone()))));
+        let said: Vec<Install> = events.iter().collect();
+        assert_eq!(said.last(), Some(&Install::Staged), "{said:?}");
+        assert!(dir.path().join("app").join("update.new").join("使用说明.txt").is_file());
+        let left: Vec<_> = std::fs::read_dir(dir.path().join("data").join("updates")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(left.is_empty(), "left behind: {left:?}");
+    }
+
     #[test]
     fn one_look_at_a_time_and_no_release_is_no_offer() {
         let dir = tempfile::tempdir().unwrap();
@@ -158,8 +207,12 @@ pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, conn
             let _ = progress_to.send(Install::Progress(got, total));
         };
         let folder = data_root.join("updates");
-        let done = data::update::fetch::download(&release, &folder, Some(&mut progress), http.as_mut(), &data_root)
-            .and_then(|zip| data::update::stage::stage(&zip, &install_root, &release.version));
+        let done = data::update::fetch::download(&release, &folder, Some(&mut progress), http.as_mut(), &data_root).and_then(|zip| {
+            let staged = data::update::stage::stage(&zip, &install_root, &release.version)?;
+            // update.new holds it all now: the zip (up to 100 MB) goes, as ui_update.Download._run lets it go.
+            let _ = std::fs::remove_file(&zip);
+            Ok(staged)
+        });
         let _ = sender.send(match done {
             Ok(_) => Install::Staged,
             Err(error) => Install::Failed(error),
