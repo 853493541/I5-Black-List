@@ -198,23 +198,17 @@ impl WithStream {
             self.log.warn(&format!("直播画面: could not open ({error})."));
             return;
         }
-        // Never in the way: clicks go through it to what is under it, and it stays behind every window.
-        use slint::winit_030::{winit::window::WindowLevel, WinitWindowAccessor};
-        let through = window.window().with_winit_window(|winit| {
-            winit.set_window_level(WindowLevel::AlwaysOnBottom);
-            winit.set_cursor_hittest(false).is_ok()
-        });
         let button = taskbar_button(window, windows_10());
         let spot = self.spot;
         self.log.info(&format!(
-            "直播画面 opened at ({}, {}) {}x{} ({}), click-through: {}, taskbar button: {button}.",
+            "直播画面 opened at ({}, {}) {}x{} ({}), taskbar button: {button}.",
             spot.x,
             spot.y,
             spot.width,
             spot.height,
             first_spot(windows_10()).words(),
-            through.unwrap_or(false)
         ));
+        keep_out_of_the_way(window.as_weak(), self.log.copy(), BEHIND_TRIES);
         // Turned on with marks up: they show in it now, not at the next check (ui_stream mirrors what shows).
         if let Some(shown) = self.shown.clone() {
             self.mirror(&shown);
@@ -419,6 +413,30 @@ impl WithStream {
         self.moving = None;
         self.leave_glow();
         self.compose();
+    }
+}
+
+/// How often, 100 ms apart, 直播画面's window is looked for to put it behind every window: opened as the app starts, it
+/// is made only once the event loop runs.
+const BEHIND_TRIES: u32 = 50;
+
+/// 直播画面 never in the way: clicks go through it to what is under it, and it stays behind every window. On Windows 10
+/// it sits on the game's screen, so without this it would cover the screen and take every click. Its window is made
+/// once the event loop runs (the log said "click-through: false" for one opened as the app starts), so it is looked for
+/// again until it is there.
+fn keep_out_of_the_way(window: slint::Weak<StreamMirrorWindow>, log: AppLog, tries: u32) {
+    use slint::winit_030::{winit::window::WindowLevel, WinitWindowAccessor};
+    let Some(strong) = window.upgrade() else { return };
+    let through = strong.window().with_winit_window(|winit| {
+        winit.set_window_level(WindowLevel::AlwaysOnBottom);
+        winit.set_cursor_hittest(false).is_ok()
+    });
+    match through {
+        Some(through) => log.info(&format!("直播画面: behind every window, click-through: {through}.")),
+        None if tries > 0 => slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
+            keep_out_of_the_way(window, log, tries - 1);
+        }),
+        None => log.warn("直播画面: its window never came up, so it could not be put behind every window."),
     }
 }
 
