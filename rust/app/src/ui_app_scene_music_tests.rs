@@ -241,6 +241,20 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     step(&ui, UiEvent::Scenes(S::Close));
     step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
     assert_eq!(ui.shown_scene(), "ice", "reopened on the one shown last");
+    // A wrong key said under the hotkey's box is old news once 场景管理 opens again (EffectsPage.forget_said).
+    step(&ui, UiEvent::Scenes(S::BeginHotkey));
+    key(&ui, "q", false, false);
+    assert_eq!(scene_box(&ui).1, "加上 Ctrl 或 Alt，比如 Alt+1");
+    step(&ui, UiEvent::Scenes(S::Close));
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    assert_eq!(scene_box(&ui).1, "", "the note of a key pressed before stays");
+    assert!(!scene_box(&ui).2, "the box no longer waits");
+    // After 清空数据 it opens on the hotkey's 场景 again (ui._reset_data).
+    step(&ui, UiEvent::Scenes(S::Close));
+    step(&ui, crate::ui_events::Yes::Reset.event().unwrap());
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    assert_eq!(ui.shown_scene(), crate::guestedit::shown(&store.borrow().settings.quick_scene), "after 清空数据");
+    step(&ui, UiEvent::Scenes(S::Show("ice".into())));
 
     let files = tempfile::tempdir().unwrap();
     ui.read_soon("ice", upload_file(files.path(), 3.0));
@@ -254,4 +268,21 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     ui.scenes_tick();
     assert_eq!(store.borrow().scene_songs("ice").len(), 1, "read at the next tick");
     assert_eq!(note(&ui), "");
+}
+
+/// A key another program holds is said under its own box (ui._sync_hotkey_mode, _sync_effect_hotkey): 检查's in the
+/// panel, 场景's in 场景管理, each in v1.0.1's words.
+#[test]
+fn a_taken_key_is_said_under_its_own_box() {
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    let held = "这个键被别的程序占了，换一个";
+    ui.set_hotkey_note("", held);
+    assert_eq!(scene_box(&ui).1, held, "said in 场景管理 as it stands open");
+    assert_eq!(ui.window.get_hotkey_note(), "", "not under 检查's box");
+    ui.set_hotkey_note(held, "");
+    assert_eq!(scene_box(&ui).1, "");
+    assert_eq!(ui.window.get_hotkey_note(), held);
 }

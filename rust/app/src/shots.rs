@@ -95,3 +95,40 @@ pub fn save_rgb(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), 
 pub fn save(path: &Path, picture: &Picture) -> Result<(), Box<dyn std::error::Error>> {
     save_rgb(path, &picture.rgb, picture.width, picture.height)
 }
+
+/// Where two pictures of `width` (same size, RGB) first differ: the band of `rows` rows from the first changed one
+/// (what is under it only moved down), and the columns changed in it.
+#[cfg(test)]
+pub fn changed_band(a: &[u8], b: &[u8], width: u32, rows: u32) -> Option<(u32, u32, u32, u32)> {
+    let row = |y: u32| (y * width * 3) as usize..((y + 1) * width * 3) as usize;
+    let height = u32::try_from(a.len() / (width as usize * 3)).ok()?;
+    let first = (0..height).find(|&y| a[row(y)] != b[row(y)])?;
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in first..(first + rows).min(height) {
+        for x in 0..width {
+            let at = ((y * width + x) * 3) as usize;
+            if a[at..at + 3] != b[at..at + 3] {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+    }
+    (x1 >= x0).then_some((x0, y0, x1, y1))
+}
+
+/// v1.0.1's rowHint in its warn tone: a note in the muted grey, underlined, and nothing of it red.
+#[cfg(test)]
+pub fn a_muted_underlined_note(rgb: &[u8], width: u32, (x0, y0, x1, y1): (u32, u32, u32, u32), muted: [u8; 3]) {
+    let near = |px: &[u8], to: [u8; 3]| px.iter().zip(to).all(|(a, b)| a.abs_diff(b) <= 24);
+    let mut longest = 0;
+    for y in y0..=y1 {
+        let mut run = 0;
+        for x in x0..=x1 {
+            let at = ((y * width + x) * 3) as usize;
+            let px = &rgb[at..at + 3];
+            assert!(!(px[0] > px[1].saturating_add(60) && px[0] > px[2].saturating_add(60)), "a red pixel at ({x}, {y})");
+            run = if near(px, muted) { run + 1 } else { 0 };
+            longest = longest.max(run);
+        }
+    }
+    assert!(longest >= 80, "no underline under the note: the longest muted line is {longest} px");
+}

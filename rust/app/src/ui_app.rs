@@ -65,6 +65,8 @@ pub struct MainUi {
     version: String,
     /// Under the hotkey box: a key another program holds (Runner::hotkey_note).
     hotkey_note: RefCell<String>,
+    /// Under 场景管理's hotkey box: the 场景 key another program holds (Runner::scene_key_note).
+    scene_taken_note: RefCell<String>,
     /// 导出's last word, under 设置's 导出日志 row.
     settings_toast: slint::Timer,
     /// 有更新, 发现新版本 and 检查更新's words as the runner has them (main.rs hands them over every turn).
@@ -168,6 +170,7 @@ impl MainUi {
             asking: Rc::default(),
             version: version.to_string(),
             hotkey_note: RefCell::default(),
+            scene_taken_note: RefCell::default(),
             settings_toast: slint::Timer::default(),
             update: RefCell::default(),
             hotkey_waiting: std::cell::Cell::new(false),
@@ -185,6 +188,7 @@ impl MainUi {
             setup: RefCell::default(),
             sound: scene_music::SceneSound::new(assets),
         };
+        ui.sound.key_held.set(!scene_key_note.is_empty());
         *ui.sound.key_note.borrow_mut() = scene_key_note;
         ui.refresh();
         Ok(ui)
@@ -734,11 +738,15 @@ impl MainUi {
         true
     }
 
-    /// The hotkey box's note, shown at once when it changed.
-    pub fn set_hotkey_note(&self, note: &str) {
+    /// The hotkey boxes' notes (检查's, 场景管理's), shown at once when they changed.
+    pub fn set_hotkey_note(&self, note: &str, scene_note: &str) {
         if *self.hotkey_note.borrow() != note {
             *self.hotkey_note.borrow_mut() = note.to_string();
             self.refresh();
+        }
+        if *self.scene_taken_note.borrow() != scene_note {
+            *self.scene_taken_note.borrow_mut() = scene_note.to_string();
+            self.refill_scenes();
         }
     }
 
@@ -861,12 +869,16 @@ impl MainUi {
                         self.window.set_settings_notice("".into());
                         self.window.set_settings_notice_undo(false);
                     }
+                    // 黑名单 shows every tag again (ui._reset_data: _tag_filter = "").
+                    self.list.state.borrow_mut().view.tag.clear();
                     *self.history.borrow_mut() = history::View::default();
                     // The hotkey boxes start over too (ui._ask_reset: _set_settings_note(""), clearFocus).
                     self.hotkey_waiting.set(false);
                     self.key_note.borrow_mut().clear();
                     self.dropped_note.borrow_mut().clear();
                     self.sound.key_note.borrow_mut().clear();
+                    // 场景管理 opens next on the hotkey's 场景 (ui._reset_data: effects_page.select(quick_scene)).
+                    self.sound.shown.borrow_mut().clear();
                     return None;
                 }
                 // 静音 / 播放 reach the runner's player too (it redraws the pages after).
@@ -903,12 +915,10 @@ impl MainUi {
                 let before = GuestsBefore::of(&store);
                 let done = crate::guests::effect(&mut store, action)?.ok()?;
                 drop(store);
-                if done.changed {
-                    if matches!(action, A::DeleteGuest(_) | A::DeleteCombo(_) | A::Clear) {
-                        self.say_guests_undo(&done.say, before);
-                        return Some(true);
-                    }
-                    self.drop_guests_undo();
+                // 置顶 and a dragged row leave the toast and its 撤销 as they are (ui_likes.to_top, _moved).
+                if done.changed && matches!(action, A::DeleteGuest(_) | A::DeleteCombo(_) | A::Clear) {
+                    self.say_guests_undo(&done.say, before);
+                    return Some(true);
                 }
                 if let Some(text) = &done.copy {
                     #[cfg(windows)]
@@ -1187,11 +1197,8 @@ impl MainUi {
                 let before = GuestsBefore::of(&store);
                 match about {
                     About::Me => saved(store.set_me(scenes)),
-                    About::Guest(Some(index)) => {
-                        saved(store.update_like(index, name, nickname, reason, scenes).map(drop));
-                        drop(store);
-                        self.drop_guests_undo();
-                    }
+                    // 编辑嘉宾 says nothing and leaves an older toast and its 撤销 for its eight seconds (ui_likes.edit).
+                    About::Guest(Some(index)) => saved(store.update_like(index, name, nickname, reason, scenes).map(drop)),
                     // 添加嘉宾: 「昵称 or name」加进嘉宾了, with 撤销 (ui_likes.add_one).
                     _ => match store.add_like(name, nickname, reason, scenes) {
                         Ok(Some(like)) => {
@@ -1223,9 +1230,8 @@ impl MainUi {
                     }
                     _ => {}
                 }
+                // As 编辑嘉宾: an older toast and its 撤销 stay (ui_likes.add_combo, edit_combo).
                 saved(store.set_combos(combos));
-                drop(store);
-                self.drop_guests_undo();
             }
             _ => return None,
         }

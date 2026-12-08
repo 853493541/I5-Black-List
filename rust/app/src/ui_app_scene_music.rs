@@ -32,7 +32,7 @@ pub(super) struct SceneSound {
     music: RefCell<Option<MusicPort>>,
     play: RefCell<ScenePlay>,
     /// The 场景 shown on the right, and a note about its 配乐 (warn: in red), said for the 场景 it was about.
-    shown: RefCell<String>,
+    pub(super) shown: RefCell<String>,
     note: RefCell<(String, bool, String)>,
     trim: RefCell<Option<TrimOpen>>,
     removed_at: Cell<f64>,
@@ -44,6 +44,9 @@ pub(super) struct SceneSound {
     /// version took).
     pub key_waiting: Cell<bool>,
     pub key_note: RefCell<String>,
+    /// The note is about the hotkey as it stands (a key an earlier version took, 检查 on its key): it stays as
+    /// 场景管理 opens again (EffectsPage.held); one about a key once pressed goes.
+    pub key_held: Cell<bool>,
     /// Out of sight (the window minimised, or another program in front), the preview rests, held still by this
     /// and not by ⏸; `sight` says whether the dialog is in sight (tests give their own).
     rested: Cell<bool>,
@@ -91,6 +94,7 @@ impl SceneSound {
             assets,
             key_waiting: Cell::new(false),
             key_note: RefCell::default(),
+            key_held: Cell::new(false),
             rested: Cell::new(false),
             sight: RefCell::new(Box::new(sight_of)),
             reading: RefCell::default(),
@@ -119,13 +123,18 @@ impl MainUi {
     }
 
     /// 场景管理 just opened, on the 场景 it showed last (ui._show_scene_manager; the hotkey's the first time):
-    /// what a note said before is old news.
+    /// what a note said before, about a 配乐 or a key once pressed, is old news (EffectsPage.forget_said), and the
+    /// hotkey's box no longer waits.
     pub(super) fn scenes_opened(&self) {
         if self.sound.shown.borrow().is_empty() {
             let quick = self.store.borrow().settings.quick_scene.clone();
             *self.sound.shown.borrow_mut() = crate::guestedit::shown(&quick).to_string();
         }
         *self.sound.note.borrow_mut() = Default::default();
+        if !self.sound.key_held.get() {
+            self.sound.key_note.borrow_mut().clear();
+        }
+        self.sound.key_waiting.set(false);
         self.sound.muted.set(self.store.borrow().settings.sound_muted);
         self.refill_scenes();
     }
@@ -149,7 +158,8 @@ impl MainUi {
             sounding: play.scene_playing(),
             note: if told { note } else { String::new() },
             note_warn: told && warn,
-            key_note: self.sound.key_note.borrow().clone(),
+            // A key pressed in the box is said first; else the 场景 key another program holds (held, as v1.0.1).
+            key_note: Some(self.sound.key_note.borrow().clone()).filter(|note| !note.is_empty()).unwrap_or_else(|| self.scene_taken_note.borrow().clone()),
             hotkey_waiting: self.sound.key_waiting.get(),
             ..ui_dialogs::manager_state(&self.store.borrow(), &shown, &self.sound.assets)
         }
@@ -249,6 +259,7 @@ impl MainUi {
             S::BeginHotkey => {
                 self.sound.key_waiting.set(true);
                 self.sound.key_note.borrow_mut().clear();
+                self.sound.key_held.set(false);
             }
             S::HotkeyKey { text, ctrl, alt, shift, win } => self.take_scene_key(text, &super::held_modifiers(*ctrl, *alt, *shift, *win)),
             S::Close => return None,
@@ -263,6 +274,7 @@ impl MainUi {
     fn take_scene_key(&self, text: &str, modifiers: &[win::hotkey::Modifier]) {
         use crate::shell::Pressed;
         let (waiting, note) = (&self.sound.key_waiting, &self.sound.key_note);
+        self.sound.key_held.set(false);
         let mut store = self.store.borrow_mut();
         let check = store.settings.hotkey.clone();
         let mut keep = |display: String, what: &str| {

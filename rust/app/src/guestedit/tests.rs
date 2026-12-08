@@ -86,6 +86,77 @@ fn scene_manager_volume_goes_out_with_the_shown_scene() {
     assert!(sent.borrow().contains(&super::SceneAction::Volume("ice".into(), 55)));
 }
 
+/// 场景管理 by keyboard, as v1.0.1's (QSlider and the 配乐 radios take Tab): on 音量 ← → ↑ ↓ move it by 5, PageUp/
+/// PageDown by 10, Home/End to 0/100, each said at once; on 配乐 ↑ ↓ choose the row above or below, and stop at the ends.
+#[test]
+fn scene_manager_volume_and_songs_take_the_keys() {
+    use slint::platform::{Key, WindowEvent};
+    use slint::ComponentHandle;
+    crate::shots::init();
+    let state = ManagerState {
+        shown: "ice".into(),
+        has_default: true,
+        default: "默认 0:05".into(),
+        songs: vec!["甲.mp3 0:03".into(), "乙.mp3 0:04".into()],
+        volume: 50,
+        ..ManagerState::default()
+    };
+    let open = || {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let said = sent.clone();
+        let ui = dialogs::scene_manager(&state, move |action| said.borrow_mut().push(action)).unwrap();
+        crate::shots::draw(&ui, (760.0, 640.0), 1.0).unwrap();
+        (ui, sent)
+    };
+    let press = |ui: &crate::SceneManagerDialog, key: Key| {
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    };
+    use super::SceneAction as S;
+    // 音量: Tab until ← says 45.
+    let found = (1..30).find_map(|tabs| {
+        let (ui, sent) = open();
+        (0..tabs).for_each(|_| press(&ui, Key::Tab));
+        press(&ui, Key::LeftArrow);
+        let hit = sent.borrow().contains(&S::Volume("ice".into(), 45));
+        hit.then_some((ui, sent, tabs))
+    });
+    let (ui, sent, tabs) = found.expect("Tab reaches 音量, and ← turns it down by 5");
+    assert_eq!(ui.get_volume(), 45);
+    for (key, volume) in [(Key::UpArrow, 50), (Key::RightArrow, 55), (Key::PageUp, 65), (Key::PageDown, 55), (Key::End, 100), (Key::RightArrow, 100), (Key::Home, 0), (Key::DownArrow, 0)] {
+        sent.borrow_mut().clear();
+        press(&ui, key);
+        assert_eq!(ui.get_volume(), volume, "{key:?}");
+        // Said at once, and only when it moved (QSlider.valueChanged).
+        let moved = !matches!((key, volume), (Key::RightArrow, 100) | (Key::DownArrow, 0));
+        let said: &[S] = if moved { &[S::Volume("ice".into(), volume)] } else { &[] };
+        assert_eq!(*sent.borrow(), said, "{key:?}");
+    }
+    // 配乐: on from 音量 until ↓ chooses the next row.
+    let songs = (1..30).find_map(|more| {
+        let (ui, sent) = open();
+        (0..tabs + more).for_each(|_| press(&ui, Key::Tab));
+        press(&ui, Key::DownArrow);
+        let hit = sent.borrow().contains(&S::ChooseSong(1));
+        hit.then_some((ui, sent))
+    });
+    let (ui, sent) = songs.expect("Tab reaches the 配乐 rows, and ↓ chooses the one under 默认");
+    sent.borrow_mut().clear();
+    press(&ui, Key::UpArrow);
+    assert!(sent.borrow().is_empty(), "↑ on 默认 stays: {:?}", sent.borrow());
+    dialogs::fill_manager(&ui, &ManagerState { chosen_song: 2, ..state.clone() });
+    press(&ui, Key::DownArrow);
+    assert!(sent.borrow().is_empty(), "↓ on the last stays: {:?}", sent.borrow());
+    press(&ui, Key::UpArrow);
+    assert_eq!(*sent.borrow(), [S::ChooseSong(1)]);
+    // Without 配乐 there is no 音量 to turn.
+    let (ui, sent) = open();
+    dialogs::fill_manager(&ui, &ManagerState { has_default: false, songs: Vec::new(), ..state.clone() });
+    (0..tabs).for_each(|_| press(&ui, Key::Tab));
+    press(&ui, Key::LeftArrow);
+    assert!(!sent.borrow().iter().any(|a| matches!(a, S::Volume(..))), "{:?}", sent.borrow());
+}
+
 fn sixteen(rows: ModelRc<GuestSceneItem>) -> ModelRc<GuestSceneItem> {
     let mut items: Vec<GuestSceneItem> = rows.iter().collect();
     let more: Vec<GuestSceneItem> = items.iter().take(16 + 1 - items.len()).cloned().collect();
@@ -391,4 +462,38 @@ fn the_posters_come_from_the_installed_assets() {
     assert_eq!(poster::folder_from(None, installed.path(), source.clone()), installed.path().join("posters"));
     let named = std::path::PathBuf::from("/named");
     assert_eq!(poster::folder_from(Some(named.clone()), installed.path(), source), named, "the variable still wins");
+}
+
+/// ui_effects' note under the 场景 hotkey (rowHint, warn): muted and underlined, as v1.0.1 shows a key another
+/// program holds, not red.
+#[test]
+fn the_scene_hotkey_note_is_muted_and_underlined() {
+    let _renderer = Renderer::new().unwrap();
+    let state = ManagerState { shown: "classic".into(), hotkey_scene: "classic".into(), hotkey: "Alt+F12".into(), ..ManagerState::default() };
+    let ui = dialogs::scene_manager(&state, |_| {}).unwrap();
+    let size = (ui.get_natural_width(), ui.get_natural_height());
+    let plain = crate::shots::draw(&ui, size, 1.0).unwrap();
+    ui.set_note("这个键被别的程序占了，换一个".into());
+    let noted = crate::shots::draw(&ui, size, 1.0).unwrap();
+    if let Ok(path) = std::env::var("SCENE_NOTE_SHOT") {
+        crate::shots::save(std::path::Path::new(&path), &noted).unwrap();
+    }
+    let area = crate::shots::changed_band(&plain.rgb, &noted.rgb, noted.width, 20).expect("the note shows");
+    crate::shots::a_muted_underlined_note(&noted.rgb, noted.width, area, [0x5d, 0x6d, 0x82]);
+    // A longer note wraps in its column: the dialog is no wider for it.
+    ui.set_note("场景快捷键 Ctrl+Shift+F12 已不能用，换成了 Alt+F12".into());
+    assert_eq!((ui.get_natural_width(), ui.get_natural_height()), size, "a two-line note widened 场景管理");
+    if let Ok(path) = std::env::var("SCENE_NOTE_SHOT") {
+        crate::shots::save(&std::path::Path::new(&path).with_extension("long.png"), &crate::shots::draw(&ui, size, 1.0).unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn a_random_guest_opens_on_a_scene_drawn_at_random() {
+    let pane = Pane::new(Scenes { keys: Vec::new(), random: true });
+    assert_eq!(pane.selected, RANDOM.0, "随机 is the highlighted row");
+    let last = SCENES[SCENES.len() - 1].0;
+    assert_eq!(pane.first_scene(|count| count - 1), last, "随机 shows a scene drawn at random, not 经典");
+    let picked = Pane::new(Scenes { keys: vec![last.to_string()], random: false });
+    assert_eq!(picked.first_scene(|_| 0), last, "a scene ticked shows itself");
 }

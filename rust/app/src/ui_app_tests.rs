@@ -680,6 +680,66 @@ fn enter_opens_the_seat_the_arrow_keys_reach_on_the_records() {
     assert!(matches!(ui.about(), Some(About::Name(Some(_)))), "Enter opens its 编辑: {:?}", ui.about());
 }
 
+/// 记录 by keyboard, as v1.0.1's lists (QListWidget, QTableWidget): Tab reaches the days and times, where the arrows
+/// go line to line and show the check they land on, and Enter folds a day; Tab reaches the seats too, on the first
+/// one, with no click first.
+#[test]
+fn the_records_days_times_and_seats_take_the_keys_without_a_click() {
+    use slint::platform::{Key, WindowEvent};
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+        let scan = store.borrow().scans[0].clone();
+        // Three checks: two today, one the day before.
+        store.borrow_mut().scans = ["2026-12-05T20:00:00+08:00", "2026-12-05T08:00:00+08:00", "2026-12-04T08:00:00+08:00"]
+            .iter()
+            .map(|at| {
+                let mut scan = scan.clone();
+                scan.at = (*at).into();
+                scan
+            })
+            .collect();
+        let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+        ui.window.set_page(0);
+        ui.refresh();
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        ui
+    };
+    let press = |ui: &MainUi, key: Key| {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    let picked = |ui: &MainUi| ui.window.global::<crate::HistoryData>().get_picked();
+    // The days and times: Tab until ↓ shows another check.
+    let days = (1..40).find_map(|tabs| {
+        let ui = open();
+        (0..tabs).for_each(|_| press(&ui, Key::Tab));
+        press(&ui, Key::DownArrow);
+        (picked(&ui) == 1).then_some(ui)
+    });
+    let ui = days.expect("Tab reaches the days and times, and ↓ goes from the check shown to the next");
+    press(&ui, Key::DownArrow);
+    assert_eq!(picked(&ui), 1, "on the day before's row the check shown stays");
+    press(&ui, Key::DownArrow);
+    assert_eq!(picked(&ui), 2);
+    press(&ui, Key::DownArrow);
+    assert_eq!(picked(&ui), 2, "it stays at the foot");
+    press(&ui, Key::UpArrow);
+    press(&ui, Key::Return);
+    let items: Vec<crate::HistoryItem> = slint::Model::iter(&ui.window.global::<crate::HistoryData>().get_items()).collect();
+    assert!(items.iter().any(|item| item.kind == "day" && !item.open), "Enter folds the day the keys are on");
+    // The seats: Tab until four rows down and Enter opens 示例坏人's 编辑.
+    let seats = (1..40).any(|tabs| {
+        let ui = open();
+        (0..tabs).for_each(|_| press(&ui, Key::Tab));
+        (0..4).for_each(|_| press(&ui, Key::DownArrow));
+        press(&ui, Key::Return);
+        matches!(ui.about(), Some(About::Name(Some(_))))
+    });
+    assert!(seats, "Tab reaches the seats, starting on the first");
+}
+
 /// v1.0.1's 检查 panel was a menu: Esc closed it, and a click on its own ground left it open; a click elsewhere
 /// closed it.
 #[test]
@@ -767,6 +827,41 @@ fn a_tag_typed_is_kept_when_a_click_goes_elsewhere() {
     ui.pump();
     let catalog = store.borrow().tag_catalog();
     assert!(catalog.iter().any(|tag| tag == "改个名") && !catalog.contains(&first), "{first} -> {catalog:?}");
+
+    // A rename kept by a click on + (ui._new_tag: _finish_tag_edit first) and by another tag's ✎ (ui._edit_tag).
+    let key = |key: Key| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        draw();
+    };
+    let rename_first = |to: &str| {
+        let y = found.unwrap() as f32;
+        click(60.0, y);
+        assert_eq!(list.get_picked_tag(), 1);
+        let was = slint::Model::row_data(&list.get_tags(), 1).unwrap().tag.to_string();
+        key(Key::F2);
+        type_in(to);
+        (was, y)
+    };
+    let (was, _) = rename_first("第二个");
+    click(176.0, 88.0);
+    ui.pump();
+    let catalog = store.borrow().tag_catalog();
+    assert!(catalog.iter().any(|tag| tag == "第二个") && !catalog.contains(&was), "+: {was} -> {catalog:?}");
+    key(Key::Escape);
+    let (was, y) = rename_first("第三个");
+    let other = slint::Model::row_data(&list.get_tags(), 2).expect("a second tag").tag.to_string();
+    let pencil = (2..20).map(|step| y + 36.0 - 8.0 + step as f32 * 2.0).find(|y| {
+        click(180.0, *y);
+        ui.pump();
+        store.borrow().tag_catalog().iter().any(|tag| tag == "第三个")
+    });
+    assert!(pencil.is_some(), "another tag's ✎: {was} -> {:?}", store.borrow().tag_catalog());
+    assert!(!store.borrow().tag_catalog().contains(&was));
+    assert!(store.borrow().tag_catalog().contains(&other), "the other tag only opens its box");
+    key(Key::Escape);
+    ui.pump();
+    assert!(store.borrow().tag_catalog().contains(&other), "Esc keeps its name");
 }
 
 /// 已更新到 2.0.x after an update is said where the player looks: the app opens on 记录, and v1.0.1's toast was over
@@ -978,4 +1073,400 @@ fn the_players_name_is_saved_cleaned_and_cut_as_the_next_start_reads_it() {
     let reread = data::store::Store::open(Some(root.clone()), data::store::Clock::default());
     assert_eq!(reread.settings.player_name, store.borrow().settings.player_name, "the same after a restart");
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// A 嘉宾 row dragged to another place stays the row picked there (ui_likes._moved: selectRow(to)): Enter then opens
+/// the 嘉宾 dragged, not the one now in its old place.
+#[test]
+fn a_dragged_guest_row_stays_picked_where_it_was_dropped() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    let (ui, store) = ui_with_store();
+    let mut likes = crate::history::tests_seed_likes();
+    likes.push(data::store::Like { name: "一起开黑的朋友".into(), ..likes[1].clone() });
+    store.borrow_mut().likes = likes;
+    store.borrow_mut().combos.clear();
+    ui.window.set_page(crate::shell::Page::Guests as i32);
+    ui.refresh();
+    let draw = || crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    draw();
+    let window = ui.window.window();
+    let at = |y: f32| LogicalPosition::new(200.0, y);
+    // Where each 嘉宾's row is: a click on it opens 编辑嘉宾 on that 嘉宾.
+    let rows: Vec<(f32, usize)> = (0..140)
+        .filter_map(|step| {
+            let y = step as f32 * 4.0;
+            window.dispatch_event(WindowEvent::PointerPressed { position: at(y), button: PointerEventButton::Left });
+            window.dispatch_event(WindowEvent::PointerReleased { position: at(y), button: PointerEventButton::Left });
+            ui.pump();
+            let opened = match ui.about() {
+                Some(About::Guest(Some(index))) => Some((y, index)),
+                _ => None,
+            };
+            step_close(&ui);
+            draw();
+            opened
+        })
+        .collect();
+    let first = |index: usize| rows.iter().find(|(_, i)| *i == index).map(|(y, _)| *y + 8.0).expect("the row");
+    let names = |store: &Shared| store.borrow().likes.iter().map(|like| like.name.clone()).collect::<Vec<_>>();
+    let before = names(&store);
+    // The 嘉宾 on the top 嘉宾 row dragged onto the bottom one.
+    let top = rows.iter().map(|(y, i)| (*y, *i)).fold(None, |found: Option<(f32, usize)>, row| match found {
+        Some(f) if f.0 <= row.0 => Some(f),
+        _ => Some(row),
+    });
+    let (top_y, top_index) = top.expect("rows");
+    let bottom_index = rows.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    let dragged = before[top_index].clone();
+    window.dispatch_event(WindowEvent::PointerPressed { position: at(top_y + 8.0), button: PointerEventButton::Left });
+    for y in (top_y as i32 + 8..=first(bottom_index) as i32).step_by(6) {
+        window.dispatch_event(WindowEvent::PointerMoved { position: at(y as f32) });
+    }
+    window.dispatch_event(WindowEvent::PointerMoved { position: at(first(bottom_index)) });
+    window.dispatch_event(WindowEvent::PointerReleased { position: at(first(bottom_index)), button: PointerEventButton::Left });
+    ui.pump();
+    draw();
+    assert_ne!(names(&store), before, "the drag moved the 嘉宾");
+    window.dispatch_event(WindowEvent::KeyPressed { text: Key::Return.into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: Key::Return.into() });
+    ui.pump();
+    let at_now = names(&store).iter().position(|name| *name == dragged).unwrap();
+    assert_eq!(ui.about(), Some(About::Guest(Some(at_now))), "Enter opens the 嘉宾 dragged");
+    let root = store.borrow().root.clone();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn step_close(ui: &MainUi) {
+    if ui.about().is_some() {
+        step(ui, UiEvent::GuestEdit(crate::guestedit::GuestAction::Close));
+    }
+}
+
+/// 嘉宾's and 黑名单's search boxes have Qt's × once there are words (setClearButtonEnabled): a click on it empties
+/// the box and the whole list is back.
+#[test]
+fn the_search_boxes_have_a_clearing_x_once_there_are_words() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{Global, LogicalPosition, Model};
+    let (ui, store) = ui_with_store();
+    store.borrow_mut().likes = crate::history::tests_seed_likes();
+    let window = ui.window.window();
+    let draw = || crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    // A click along the search box's row, right to left from past its end, until `cleared` says the words went.
+    let clear_by_click = |from: i32, to: i32, cleared: &dyn Fn() -> bool| {
+        (60..140).step_by(4).any(|y| {
+            (from..to).rev().step_by(4).any(|x| {
+                let position = LogicalPosition::new(x as f32, y as f32);
+                window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+                window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+                ui.pump();
+                cleared()
+            })
+        })
+    };
+
+    ui.window.set_page(crate::shell::Page::Guests as i32);
+    ui.refresh();
+    draw();
+    let whole = ui.window.get_guests_rows().row_count();
+    ui.window.set_guests_search("星星".into());
+    ui.window.global::<crate::GuestsBridge>().invoke_search_edited("星星".into());
+    draw();
+    assert!(ui.window.get_guests_rows().row_count() < whole, "the search narrows 嘉宾");
+    let guests = clear_by_click(0, 300, &|| ui.window.get_guests_search().is_empty());
+    assert!(guests, "嘉宾's search has a × that empties it");
+    assert_eq!(ui.window.get_guests_rows().row_count(), whole, "and the whole list is back");
+
+    ui.window.set_page(crate::shell::Page::Blacklist as i32);
+    ui.refresh();
+    draw();
+    let data = crate::ListData::get(&ui.window);
+    let whole = data.get_rows().row_count();
+    data.set_search("示例".into());
+    data.invoke_search_edited("示例".into());
+    ui.pump();
+    draw();
+    assert!(data.get_rows().row_count() < whole, "the search narrows 黑名单");
+    let list = clear_by_click(200, 580, &|| data.get_search().is_empty());
+    assert!(list, "黑名单's search has a × that empties it");
+    assert_eq!(data.get_rows().row_count(), whole, "and the whole list is back");
+    let root = store.borrow().root.clone();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// 黑名单's table by keyboard as v1.0.1's QTableWidget: Tab reaches it, ↑ ↓ light a row (kept in view), Enter opens
+/// it and Delete removes it; and its right-click menu has v1.0.1's icons (_mark_menu_item: 编辑, 复制名字, 删除).
+#[test]
+fn the_blacklist_rows_take_the_arrow_keys_and_its_menu_has_icons() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::{Global, LogicalPosition, Model};
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("stress")));
+        let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+        ui.window.set_page(crate::shell::Page::Blacklist as i32);
+        ui.refresh();
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        (ui, store)
+    };
+    let press = |ui: &MainUi, key: Key| {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    let index = |ui: &MainUi, row: usize| crate::ListData::get(&ui.window).get_rows().row_data(row).unwrap().index as usize;
+    let (ui, store) = (1..30)
+        .find_map(|tabs| {
+            let (ui, store) = open();
+            (0..tabs).for_each(|_| press(&ui, Key::Tab));
+            press(&ui, Key::DownArrow);
+            press(&ui, Key::Return);
+            let first = index(&ui, 0);
+            (ui.about() == Some(About::Name(Some(first)))).then_some((ui, store))
+        })
+        .expect("Tab reaches the table, ↓ lights the first row and Enter opens it");
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    let rows = crate::ListData::get(&ui.window).get_rows().row_count();
+    assert!(rows > 12, "seeded rows: {rows}");
+    for _ in 0..rows + 2 {
+        press(&ui, Key::DownArrow);
+    }
+    assert!(crate::ListData::get(&ui.window).get_table_scroll() < 0.0, "the last row lit is scrolled into view");
+    press(&ui, Key::Return);
+    assert_eq!(ui.about(), Some(About::Name(Some(index(&ui, rows - 1)))), "↓ stops on the last row");
+    step(&ui, UiEvent::Dialog(crate::dialogs::DialogAction::Closed));
+    for _ in 0..rows + 2 {
+        press(&ui, Key::UpArrow);
+    }
+    assert_eq!(crate::ListData::get(&ui.window).get_table_scroll(), 0.0, "back at the top");
+    press(&ui, Key::DownArrow);
+    let second = store.borrow().entries[index(&ui, 1)].name.clone();
+    press(&ui, Key::Delete);
+    assert!(!store.borrow().entries.iter().any(|entry| entry.name == second), "Delete removes the row lit");
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+
+    // The row menu: 编辑's words start after its icon.
+    let (ui, store) = open();
+    let window = ui.window.window();
+    let (x, y) = (420.0, 215.0);
+    let position = LogicalPosition::new(x, y);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Right });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Right });
+    ui.pump();
+    let picture = crate::shots::draw_window(&crate::shots::newest(), 900, 560);
+    if let Some(dir) = std::env::var_os("BLACKLIST_MENU_SHOT") {
+        let _ = crate::shots::save(&std::path::Path::new(&dir).join("blacklist-row-menu.png"), &picture);
+    }
+    let pixel = |px: u32, py: u32| {
+        let at = ((py * picture.width + px) * 3) as usize;
+        (picture.rgb[at], picture.rgb[at + 1], picture.rgb[at + 2])
+    };
+    // The 编辑 line: 32 px from the card's top padding; its words' right end.
+    let card_bg = pixel(x as u32 + 60, y as u32 + 4);
+    let line = (y as u32 + 8..y as u32 + 40).collect::<Vec<_>>();
+    let right = (x as u32..x as u32 + 120)
+        .filter(|px| line.iter().any(|py| pixel(*px, *py) != card_bg))
+        .max()
+        .expect("the menu is drawn");
+    assert!(right >= x as u32 + 50, "编辑 ends {} px in: its icon goes first", right - x as u32);
+    let _ = std::fs::remove_dir_all(&store.borrow().root);
+}
+
+/// ui_kit.TabButton, ui_header.StatusChip and ProfileChip (Qt.TabFocus) and the 有更新 QPushButton: Tab reaches each
+/// header control and Space or Enter presses it, with a ring only when the keyboard brought the focus; Esc on the
+/// panel puts the focus back on its pill (CheckPanel.keyPressEvent).
+#[test]
+fn the_header_is_reached_by_the_tab_key() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+        let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+        let release = data::update::Release { version: "2.0.1".into(), ..Default::default() };
+        ui.set_update(crate::ui_app::UpdateShown { offered: Some(release), ..Default::default() });
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        (ui, store)
+    };
+    let press = |ui: &MainUi, key: &str| {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump();
+    };
+    let tab: slint::SharedString = Key::Tab.into();
+    let tab = tab.to_string();
+    // The light theme's accent-line, the ring's color, counted along the header.
+    let ringed = |ui: &MainUi| {
+        let picture = crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        (20..64u32)
+            .flat_map(|y| (0..900u32).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let at = ((y * picture.width + x) * 3) as usize;
+                picture.rgb[at..at + 3].iter().zip([0x2c, 0x6c, 0xb3]).all(|(a, b)| a.abs_diff(b) <= 12)
+            })
+            .count()
+    };
+    // Tabs pressed until Space does what is wanted.
+    let reach = |did: &dyn Fn(&MainUi) -> bool| {
+        (1..40).find(|&tabs| {
+            let (ui, _) = open();
+            (0..tabs).for_each(|_| press(&ui, &tab));
+            press(&ui, " ");
+            did(&ui)
+        })
+    };
+    let blacklist = reach(&|ui| ui.window.get_page() == crate::shell::Page::Blacklist as i32).expect("Tab reaches the 黑名单 tab");
+    let (ui, _) = open();
+    (0..blacklist).for_each(|_| press(&ui, &tab));
+    if let Some(path) = std::env::var_os("HEADER_RING_SHOT") {
+        crate::shots::save(std::path::Path::new(&path), &crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap()).unwrap();
+    }
+    assert!(ringed(&ui) >= 60, "a tab the keyboard is on has its ring: {} ring pixels", ringed(&ui));
+    let return_key: slint::SharedString = Key::Return.into();
+    press(&ui, &return_key);
+    assert_eq!(ui.window.get_page(), crate::shell::Page::Blacklist as i32, "Enter presses it too");
+
+    let (ui, _) = open();
+    let plain = ringed(&ui);
+    ui.window.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(150.0, 42.0), button: PointerEventButton::Left });
+    ui.window.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(150.0, 42.0), button: PointerEventButton::Left });
+    ui.window.window().dispatch_event(WindowEvent::PointerExited);
+    ui.pump();
+    assert_eq!(ui.window.get_page(), crate::shell::Page::Blacklist as i32);
+    assert_eq!(ringed(&ui), plain, "a click leaves no ring");
+
+    let pill = reach(&|ui| ui.window.get_panel_open()).expect("Tab reaches the status pill");
+    let (ui, _) = open();
+    (0..pill).for_each(|_| press(&ui, &tab));
+    press(&ui, " ");
+    let escape: slint::SharedString = Key::Escape.into();
+    press(&ui, &escape);
+    assert!(!ui.window.get_panel_open(), "Esc closes the panel");
+    press(&ui, " ");
+    assert!(ui.window.get_panel_open(), "the focus went back to the pill: Space opens it again");
+
+    let update = reach(&|ui| ui.window.get_update_open()).expect("Tab reaches 有更新");
+    assert!(update < pill, "有更新 comes before the pill, as it stands left of it");
+
+    let renamed = (1..40).find(|&tabs| {
+        let (ui, store) = open();
+        (0..tabs).for_each(|_| press(&ui, &tab));
+        press(&ui, &return_key);
+        press(&ui, "新");
+        press(&ui, &return_key);
+        let named = store.borrow().settings.player_name == "新";
+        named
+    });
+    assert!(renamed.is_some_and(|tabs| tabs > pill), "Tab reaches the player's name: Enter opens its box");
+}
+
+/// ui._save_player_name and the box's setMaxLength(64): the name is kept cleaned and at most 64 characters, the
+/// way the next start reads it back.
+#[test]
+fn the_players_name_is_cleaned_and_cut_to_64() {
+    crate::shots::init();
+    let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+    let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
+    ui.window.invoke_player_renamed("  心动小鹿…  ".into());
+    ui.pump();
+    assert_eq!(store.borrow().settings.player_name, "心动小鹿", "a trailing … is no part of the name");
+    assert_eq!(ui.window.get_player_name(), "心动小鹿");
+    let long = "鹿".repeat(80);
+    ui.window.invoke_player_renamed(long.as_str().into());
+    ui.pump();
+    assert_eq!(store.borrow().settings.player_name.chars().count(), 64);
+    assert_eq!(ui.window.invoke_name_cut(long.as_str().into()).chars().count(), 64, "the box takes 64 at most");
+    // Read back at the next start, it is the same name.
+    let saved = store.borrow().settings.player_name.clone();
+    let again = data::store::Store::open(Some(store.borrow().root.clone()), data::store::Clock::default());
+    assert_eq!(again.settings.player_name, saved);
+}
+
+#[test]
+fn settings_is_worked_by_the_keyboard() {
+    use crate::settings::Action;
+    use slint::platform::{Key, WindowEvent};
+    crate::shots::init();
+    let open = || {
+        let store = Rc::new(RefCell::new(crate::list::render::seeded("normal")));
+        let ui = MainUi::new(store, "1.2.0").unwrap();
+        ui.window.set_page(crate::shell::Page::Settings as i32);
+        crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+        ui.pump();
+        ui
+    };
+    let named = |key: Key| slint::SharedString::from(key).to_string();
+    let press = |ui: &MainUi, key: &str| -> Vec<UiEvent> {
+        ui.window.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.pump()
+    };
+    let (tab, down, enter) = (named(Key::Tab), named(Key::DownArrow), named(Key::Return));
+    let picture = |ui: &MainUi| crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap();
+    // Pixels that differ between two pictures in the section's part of the page (right of the catalog).
+    let changed = |a: &crate::shots::Picture, b: &crate::shots::Picture| {
+        (60..560u32).flat_map(|y| (228..900u32).map(move |x| (x, y))).filter(|(x, y)| {
+            let at = ((y * a.width + x) * 3) as usize;
+            a.rgb[at..at + 3] != b.rgb[at..at + 3]
+        }).count()
+    };
+    // The catalog is a stop of the Tab key: ↓ there goes on to 帮助, as a click on it would.
+    let tabs = (1..40)
+        .find(|&tabs| {
+            let ui = open();
+            (0..tabs).for_each(|_| { press(&ui, &tab); });
+            press(&ui, &down);
+            ui.window.get_settings_section() == "help"
+        })
+        .expect("Tab reaches 设置's catalog and ↓ moves along it");
+    let ui = open();
+    (0..tabs).for_each(|_| { press(&ui, &tab); });
+    press(&ui, &down);
+    let before = picture(&ui);
+    // Enter goes on to the section's first control, with its ring: 环境测试's 开始.
+    press(&ui, &enter);
+    let ringed = picture(&ui);
+    assert!(changed(&before, &ringed) >= 60, "Enter in the catalog rings 开始: {} pixels", changed(&before, &ringed));
+    assert!(!press(&ui, &enter).contains(&UiEvent::Settings(Action::RunEnvironmentTest)), "Enter does not press a 设置 button");
+    assert!(press(&ui, " ").contains(&UiEvent::Settings(Action::RunEnvironmentTest)), "Space presses it");
+    // Tab goes on to the next button, 导出.
+    press(&ui, &tab);
+    assert!(press(&ui, " ").contains(&UiEvent::Settings(Action::ExportLogs)), "Tab goes on to 导出");
+
+    // 常规: Enter goes on to its first dropdown, and ↓ there takes the next choice, as the list would.
+    let ui = open();
+    (0..tabs).for_each(|_| { press(&ui, &tab); });
+    let before = picture(&ui);
+    press(&ui, &enter);
+    if let Some(path) = std::env::var_os("SETTINGS_RING_SHOT") {
+        crate::shots::save(std::path::Path::new(&path), &picture(&ui)).unwrap();
+    }
+    assert!(changed(&before, &picture(&ui)) >= 40, "the dropdown has its ring");
+    // ↓, or ↑ where its choice is already the last: it steps, with no list, and stops at the ends (QComboBox).
+    let up = named(Key::UpArrow);
+    let shown = |ui: &MainUi| {
+        use slint::Model;
+        let rows = ui.window.get_settings_general_rows();
+        let lead = rows.iter().find(|row| row.lead).expect("a lead row");
+        (lead.key.to_string(), lead.value.to_string())
+    };
+    let (lead, was) = shown(&ui);
+    let (mut toward, mut back) = (&down, &up);
+    press(&ui, toward);
+    if shown(&ui).1 == was {
+        (toward, back) = (&up, &down);
+        press(&ui, toward);
+    }
+    let went = shown(&ui).1;
+    assert_ne!(went, was, "↓ or ↑ on the {lead} dropdown takes the next choice");
+    press(&ui, toward);
+    assert_eq!(shown(&ui).1, went, "it stops at the end of its choices");
+    // Its row changed under it, and the keys are still on it: Space opens its list; the other arrow and Enter
+    // there take the choice it had.
+    press(&ui, " ");
+    press(&ui, back);
+    press(&ui, &enter);
+    assert_eq!(shown(&ui).1, was, "Enter in the open list takes the row the keys are on");
 }

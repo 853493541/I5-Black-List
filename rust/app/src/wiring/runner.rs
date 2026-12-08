@@ -24,18 +24,16 @@ pub const SCENE_HOTKEY: i32 = 2;
 pub trait Keys {
     /// The id of one press waiting, if any.
     fn poll(&mut self) -> Option<i32>;
-    /// The keys another program holds (shown as the hotkey's note), as 设置 spells them.
-    fn taken(&self) -> Vec<String> {
+    /// The ids of the keys another program holds (CHECK_HOTKEY, SCENE_HOTKEY), each said under its own box.
+    fn taken(&self) -> Vec<i32> {
         Vec::new()
     }
 }
 
-/// The note under the hotkey box when keys are taken: the player sees why the key does nothing ("" when none is).
-pub fn taken_note(taken: &[String]) -> String {
-    if taken.is_empty() {
-        return String::new();
-    }
-    format!("{} 被别的程序占用（比如正在运行的 v1.0.1），按了没反应：关掉它或换一个键", taken.join("、"))
+/// The note under a hotkey's box when another program holds its key (ui._sync_hotkey_mode, _sync_effect_hotkey):
+/// shown, so the key in the box is not taken for one that works ("" when the key is ours).
+pub fn taken_note(taken: bool) -> String {
+    if taken { "这个键被别的程序占了，换一个".to_string() } else { String::new() }
 }
 
 /// No hotkeys (off Windows, or none set).
@@ -51,7 +49,7 @@ impl Keys for NoKeys {
 #[cfg(windows)]
 pub struct SystemKeys {
     _held: Vec<win::global_hotkey::Registration>,
-    taken: Vec<String>,
+    taken: Vec<i32>,
 }
 
 #[cfg(windows)]
@@ -65,7 +63,7 @@ impl SystemKeys {
                 Ok(registration) => held.push(registration),
                 Err(error) => {
                     log.warn(&format!("Hotkey {} not registered: {error:?}", spec.display));
-                    taken.push(spec.display.clone());
+                    taken.push(id);
                 }
             }
         }
@@ -81,7 +79,7 @@ impl Keys for SystemKeys {
     fn poll(&mut self) -> Option<i32> {
         win::global_hotkey::poll()
     }
-    fn taken(&self) -> Vec<String> {
+    fn taken(&self) -> Vec<i32> {
         self.taken.clone()
     }
 }
@@ -471,9 +469,16 @@ impl Runner {
         self.keys = keys;
     }
 
-    /// The hotkey box's note: which keys another program holds ("" when every key is ours).
+    /// The 检查 hotkey box's note: another program holds its key. Said in 手动检查 only, where the key is used
+    /// (ui._sync_hotkey_mode).
     pub fn hotkey_note(&self) -> String {
-        taken_note(&self.keys.taken())
+        let manual = !self.store.borrow().settings.auto_capture;
+        taken_note(manual && self.keys.taken().contains(&CHECK_HOTKEY))
+    }
+
+    /// 场景管理's hotkey note: another program holds the 场景 key (ui._sync_effect_hotkey).
+    pub fn scene_key_note(&self) -> String {
+        taken_note(self.keys.taken().contains(&SCENE_HOTKEY))
     }
 
     /// The window is in front again.
@@ -572,11 +577,9 @@ mod key_note_tests {
     use super::*;
 
     #[test]
-    fn a_taken_key_is_named_in_the_note() {
-        assert_eq!(taken_note(&[]), "");
-        let note = taken_note(&["Alt+1".to_string(), "Alt+F12".to_string()]);
-        assert!(note.starts_with("Alt+1、Alt+F12 被别的程序占用"), "{note}");
-        assert!(note.contains("v1.0.1"), "{note}");
+    fn a_taken_key_is_said_in_v101s_words() {
+        assert_eq!(taken_note(false), "");
+        assert_eq!(taken_note(true), "这个键被别的程序占了，换一个");
     }
 
     #[test]
@@ -639,6 +642,56 @@ mod key_note_tests {
         runner.quit(0);
         assert!(!shown.get(), "the icon is removed in quit(), not whenever the runner is dropped");
         drop(runner);
+    }
+
+    /// Keys another program holds, by id.
+    struct Taken(Vec<i32>);
+
+    impl Keys for Taken {
+        fn poll(&mut self) -> Option<i32> {
+            None
+        }
+        fn taken(&self) -> Vec<i32> {
+            self.0.clone()
+        }
+    }
+
+    /// ui._sync_hotkey_mode and _sync_effect_hotkey: each taken key is said under its own box, in v1.0.1's words;
+    /// 检查's only in 手动检查, where its key is used.
+    #[test]
+    fn each_taken_key_is_said_under_its_own_box() {
+        use super::super::stubs::Quiet;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Rc::new(RefCell::new(Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default())));
+        let parts = Parts {
+            ports: Ports {
+                overlay: Box::new(Quiet),
+                notice: Box::new(Quiet),
+                scenes: Box::new(Quiet),
+                player: Box::new(Quiet),
+                records: Box::new(super::super::records::StoreRecords::new(store.clone(), 0)),
+            },
+            worker: Worker::start(Box::new(super::super::worker::RealScreen), Box::new(NoChecks)),
+            keys: Box::new(NoKeys),
+            update_check: Box::new(Quiet),
+            tray: Box::new(Icon(Rc::new(std::cell::Cell::new(true)))),
+            tray_actions: std::sync::mpsc::channel().1,
+            installed: false,
+            before_check: None,
+            placed: None,
+            tester: None,
+        };
+        let mut runner = Runner::new(dir.path().to_path_buf(), AppLog::none(), None, store.clone(), parts);
+        let held = "这个键被别的程序占了，换一个";
+        assert_eq!((runner.hotkey_note(), runner.scene_key_note()), (String::new(), String::new()));
+        store.borrow_mut().settings.auto_capture = false;
+        runner.set_keys(Box::new(Taken(vec![SCENE_HOTKEY])));
+        assert_eq!((runner.hotkey_note(), runner.scene_key_note()), (String::new(), held.to_string()));
+        runner.set_keys(Box::new(Taken(vec![CHECK_HOTKEY])));
+        assert_eq!((runner.hotkey_note(), runner.scene_key_note()), (held.to_string(), String::new()));
+        store.borrow_mut().settings.auto_capture = true;
+        assert_eq!(runner.hotkey_note(), "", "in 自动检查 the 检查 key is not used: nothing is said");
+        runner.quit(0);
     }
 }
 

@@ -62,6 +62,8 @@ export component MainWindow inherits Window {
     in property <bool> guests-show-search;
     in property <bool> guests-show-more;
     in property <bool> guests-add-combo-enabled;
+    // 嘉宾 rows drag into another order while nothing is searched and there are two to order (model.rs Page.drag).
+    in property <bool> guests-drag-enabled;
     in property <string> guests-empty-icon: "heart";
     in property <string> guests-empty-text;
     in property <bool> guests-empty-buttons;
@@ -81,6 +83,8 @@ export component MainWindow inherits Window {
     callback page-changed(int);
     callback update-clicked;
     callback player-renamed(string);
+    // The player's name cut to 64 characters, as its box takes no more (setMaxLength).
+    pure callback name-cut(string) -> string;
     callback display-changed(bool);
     callback auto-changed(bool);
     callback hotkey-clicked;
@@ -117,9 +121,12 @@ export component MainWindow inherits Window {
 
     // Esc closes the panel and nothing else here; every other key goes on to the page.
     keys := FocusScope {
+        // Not a stop of its own on the Tab key's way round.
+        focus-on-tab-navigation: false;
         key-pressed(event) => {
-            if event.text == Key.Escape && panel-open { panel-open = false; return accept; }
-            if event.text == Key.Escape && update-open { update-open = false; return accept; }
+            // Closed by Esc, the focus goes back to the pill it opened from (CheckPanel.keyPressEvent).
+            if event.text == Key.Escape && panel-open { panel-open = false; pill.grab(); return accept; }
+            if event.text == Key.Escape && update-open { update-open = false; update-pill.grab(); return accept; }
             reject
         }
     }
@@ -149,7 +156,7 @@ export component MainWindow inherits Window {
             height: 32px;
             spacing: 0px;
             alignment: end;
-            if has-update: UpdatePill { y: 2px; p: p; on-accent: on-accent; clicked => { panel-open = false; update-open = !update-open; } }
+            update-pill := UpdatePill { shown: has-update; y: 2px; p: p; on-accent: on-accent; clicked => { panel-open = false; update-open = !update-open; } }
             if has-update: Rectangle { width: 8px; }
             pill := StatusChip {
                 y: 1px;
@@ -170,6 +177,7 @@ export component MainWindow inherits Window {
                 dark: dark;
                 p: p;
                 renamed(name) => { player-renamed(name); }
+                cut(text) => { return name-cut(text); }
             }
         }
         Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }
@@ -200,6 +208,7 @@ export component MainWindow inherits Window {
         show-search: guests-show-search;
         show-more: guests-show-more;
         add-combo-enabled: guests-add-combo-enabled;
+        drag-enabled: guests-drag-enabled;
         empty-icon: guests-empty-icon;
         empty-text: guests-empty-text;
         empty-buttons: guests-empty-buttons;

@@ -104,7 +104,24 @@ export component ListPage inherits Rectangle {
     property <length> menu-y;
     property <string> menu-tag;
     property <string> editing-tag;
+    // What the rename box holds while it is open, so another way out (+, another tag's ✎) keeps it as a click
+    // elsewhere does (ui._new_tag and _edit_tag call _finish_tag_edit first).
+    property <string> editing-text;
     property <bool> new-tag;
+    function finish-edit() {
+        if editing-tag != "" {
+            let tag = editing-tag;
+            editing-tag = "";
+            ListData.rename-tag(tag, editing-text);
+        }
+    }
+    // A tag's row turns into its rename box; a new tag being typed goes (ui._edit_tag: _finish_tag_new(keep=False)).
+    function start-edit(tag: string) {
+        finish-edit();
+        new-tag = false;
+        editing-text = tag;
+        editing-tag = tag;
+    }
 
     background: p.bg;
 
@@ -133,7 +150,7 @@ export component ListPage inherits Rectangle {
                     x: parent.width - self.width;
                     icon: "add";
                     p: p;
-                    clicked => { new-tag = true; editing-tag = ""; }
+                    clicked => { finish-edit(); new-tag = true; }
                 }
                 if new-tag: new-box := Field {
                     x: 4px;
@@ -161,7 +178,7 @@ export component ListPage inherits Rectangle {
                             wash: side-wash;
                             dark: dark;
                             picked => { picked-tag = i; tag-keys.focus(); ListData.tag-chosen(i); }
-                            edit => { new-tag = false; editing-tag = row.tag; }
+                            edit => { start-edit(row.tag); }
                             menu(x, y) => {
                                 if row.tag != "" {
                                     menu-tag = row.tag;
@@ -179,6 +196,7 @@ export component ListPage inherits Rectangle {
                             text: row.tag;
                             p: p;
                             init => { self.grab(); self.select-all(); }
+                            edited(text) => { editing-text = text; }
                             accepted(text) => { editing-tag = ""; tag-keys.focus(); ListData.rename-tag(row.tag, text); }
                             focus-lost(text) => { if editing-tag == row.tag { editing-tag = ""; ListData.rename-tag(row.tag, text); } }
                             cancelled => { editing-tag = ""; tag-keys.focus(); }
@@ -197,6 +215,7 @@ export component ListPage inherits Rectangle {
                     horizontal-stretch: 1;
                     placeholder: "搜索";
                     icon: "search";
+                    clearable: true;
                     p: p;
                     text <=> search;
                     edited(text) => { ListData.search-edited(text); }
@@ -329,8 +348,7 @@ export component ListPage inherits Rectangle {
         key-pressed(event) => {
             if picked-tag >= 0 && picked-tag < tags.length && tags[picked-tag].tag != "" && editing-tag == "" {
                 if event.text == Key.Return || event.text == Key.F2 {
-                    new-tag = false;
-                    editing-tag = tags[picked-tag].tag;
+                    start-edit(tags[picked-tag].tag);
                     return accept;
                 }
                 if event.text == Key.Delete {
@@ -342,11 +360,22 @@ export component ListPage inherits Rectangle {
         }
     }
 
-    // Enter opens the row under the pointer, Delete removes it (ui._list_key).
+    // The row lit is the table's current one (ui._hover_blacklist_row: selectRow): the pointer's, or one moved to
+    // with ↑ ↓ as in a QTableWidget, kept in view. Enter opens it, Delete removes it (ui._list_key).
     keys := FocusScope {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow) && rows.length > 0 {
+                hover = hover < 0 ? 0 : event.text == Key.UpArrow ? max(0, hover - 1) : min(rows.length - 1, hover + 1);
+                if hover * 40px + ListData.table-scroll < 0 {
+                    ListData.table-scroll = -hover * 40px;
+                }
+                if (hover + 1) * 40px + ListData.table-scroll > table.height - 40px {
+                    ListData.table-scroll = table.height - 40px - (hover + 1) * 40px;
+                }
+                return accept;
+            }
             if hover >= 0 && hover < rows.length {
                 if event.text == Key.Return {
                     ListData.edit(rows[hover].index);
@@ -403,10 +432,10 @@ export component ListPage inherits Rectangle {
         width: 140px;
         MenuCard {
             p: p;
-            MenuItem { label: "编辑"; p: p; clicked => { ListData.edit(menu-index); } }
-            MenuItem { label: "复制名字"; p: p; clicked => { ListData.copy-name(menu-index); } }
+            MenuItem { label: "编辑"; icon: "edit"; p: p; clicked => { ListData.edit(menu-index); } }
+            MenuItem { label: "复制名字"; icon: "copy"; p: p; clicked => { ListData.copy-name(menu-index); } }
             MenuLine { p: p; }
-            MenuItem { label: "删除"; danger: true; p: p; clicked => { ListData.delete(menu-index); } }
+            MenuItem { label: "删除"; icon: "delete"; danger: true; p: p; clicked => { ListData.delete(menu-index); } }
         }
     }
     tag-menu := PopupWindow {
@@ -415,9 +444,9 @@ export component ListPage inherits Rectangle {
         width: 120px;
         MenuCard {
             p: p;
-            MenuItem { label: "编辑"; p: p; clicked => { editing-tag = menu-tag; } }
+            MenuItem { label: "编辑"; icon: "edit"; p: p; clicked => { start-edit(menu-tag); } }
             MenuLine { p: p; }
-            MenuItem { label: "删除"; danger: true; p: p; clicked => { ListData.remove-tag(menu-tag); } }
+            MenuItem { label: "删除"; icon: "delete"; danger: true; p: p; clicked => { ListData.remove-tag(menu-tag); } }
         }
     }
 }

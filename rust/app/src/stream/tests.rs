@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::mirror::{fit, place, to_window, Follows, Rect, Spot};
+use super::Watch;
 use super::*;
 
 fn golden() -> Value {
@@ -123,4 +124,25 @@ fn every_page_and_dialog_renders() {
     for path in written {
         assert!(std::fs::metadata(&path).map(|meta| meta.len() > 1000).unwrap_or(false), "{}", path.display());
     }
+}
+
+#[test]
+fn livehime_is_looked_at_at_once_when_the_mode_or_the_game_changes() {
+    use std::time::{Duration, Instant};
+    let (mut watch, start) = (Watch::default(), Instant::now());
+    let at = |ms| start + Duration::from_millis(ms);
+    // At start: at once, whether it is on or not.
+    assert!(watch.due(false, None, at(0)));
+    assert!(!watch.due(false, None, at(5_000)), "off: not looked at again");
+    // 开启: at once, not two seconds later.
+    assert!(watch.due(true, None, at(5_050)));
+    assert!(!watch.due(true, None, at(6_000)));
+    assert!(watch.due(true, None, at(7_050)), "on: every 2 s");
+    // A check finds the game's window: at once.
+    assert!(watch.due(true, Some((100, 200)), at(7_100)));
+    assert!(!watch.due(true, Some((100, 200)), at(7_150)));
+    // 关闭 (or 清空数据): at once, so the row empties.
+    assert!(watch.due(false, Some((100, 200)), at(7_200)));
+    // Off, the game moving changes nothing to look at.
+    assert!(!watch.due(false, Some((300, 200)), at(7_250)));
 }

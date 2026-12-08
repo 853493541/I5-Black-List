@@ -32,9 +32,17 @@ fn the_clear_questions_clear_after_yes() {
     assert!(store.borrow().scans.is_empty(), "清空记录");
     assert!(store.borrow().likes.is_empty(), "清空嘉宾");
     assert!(!store.borrow().entries.is_empty());
+    // A tag picked on 黑名单, one an emptied store still lists: 清空数据 shows every tag again (ui._reset_data).
+    let kept = data::store::settings::Settings::default().tag_catalog();
+    let picked = kept.first().cloned().expect("an emptied store still lists its tags");
+    ui.list.state.borrow_mut().view.tag = picked.clone();
+    ui.refresh();
+    assert_eq!(ui.list.state.borrow().view.tag, picked);
     let left = step(&ui, Yes::Reset.event().unwrap());
     assert_eq!(left, vec![UiEvent::Settings(crate::settings::Action::Reset)], "the runner does the app's side");
     assert!(store.borrow().entries.is_empty(), "清空数据");
+    ui.refresh();
+    assert_eq!(ui.list.state.borrow().view.tag, "", "the 标签 filter goes with the data");
     tidy(&store);
 }
 
@@ -138,13 +146,21 @@ fn guest_dialog_saves_and_deletes_toast_with_undo() {
     guests_undo(&ui);
     assert_eq!(store.borrow().combos.len(), 1, "撤销 puts the 组合 back");
 
-    // A later edit with no 撤销 of its own drops the older one, which would put the edit back too.
+    // An edit within the eight seconds leaves the toast and its 撤销 (ui_likes.edit says nothing); 撤销 then puts
+    // back the list as it was before the 删除, as v1.0.1's did.
     step(&ui, UiEvent::Guests(GuestAction::DeleteGuest(0)));
+    let toast = guests_toast(&ui);
+    assert!(toast.1, "{toast:?}");
     step(&ui, UiEvent::Guests(GuestAction::EditGuest(0)));
     let edit = G::Save { name: "心动星星".into(), nickname: "星星".into(), reason: String::new(), scenes: Scenes::any() };
     step(&ui, UiEvent::GuestEdit(edit));
-    assert_eq!(guests_toast(&ui), (String::new(), false));
-    assert!(ui.guests_undo.borrow().is_none());
+    assert_eq!(guests_toast(&ui), toast, "editing leaves 撤销");
+    step(&ui, UiEvent::Guests(GuestAction::EditCombo(0)));
+    let combo = C::Save { names: vec!["心动小鹿".into(), "心动星星".into()], scenes: Scenes::any() };
+    step(&ui, UiEvent::Combo(combo));
+    assert_eq!(guests_toast(&ui), toast, "so does saving a 组合");
+    guests_undo(&ui);
+    assert_eq!(store.borrow().likes.len(), 2, "撤销 puts the 嘉宾 back");
     tidy(&store);
 }
 

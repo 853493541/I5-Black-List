@@ -333,12 +333,17 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         slint::CloseRequestResponse::HideWindow
     });
     let launches = second_launches(&runner.borrow().log);
-    // 直播模式: 直播姬's state in its row, looked at every 2 s while it is on (ui.py _stream_watch, _check_stream_setup).
+    // 直播模式: 直播姬's state in its row, looked at every 2 s while it is on, and at once when the mode changes or a
+    // check finds the game (ui.py _stream_watch, _check_stream_setup).
     let stream_watch = slint::Timer::default();
     let (watched, stream_pages, mut look) = (runner.clone(), ui.clone(), livehime_look());
-    stream_watch.start(slint::TimerMode::Repeated, Duration::from_millis(stream::WATCH_MS), move || {
+    let mut due = stream::Watch::default();
+    stream_watch.start(slint::TimerMode::Repeated, Duration::from_millis(50), move || {
         let on = !watched.borrow().store.borrow().settings.stream_mode.is_empty();
         let point = watched.borrow().game_point();
+        if !due.due(on, point, std::time::Instant::now()) {
+            return;
+        }
         if let Some(key) = stream_pages.show_livehime(if on { look(point) } else { None }).filter(|key| !key.is_empty()) {
             watched.borrow().log.info(&format!("直播模式 in 直播姬: {key}."));
         }
@@ -388,7 +393,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             ui_wiring::rekey(&mut pumped.borrow_mut(), &mut hotkeys);
         }
         debug_frames.store(pumped.borrow().store.borrow().settings.save_debug_frames, Ordering::Relaxed);
-        pages.set_hotkey_note(&pumped.borrow().hotkey_note());
+        let (check_note, scene_note) = (pumped.borrow().hotkey_note(), pumped.borrow().scene_key_note());
+        pages.set_hotkey_note(&check_note, &scene_note);
         for words in ui_wiring::said() {
             pages.say_settings(&words);
         }

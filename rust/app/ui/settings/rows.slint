@@ -11,7 +11,8 @@ export struct SectionData {
     icon: string,
 }
 
-// One setting. kind: "choice" (a dropdown, its default first), "button" or "danger" (the red 清空).
+// One setting. kind: "choice" (a dropdown, its default first), "button", "primary" (有更新, in the accent color) or
+// "danger" (the red 清空).
 export struct RowData {
     section: string,
     first: bool,
@@ -26,25 +27,63 @@ export struct RowData {
     // The note says something went wrong (检查更新 could not look): underlined, as v1.0.1's warn tone.
     note-warn: bool,
     enabled: bool,
+    // The first row whose control takes the focus: Enter in the catalog goes on to it.
+    lead: bool,
 }
 
 // stub: ui-kit. kit.slint's PlainButton with a clicked callback, until ui-kit gives it one.
 export component ActionButton inherits Rectangle {
     in property <string> label;
     in property <bool> danger;
+    // Filled in the accent color: 有更新 while a version waits (v1.0.1's QPushButton#primary).
+    in property <bool> primary;
     in property <bool> enabled: true;
     in property <Palette> p;
     callback clicked;
+    property <bool> lit: primary && enabled;
     height: 32px;
     width: words.preferred-width + 28px;
     border-radius: 6px;
     border-width: 1px;
-    border-color: danger ? p.danger : touch.has-hover && enabled ? p.accent-line : p.border;
-    background: touch.has-hover && enabled ? p.hover : p.surface;
+    border-color: lit ? (touch.has-hover ? p.accent-hover : p.accent)
+        : danger ? p.danger : touch.has-hover && enabled ? p.accent-line : p.border;
+    background: lit ? (touch.pressed ? p.accent-press : touch.has-hover ? p.accent-hover : p.accent)
+        : touch.has-hover && enabled ? p.hover : p.surface;
     accessible-role: button;
     accessible-label: label;
-    words := Text { text: label; font-size: 14px; color: !enabled ? p.muted : danger ? p.danger : p.text; }
+    // Raised to put the focus here with its ring, as Enter in the catalog does (_enter_settings_section).
+    in property <int> pull;
+    // The keyboard's ring (ui_theme._FocusRing): only for focus that came by Tab.
+    property <bool> ring;
+    changed pull => { if pull > 0 && enabled { keys.focus(); ring = true; } }
+    words := Text { text: label; font-size: 14px; color: lit ? p.on-accent : !enabled ? p.muted : danger ? p.danger : p.text; }
     touch := TouchArea { enabled: enabled; clicked => { root.clicked(); } }
+    // Tab reaches it and Space presses it, as on a Windows button (ui_theme._pointing: Qt.TabFocus); a click gives
+    // it no focus. Enter does not: v1.0.1's 设置 buttons are not auto-default.
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-gained(reason) => { ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { ring = false; }
+        key-released(event) => {
+            if event.text == " " && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        key-pressed(event) => { event.text == " " ? accept : reject }
+    }
+    // _FocusRing.paintEvent: 2 px in the text color (on the accent fill, its own), 3 px inside the edge.
+    if ring && keys.has-focus && enabled: Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: lit ? p.on-accent : p.text;
+    }
 }
 
 export component CatalogRow inherits Rectangle {
@@ -67,6 +106,8 @@ export component CatalogRow inherits Rectangle {
 export component SettingRow inherits Rectangle {
     in property <RowData> data;
     in property <Palette> p;
+    // Enter in the catalog, counted: the lead row's control takes the focus.
+    in property <int> entered;
     callback chosen(string, string);
     callback pressed(string);
     min-height: 56px;
@@ -96,13 +137,17 @@ export component SettingRow inherits Rectangle {
             choices: data.choices;
             value: data.value;
             enabled: data.enabled;
+            pull: data.lead ? entered : 0;
+            controlled: true;
             p: p;
             chosen(v) => { root.chosen(data.key, v); }
         }
         if data.kind != "choice": ActionButton {
             label: data.label;
             danger: data.kind == "danger";
+            primary: data.kind == "primary";
             enabled: data.enabled;
+            pull: data.lead ? entered : 0;
             p: p;
             clicked => { root.pressed(data.key); }
         }

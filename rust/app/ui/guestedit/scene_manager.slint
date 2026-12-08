@@ -29,6 +29,8 @@ export component SceneManagerDialog inherits Window {
     in-out property <int> volume: 100;
     in property <bool> sounding;
     in property <[SceneSongItem]> songs: [{ name: "默认（无声）", chosen: true }];
+    // The row of the one chosen: 0 for 默认.
+    in property <int> chosen-song;
     // Whether the shown 场景 plays anything: its own tune or a song of the player's (音量 works), and whether 默认 does.
     in property <bool> has-sound;
     in property <bool> has-default;
@@ -112,12 +114,16 @@ export component SceneManagerDialog inherits Window {
                     Text { text: "按快捷键，在当前窗口播放勾选的场景"; font-size: 12px; color: p.muted; }
                     // NOTE_LINES (2) lines kept for a note, so the dialog keeps its size as one comes and goes: under
                     // the hint while there is one, at the column's foot while there is none (as Qt lays the room out).
-                    if note != "": Text {
+                    // Muted and underlined: v1.0.1's rowHint in its warn tone.
+                    if note != "": StyledText {
+                        // It wraps in the column, as a Text's word-wrap: its one long line never widens the dialog.
+                        min-width: 0px;
+                        preferred-width: 0px;
                         height: max(2 * 17px, self.preferred-height);
-                        text: note;
-                        font-size: 12px;
-                        color: p.red;
-                        wrap: word-wrap;
+                        text: @markdown("<u>\{note}</u>");
+                        default-font-size: 12px;
+                        default-color: p.muted;
+                        vertical-alignment: top;
                     }
                     // LIST_GAP (12) to the list: this and the column's 4 px on either side.
                     Rectangle { height: 4px; }
@@ -150,46 +156,72 @@ export component SceneManagerDialog inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             // 音量: a press or a drag moves it a step at a time; let go, it is said (a moment of it heard).
-                            Rectangle {
+                            // Tab reaches it, and ← → ↑ ↓, Page Up / Down, Home and End move it, said at once
+                            // (EffectsPage._on_volume: a QSlider).
+                            volume-keys := FocusScope {
                                 width: 180px;
-                                opacity: has-sound ? 1 : 0.45;
-                                accessible-role: slider;
-                                accessible-label: "配乐音量";
-                                accessible-value: volume + "%";
-                                Rectangle { height: 4px; border-radius: 2px; background: p.selected; }
-                                Rectangle {
-                                    x: 0;
-                                    width: (parent.width - 18px) * volume / 100;
-                                    height: 4px;
-                                    border-radius: 2px;
-                                    background: t.field-line;
+                                enabled: has-sound;
+                                key-pressed(event) => {
+                                    if !has-sound {
+                                        return reject;
+                                    }
+                                    let to = event.text == Key.LeftArrow || event.text == Key.DownArrow ? volume - 5
+                                        : event.text == Key.RightArrow || event.text == Key.UpArrow ? volume + 5
+                                        : event.text == Key.PageDown ? volume - 10
+                                        : event.text == Key.PageUp ? volume + 10
+                                        : event.text == Key.Home ? 0
+                                        : event.text == Key.End ? 100 : -1;
+                                    if to == -1 {
+                                        return reject;
+                                    }
+                                    if clamp(to, 0, 100) != volume {
+                                        volume = clamp(to, 0, 100);
+                                        root.volume-set(volume);
+                                    }
+                                    accept
                                 }
                                 Rectangle {
-                                    x: (parent.width - 18px) * volume / 100;
-                                    width: 18px;
-                                    height: 18px;
-                                    border-radius: 9px;
-                                    background: p.accent-wash;
-                                    border-width: 1px;
-                                    border-color: p.border;
-                                }
-                                slide := TouchArea {
-                                    enabled: has-sound;
-                                    mouse-cursor: pointer;
-                                    function at(x: length) -> int {
-                                        return Math.round(max(0, min(1, (x - 9px) / (self.width - 18px))) * 20) * 5;
+                                    width: 180px;
+                                    opacity: has-sound ? 1 : 0.45;
+                                    accessible-role: slider;
+                                    accessible-label: "配乐音量";
+                                    accessible-value: volume + "%";
+                                    Rectangle { height: 4px; border-radius: 2px; background: p.selected; }
+                                    Rectangle {
+                                        x: 0;
+                                        width: (parent.width - 18px) * volume / 100;
+                                        height: 4px;
+                                        border-radius: 2px;
+                                        background: t.field-line;
                                     }
-                                    pointer-event(event) => {
-                                        if (event.kind == PointerEventKind.down) {
-                                            root.volume = self.at(self.mouse-x);
-                                        }
-                                        if (event.kind == PointerEventKind.up) {
-                                            root.volume-set(root.volume);
-                                        }
+                                    Rectangle {
+                                        x: (parent.width - 18px) * volume / 100;
+                                        width: 18px;
+                                        height: 18px;
+                                        border-radius: 9px;
+                                        background: p.accent-wash;
+                                        border-width: volume-keys.has-focus ? 2px : 1px;
+                                        border-color: volume-keys.has-focus ? p.accent : p.border;
                                     }
-                                    moved => {
-                                        if (self.pressed) {
-                                            root.volume = self.at(self.mouse-x);
+                                    slide := TouchArea {
+                                        enabled: has-sound;
+                                        mouse-cursor: pointer;
+                                        function at(x: length) -> int {
+                                            return Math.round(max(0, min(1, (x - 9px) / (self.width - 18px))) * 20) * 5;
+                                        }
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down) {
+                                                volume-keys.focus();
+                                                root.volume = self.at(self.mouse-x);
+                                            }
+                                            if (event.kind == PointerEventKind.up) {
+                                                root.volume-set(root.volume);
+                                            }
+                                        }
+                                        moved => {
+                                            if (self.pressed) {
+                                                root.volume = self.at(self.mouse-x);
+                                            }
                                         }
                                     }
                                 }
@@ -208,83 +240,97 @@ export component SceneManagerDialog inherits Window {
                             }
                         }
                     }
-                    VerticalLayout {
-                        spacing: 4px;
-                        for song[index] in songs: HorizontalLayout {
-                            spacing: 6px;
-                            height: 34px;
-                            Rectangle {
-                                width: 16px;
-                                height: 16px;
-                                y: 9px;
-                                border-radius: 8px;
-                                border-width: 1.2px;
-                                border-color: t.field-line;
-                                if song.chosen: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: p.text; }
-                                accessible-role: radio-button;
-                                accessible-label: song.name;
-                                accessible-checked: song.chosen;
-                                accessible-action-default => { root.choose-song(index); }
-                                TouchArea { clicked => { root.choose-song(index); } }
-                            }
-                            // A long name ends in … so ▶ and ✕ stay in the dialog; never narrower than six "…", and a short
-                            // name (默认) only as wide as it is, its ▶ right after it (ui_effects._SoundName; Slint cuts at
-                            // the end, not the middle).
-                            Text {
-                                text: song.name;
-                                font-size: 14px;
-                                color: p.text;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                min-width: min(self.preferred-width, 6 * 14px);
-                                horizontal-stretch: 0;
-                                TouchArea { clicked => { root.choose-song(index); } }
-                            }
-                            // ▶ plays the row's sound whole, ⏸ while it plays; off while 静音, and on 默认（无声）.
-                            Rectangle {
-                                property <bool> can: !muted && (index > 0 || has-default);
-                                width: 18px;
-                                height: 18px;
-                                y: 8px;
-                                opacity: can ? 1 : 0.4;
-                                border-radius: 9px;
-                                border-width: 1.2px;
-                                border-color: t.field-line;
-                                accessible-role: button;
-                                accessible-label: muted ? "已静音" : song.playing ? "暂停" : song.paused ? "接着播放" : "播放";
-                                accessible-action-default => { if (self.can) { root.listen(index); } }
-                                if !song.playing: Path { x: 6px; y: 5px; width: 7px; height: 8px; fill: t.field-line; commands: "M0 0 L7 4 L0 8 Z"; }
-                                if song.playing: Rectangle {
-                                    width: 7px;
-                                    height: 8px;
-                                    Rectangle { x: 0; width: 2.4px; background: t.field-line; }
-                                    Rectangle { x: 4.6px; width: 2.4px; background: t.field-line; }
+                    // The rows are radio buttons (EffectsPage SoundChoices): Tab reaches the one chosen, and ↑ ↓ choose the
+                    // row above or below, as a click does.
+                    song-keys := FocusScope {
+                        key-pressed(event) => {
+                            if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                                let to = chosen-song + (event.text == Key.UpArrow ? -1 : 1);
+                                if to >= 0 && to < songs.length {
+                                    root.choose-song(to);
                                 }
-                                TouchArea { enabled: parent.can; clicked => { root.listen(index); } }
+                                return accept;
                             }
-                            // The wave's room is kept on a song's row, so nothing moves as it starts.
-                            Rectangle {
-                                width: 30px;
-                                if song.playing: SoundWave { y: 8px; levels: wave-levels; p: p; }
-                            }
-                            if song.own: Rectangle {
-                                width: 18px;
-                                height: 18px;
-                                y: 8px;
-                                accessible-role: button;
-                                accessible-label: "删掉这首";
-                                accessible-action-default => { root.remove-song(index); }
-                                Text { text: "✕"; font-size: 12px; color: gone.has-hover ? p.red : p.muted; }
-                                gone := TouchArea { clicked => { root.remove-song(index); } }
-                            }
-                            Rectangle { }
-                            if index == 0: DialogButton {
-                                label: "上传";
-                                accessible-name: "上传配乐";
-                                opacity: can-upload ? 1 : 0.45;
-                                p: p;
-                                t: t;
-                                clicked => { if (can-upload) { root.upload(); } }
+                            reject
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            for song[index] in songs: HorizontalLayout {
+                                spacing: 6px;
+                                height: 34px;
+                                Rectangle {
+                                    width: 16px;
+                                    height: 16px;
+                                    y: 9px;
+                                    border-radius: 8px;
+                                    border-width: song.chosen && song-keys.has-focus ? 2px : 1.2px;
+                                    border-color: song.chosen && song-keys.has-focus ? p.accent : t.field-line;
+                                    if song.chosen: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: p.text; }
+                                    accessible-role: radio-button;
+                                    accessible-label: song.name;
+                                    accessible-checked: song.chosen;
+                                    accessible-action-default => { root.choose-song(index); }
+                                    TouchArea { clicked => { song-keys.focus(); root.choose-song(index); } }
+                                }
+                                // A long name ends in … so ▶ and ✕ stay in the dialog; never narrower than six "…", and a short
+                                // name (默认) only as wide as it is, its ▶ right after it (ui_effects._SoundName; Slint cuts at
+                                // the end, not the middle).
+                                Text {
+                                    text: song.name;
+                                    font-size: 14px;
+                                    color: p.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    min-width: min(self.preferred-width, 6 * 14px);
+                                    horizontal-stretch: 0;
+                                    TouchArea { clicked => { song-keys.focus(); root.choose-song(index); } }
+                                }
+                                // ▶ plays the row's sound whole, ⏸ while it plays; off while 静音, and on 默认（无声）.
+                                Rectangle {
+                                    property <bool> can: !muted && (index > 0 || has-default);
+                                    width: 18px;
+                                    height: 18px;
+                                    y: 8px;
+                                    opacity: can ? 1 : 0.4;
+                                    border-radius: 9px;
+                                    border-width: 1.2px;
+                                    border-color: t.field-line;
+                                    accessible-role: button;
+                                    accessible-label: muted ? "已静音" : song.playing ? "暂停" : song.paused ? "接着播放" : "播放";
+                                    accessible-action-default => { if (self.can) { root.listen(index); } }
+                                    if !song.playing: Path { x: 6px; y: 5px; width: 7px; height: 8px; fill: t.field-line; commands: "M0 0 L7 4 L0 8 Z"; }
+                                    if song.playing: Rectangle {
+                                        width: 7px;
+                                        height: 8px;
+                                        Rectangle { x: 0; width: 2.4px; background: t.field-line; }
+                                        Rectangle { x: 4.6px; width: 2.4px; background: t.field-line; }
+                                    }
+                                    TouchArea { enabled: parent.can; clicked => { root.listen(index); } }
+                                }
+                                // The wave's room is kept on a song's row, so nothing moves as it starts.
+                                Rectangle {
+                                    width: 30px;
+                                    if song.playing: SoundWave { y: 8px; levels: wave-levels; p: p; }
+                                }
+                                if song.own: Rectangle {
+                                    width: 18px;
+                                    height: 18px;
+                                    y: 8px;
+                                    accessible-role: button;
+                                    accessible-label: "删掉这首";
+                                    accessible-action-default => { root.remove-song(index); }
+                                    Text { text: "✕"; font-size: 12px; color: gone.has-hover ? p.red : p.muted; }
+                                    gone := TouchArea { clicked => { root.remove-song(index); } }
+                                }
+                                Rectangle { }
+                                if index == 0: DialogButton {
+                                    label: "上传";
+                                    accessible-name: "上传配乐";
+                                    opacity: can-upload ? 1 : 0.45;
+                                    p: p;
+                                    t: t;
+                                    clicked => { if (can-upload) { root.upload(); } }
+                                }
                             }
                         }
                     }

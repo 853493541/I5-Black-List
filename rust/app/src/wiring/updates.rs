@@ -115,6 +115,22 @@ mod tests {
         panic!("the look never answered");
     }
 
+    /// UpdateDialog.start: a version already staged in update.new is restarted into, not downloaded again.
+    #[test]
+    fn a_staged_version_is_not_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("app").join(data::update::stage::STAGED);
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::write(staged.join(data::update::stage::VERSION_FILE), "9.9.9").unwrap();
+        let release = Release { version: "9.9.9".into(), url: "a.zip".into(), size: 10, ..Release::default() };
+        let events = install(release, dir.path().join("data"), dir.path().join("app"), Box::new(|| panic!("fetched again")));
+        assert_eq!(events.iter().collect::<Vec<_>>(), vec![Install::Staged]);
+        // Another version waiting there is no help: that one is downloaded.
+        let other = Release { version: "9.9.10".into(), url: "a.zip".into(), size: 10, ..Release::default() };
+        let events = install(other, dir.path().join("data"), dir.path().join("app"), Box::new(|| Box::new(Missing)));
+        assert!(matches!(events.iter().last(), Some(Install::Failed(_))));
+    }
+
     #[test]
     fn a_download_that_fails_says_so_and_stages_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -200,6 +216,11 @@ pub enum Install {
 /// Downloads `release` into `<data>/updates` and stages it in the release folder, on a thread of its own.
 pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, connect: Connect) -> Receiver<Install> {
     let (sender, events) = channel();
+    // Already downloaded and not yet restarted into: restart now, with nothing fetched again (UpdateDialog.start).
+    if data::update::stage::staged_version(Some(&install_root)) == release.version {
+        let _ = sender.send(Install::Staged);
+        return events;
+    }
     let _ = std::thread::Builder::new().name("UpdateDownload".into()).spawn(move || {
         let mut http = connect();
         let progress_to = sender.clone();

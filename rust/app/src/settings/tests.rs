@@ -79,6 +79,7 @@ fn rows_follow_the_state() {
     assert!(general[0].enabled && general[0].first && !general[1].first);
     let about = rows::rows(&state, "about");
     assert_eq!((about[0].description.as_str(), about[0].label, about[0].note.as_str()), ("当前版本 2.3.4", "有更新", "已是最新版本"));
+    assert_eq!(about[0].kind, "primary", "有更新 in the accent color (ui._show_update_button)");
     assert!(!rows::rows(&fresh(), "general")[0].enabled, "开机启动 grayed where it cannot be set");
 }
 
@@ -213,4 +214,59 @@ fn the_setup_card_is_set_in_the_app_font() {
     card.set_font_family("Arial".into());
     model::show_setup(&card, &SetupModel::default());
     assert_eq!(card.get_font_family().as_str(), crate::shell::font_family(), "Microsoft YaHei on Windows, which has no Noto");
+}
+
+/// ui._show_update_button: 有更新 is the primary button, filled in the accent color, where 检查更新 is a plain one.
+#[test]
+fn a_waiting_version_fills_the_update_button_with_the_accent() {
+    render::init();
+    let page = SettingsPreview::new().unwrap();
+    page.set_section("about".into());
+    let accent = |waiting: bool| {
+        let mut state = fresh();
+        state.update_waiting = waiting;
+        model::show_settings(&page, &state);
+        let (rgb, _, _) = render::draw(&page, 900, 560, 1.0).unwrap();
+        if let (true, Ok(path)) = (waiting, std::env::var("UPDATE_BUTTON_SHOT")) {
+            render::save(std::path::Path::new(&path), &rgb, 900, 560).unwrap();
+        }
+        rgb.chunks(3).filter(|px| *px == [0x12, 0x32, 0x5a]).count()
+    };
+    let (plain, waiting) = (accent(false), accent(true));
+    assert!(waiting >= plain + 1500, "有更新 is not filled: {plain} accent pixels before, {waiting} with a version waiting");
+}
+
+/// ui_setup.SetupCheck.fail: why 环境测试 did not pass is red and underlined (QLabel#setupMessage).
+#[test]
+fn the_setup_cards_failure_is_underlined() {
+    render::init();
+    let card = SetupWindow::new().unwrap();
+    let mut setup = SetupModel::default();
+    setup.start();
+    setup.fail(0, "");
+    model::show_setup(&card, &setup);
+    let (plain, w, _) = render::draw(&card, 900, 560, 1.0).unwrap();
+    setup.fail(0, "截屏失败，再试一次");
+    model::show_setup(&card, &setup);
+    let (said, _, h) = render::draw(&card, 900, 560, 1.0).unwrap();
+    if let Ok(path) = std::env::var("SETUP_FAIL_SHOT") {
+        render::save(std::path::Path::new(&path), &said, w, h).unwrap();
+    }
+    let red = |px: &[u8]| px.iter().zip([0xc2, 0x3b, 0x2e]).all(|(a, b)| a.abs_diff(b) <= 24);
+    // The longest line of red across the picture: the message's underline is one; nothing else on the card is.
+    let longest = |rgb: &[u8]| {
+        (0..h)
+            .map(|y| {
+                (0..w).fold((0, 0), |(run, best), x| {
+                    let at = ((y * w + x) * 3) as usize;
+                    let run = if red(&rgb[at..at + 3]) { run + 1 } else { 0 };
+                    (run, best.max(run))
+                }).1
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    assert!(longest(&plain) < 40, "red lines without a message: {}", longest(&plain));
+    let longest = longest(&said);
+    assert!(longest >= 80, "no underline under the message: the longest red line is {longest} px");
 }

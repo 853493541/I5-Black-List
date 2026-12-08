@@ -94,10 +94,22 @@ export component DialogButton inherits Rectangle {
     in property <string> kind: "plain";
     in property <string> glyph;
     in property <bool> enabled: true;
+    // Held down, it clicks again and again (QAbstractButton.setAutoRepeat: after 300 ms, every 100 ms), and once
+    // more as it is let go.
+    in property <bool> repeat;
     in property <Palette> p;
     in property <Tones> t;
     callback clicked();
     property <bool> hot: touch.has-hover && enabled;
+    property <int> repeats;
+    Timer {
+        running: repeat && touch.pressed && enabled;
+        interval: repeats == 0 ? 300ms : 100ms;
+        triggered => {
+            repeats += 1;
+            root.clicked();
+        }
+    }
     height: 32px;
     horizontal-stretch: 0;
     border-radius: 6px;
@@ -122,6 +134,11 @@ export component DialogButton inherits Rectangle {
     }
     touch := TouchArea {
         enabled: enabled;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                repeats = 0;
+            }
+        }
         clicked => { root.clicked(); }
     }
 }

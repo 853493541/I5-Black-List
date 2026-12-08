@@ -449,6 +449,8 @@ pub fn connect(window: &MainWindow, act: impl Fn(ShellAction) + 'static) {
     window.on_update_clicked(move || a(ShellAction::OpenUpdate));
     let a = act.clone();
     let weak = window.as_weak();
+    // The box takes 64 characters at most, as v1.0.1's setMaxLength(64).
+    window.on_name_cut(|text| text.chars().take(data::store::text::MAX_NAME).collect::<String>().into());
     window.on_player_renamed(move |name| {
         let name = stored_player_name(&name);
         if let Some(window) = weak.upgrade() {
