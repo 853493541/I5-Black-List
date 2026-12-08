@@ -1446,11 +1446,24 @@ fn settings_is_worked_by_the_keyboard() {
     assert!(changed(&before, &picture(&ui)) >= 40, "the dropdown has its ring");
     // ↓, or ↑ where its choice is already the last: it steps, with no list, and stops at the ends (QComboBox).
     let up = named(Key::UpArrow);
+    let first = {
+        use slint::Model;
+        let rows = ui.window.get_settings_general_rows();
+        rows.iter().find(|row| row.lead).expect("a lead row").key.to_string()
+    };
+    // On Windows the first is 开机启动, which shows what Windows' Run entry says: only the app's runner changes that
+    // (ui_wiring::autostart), not these pages alone, so there the keys are tried on the next dropdown, 关闭窗口时.
+    let lead = if first == crate::settings::rows::AUTOSTART {
+        press(&ui, &tab);
+        crate::settings::rows::CLOSE_MODE.to_string()
+    } else {
+        first
+    };
     let shown = |ui: &MainUi| {
         use slint::Model;
         let rows = ui.window.get_settings_general_rows();
-        let lead = rows.iter().find(|row| row.lead).expect("a lead row");
-        (lead.key.to_string(), lead.value.to_string())
+        let row = rows.iter().find(|row| row.key == lead.as_str()).expect("the dropdown the keys are on");
+        (row.key.to_string(), row.value.to_string())
     };
     let (lead, was) = shown(&ui);
     let (mut toward, mut back) = (&down, &up);
