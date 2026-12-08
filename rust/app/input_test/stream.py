@@ -5,9 +5,10 @@ r"""直播模式 as 直播姬 sees it: 直播画面 captured by Windows Graphics
 No 直播姬 (Bilibili) here: the app's own `--wgc-watch <hwnd> <seconds>` captures 直播画面 the way 直播姬's 窗口捕获
 does (CreateForWindow, a frame pool, a session started before the check and kept running) and prints a line every
 half second: frames so far, the frame's size, how many pixels are red and the box round them.
-Two cases, each a fresh app with 直播模式 on in an APPDATA of its own, Notepad in front, Alt+1:
+Three cases, each a fresh app with 直播模式 on in an APPDATA of its own, Notepad in front, Alt+1:
   full      the sample lobby full-screen
   windowed  the lobby in a 1600x900 window with a title bar (MuMu windowed)
+  card-off  as full, with 设置 › 直播画面 不显示
 Each case asserts:
   opens          直播画面 is up once the app starts, and its taskbar button is as meant: none on Windows 11
                  (build 22000 on), kept on Windows 10 (Windows 10 captures only a window with one)
@@ -17,6 +18,7 @@ Each case asserts:
   where          the red lies where the game is in 直播画面 (the game's place in its window, fitted as 直播姬 shows
                  it), not over the whole picture when the game is windowed
   stays          a close asked from outside (WM_CLOSE, as the taskbar's 关闭窗口) leaves it open
+And once, after the cases: the full case's capture has the 黑名单 card (its light names and edge), the card-off one not.
 Silent.
 """
 
@@ -48,8 +50,9 @@ def build() -> int:
     return version.build
 
 
-def streaming_app(exe: Path, home: Path) -> App:
-    """check_visible's App with 直播模式 on (its guide already seen) and 示例坏人 on 黑名单, before the exe starts."""
+def streaming_app(exe: Path, home: Path, card_off: bool = False) -> App:
+    """check_visible's App with 直播模式 on (its guide already seen) and 示例坏人 on 黑名单, before the exe starts;
+    `card_off`: 设置 › 直播画面 不显示 (viewers get the ring alone, as in v1.0.1)."""
     original = subprocess.Popen
 
     def popen_streaming(*args, **kwargs):  # noqa: ANN002, ANN003
@@ -58,6 +61,8 @@ def streaming_app(exe: Path, home: Path) -> App:
         settings = home / "BlackListDetect-RustPreview" / "settings.json"
         data = json.loads(settings.read_text(encoding="utf-8"))
         data.update(stream_mode="on", stream_guided=True)
+        if card_off:
+            data["stream_card"] = "off"
         settings.write_text(json.dumps(data), encoding="utf-8")
         # 示例坏人 (in the sample lobby) on 黑名单 with a tag, so the check finds a 黑名单 player: the red glow, the ring and
         # the card viewers see (玩家一 and 炸房).
@@ -139,6 +144,33 @@ def drawn(hwnd: int, path: Path) -> tuple[int, tuple[int, int, int, int] | None,
     return len(pixels) * 16, (min(xs), min(ys), max(xs) + 4, max(ys) + 4), (width, height)
 
 
+def light(path: Path) -> tuple[int, tuple[int, int, int, int] | None]:
+    """The light pixels in a captured picture (every 2nd pixel, counted x4) and the box round them: the 黑名单 card's
+    cream names and gold edge; the glow and the ring are red, the card itself dark red."""
+    from PIL import Image
+
+    picture = Image.open(path).convert("RGB")
+    width, height = picture.size
+    pixels = [(x, y) for y in range(0, height, 2) for x in range(0, width, 2)
+              if (p := picture.getpixel((x, y)))[0] > 200 and p[1] > 150]
+    if not pixels:
+        return 0, None
+    xs, ys = [p[0] for p in pixels], [p[1] for p in pixels]
+    return len(pixels) * 4, (min(xs), min(ys), max(xs) + 2, max(ys) + 2)
+
+
+def card_shown(report: Path) -> None:
+    """设置 › 直播画面: by default viewers get the 黑名单 card (玩家一 and its tag, light on dark red) beside the ring; with
+    不显示 the ring alone. Told apart by the light pixels of the two full-screen captures."""
+    shown, hidden = report / "full-stream.png", report / "card-off-stream.png"
+    if not (shown.exists() and hidden.exists()):
+        record("the card shows by default and not with 不显示", False, f"pictures missing: {shown.exists()=} {hidden.exists()=}")
+        return
+    (with_card, box), (without, box_off) = light(shown), light(hidden)
+    record("the card shows by default and not with 不显示", with_card > without + 300,
+           f"light pixels: {with_card} by default (box {box}), {without} with 不显示 (box {box_off})")
+
+
 def control_frames(exe: Path, notepad) -> bool:
     """Whether Windows gives frames of Notepad's window here (a control for 直播画面's capture)."""
     hwnd = next(iter(windows_of(notepad.pid)), 0)
@@ -169,11 +201,11 @@ def client_on_screen(hwnd: int) -> tuple[int, int, int, int]:
     return corner.x, corner.y, corner.x + r.right, corner.y + r.bottom
 
 
-def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, windowed: bool) -> None:
+def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, windowed: bool, card_off: bool = False) -> None:
     lobby = Windowed(root) if windowed else root
     if windowed:
         root.tk.withdraw()
-    app = streaming_app(exe, work / case)
+    app = streaming_app(exe, work / case, card_off)
     watch = None
     try:
         record(f"{case}: starts, hotkeys registered", app.wait(r"Hotkeys registered", 30, root) is not None, tail(app)[-200:])
@@ -288,14 +320,15 @@ def main() -> int:
     root = Lobby()
     notepad = subprocess.Popen(["notepad.exe"])
     try:
-        for case, windowed in (("full", False), ("windowed", True)):
+        for case, windowed, card_off in (("full", False, False), ("windowed", True, False), ("card-off", False, True)):
             try:
-                run(case, exe, work, report, root, notepad, windowed)
+                run(case, exe, work, report, root, notepad, windowed, card_off)
             except Exception as error:  # noqa: BLE001
                 record(f"{case}: ran to the end", False, f"{type(error).__name__}: {error}")
             time.sleep(1)
     finally:
         notepad.kill()
+    card_shown(report)
     failed = [name for name, ok, _ in results if not ok]
     summary = f"{len(results) - len(failed)} passed, {len(failed)} failed"
     print(summary + (f": {failed}" if failed else ""))
