@@ -212,7 +212,7 @@ fn wgc_grab(args: &[String]) -> ExitCode {
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         // Opaque, as 直播姬 shows it: what the window leaves clear is black.
-        let rgb: Vec<u8> = frame.rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        let rgb: Vec<u8> = frame.rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b, 255]).collect();
         encoder.write_header().and_then(|mut writer| writer.write_image_data(&rgb)).map_err(|error| error.to_string())
     });
     match saved {
