@@ -9,7 +9,8 @@ that key. Nothing public is read or written: players' copies never look at that 
 
 Then proves it with the kit, in folders of its own (APPDATA points into out/work, so no real data folder is used):
 a data folder filled by v1.0.1's own code (300 黑名单 names with 标签 and 原因, 25 嘉宾 with 昵称 and 场景, 组合,
-记录, a 场景's own song, settings away from their defaults); v1.0.1 started and timed; the kit's feed started and
+记录, a 场景's own song, settings away from their defaults), and again with a big 嘉宾 list (400 嘉宾, 80 组合, songs),
+read back after the update by v1.0.1's code and by 2.0's own store code (--store-dump); v1.0.1 started and timed; the kit's feed started and
 v1.0.1's own updater run in v1.0.1's own runtime (fetch, download, stage, as 更新 does); the real launcher lays it
 over and starts 2.0; the data read back with v1.0.1's own code. Also: a damaged download is refused, an update
 stopped halfway is ignored, a 2.0 that fails to start puts v1.0.1 back with the data as it was, and the copy of the
@@ -142,12 +143,9 @@ while ($listener.IsListening) {
 }
 """
 
-FEED_BAT = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0serve.ps1\"\r\n"
-
-# The test copy keeps its data in the kit (test-data), filled once with a copy of the player's own data folder.
-START_BAT = """@echo off\r
-chcp 65001 >nul\r
-set "REAL=%APPDATA%\\BlackListDetect"\r
+# The test copy keeps its data in the kit (test-data), filled once with a copy of the player's own data folder. Opened
+# without the feed, v1.0.1 cannot see 2.0 (its updater reads only the kit's feed), so the lists go in first.
+OPEN_LINES = """set "REAL=%APPDATA%\\BlackListDetect"\r
 set "APPDATA=%~dp0test-data"\r
 if not exist "%APPDATA%\\BlackListDetect" (\r
   mkdir "%APPDATA%\\BlackListDetect"\r
@@ -157,29 +155,56 @@ if not exist "%APPDATA%\\BlackListDetect" (\r
 start "" "%~dp0BlackListDetect\\模仿者小工具.exe"\r
 """
 
+START_BAT = "@echo off\r\nchcp 65001 >nul\r\n" + OPEN_LINES
+
+# Step 2 in one click: waits until the test copy is closed (v1.0.1 must be restarted to look for the update), starts
+# the feed in a window of its own, waits until it answers, then opens the test copy, which finds 2.0 and updates.
+UPDATE_BAT = """@echo off\r
+chcp 65001 >nul\r
+set "KIT=%~dp0BlackListDetect"\r
+:wait\r
+powershell -NoProfile -Command "if (Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($env:KIT) }) { exit 1 }"\r
+if errorlevel 1 (\r
+  echo The test copy is still running. Quit it first: right-click its tray icon, then 退出. Waiting...\r
+  timeout /t 3 /nobreak >nul\r
+  goto wait\r
+)\r
+start "Test update feed" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0serve.ps1"\r
+powershell -NoProfile -Command "$end=(Get-Date).AddSeconds(30); while ((Get-Date) -lt $end) { try { Invoke-WebRequest 'http://localhost:8765/853493541/I5-Black-List/releases/latest/download/version.json' -UseBasicParsing -TimeoutSec 2 | Out-Null; exit 0 } catch { Start-Sleep 1 } }; exit 1"\r
+if errorlevel 1 (\r
+  echo The test feed did not start. Close this window and try again.\r
+  pause\r
+  exit /b 1\r
+)\r
+echo Test feed is on. Opening the test copy: it finds 2.0 and updates itself.\r
+""" + OPEN_LINES
+
 README = """Private upgrade test kit: v1.0.1 -> 2.0 (nothing public involved)
 
 What is inside
-- BlackListDetect\\   the v1.0.1 release exactly as players have it, except its updater looks at a feed on this
-                      PC (http://localhost:8765/) and trusts this kit's own test key.
-- feed\\              the 2.0 update, signed with that test key.
-- 1 start test feed.bat     serves feed\\ on this PC only. Leave its window open while you test.
-- 2 open test copy.bat      opens the test copy. The first time, it copies your data folder into test-data\\;
-                            the test copy only ever uses that copy, never your own data.
-- test-data\\        made on first use: the test copy's data.
+- BlackListDetect\\       the v1.0.1 release exactly as players have it, except its updater looks only at a feed
+                          on this PC (http://localhost:8765/) and trusts this kit's own test key.
+- feed\\                  the 2.0 update, signed with that test key.
+- 1 open test copy.bat    opens the test copy as v1.0.1. The first time, it copies your data folder into
+                          test-data\; the test copy only ever uses that copy, never your own data. It stays
+                          v1.0.1 here, because the feed is not on yet.
+- 2 update to 2.0.bat     turns the feed on and opens the test copy again: it finds 2.0 and updates itself.
+- test-data\\            made on first use: the test copy's data.
 
 Steps
 1. Quit your normal app (tray icon, 退出): only one copy can run at a time.
 2. Unzip this kit to any folder, e.g. your desktop.
-3. Double-click "1 start test feed.bat" and leave the window open.
-4. Double-click "2 open test copy.bat". v1.0.1 opens with a copy of your lists.
-5. In the test copy click 更新 when it offers 2.0, as a player would. It restarts as 2.0.
-6. Check your 黑名单, 嘉宾, 组合, 记录 and settings in 2.0.
-7. Done: close the test copy and the feed window, then open your normal app once (if 开机启动 is on, this
-   points it back at your normal app).
+3. Double-click "1 open test copy.bat". v1.0.1 opens with a copy of your lists. Load or add any lists you want
+   to test now (黑名单, 嘉宾, 组合, 场景 songs), then quit it: tray icon, 退出.
+4. Double-click "2 update to 2.0.bat". It opens the test copy, which updates itself to 2.0 (click 更新 if it
+   asks) and restarts as 2.0.
+5. Check your 黑名单, 嘉宾, 组合, 记录 and settings in 2.0.
+6. Done: close the test copy and the "Test update feed" window, then open your normal app once (if 开机启动 is
+   on, this points it back at your normal app).
 
-Always open the test copy with the .bat (opening its exe directly would use your real data folder).
-The test copy's 2.0 never updates itself: it only trusts the kit's key, and nothing newer is in the feed.
+Always open the test copy with the .bat files (opening its exe directly would use your real data folder).
+To start over with v1.0.1, unzip the kit again into a new folder.
+The test copy's 2.0 never updates itself again: it only trusts the kit's key, and nothing newer is in the feed.
 """
 
 
@@ -194,12 +219,13 @@ EXTREME_README = """Extreme lists: three big 批量导入 pastes, written the wa
 
 With them all pasted, the test copy's 黑名单 has 2,605 more names than before.
 
-Steps, in the test copy (v1.0.1, opened with "2 open test copy.bat"), before you click 更新:
+Steps, in the test copy (v1.0.1, opened with "1 open test copy.bat"), before "2 update to 2.0.bat":
 1. Open "1 two thousand names.txt" in Notepad, press Ctrl+A then Ctrl+C.
 2. In the test copy: 黑名单, then 批量导入. Paste with Ctrl+V and click 导入.
    If it then offers 标签, click 导入 again.
 3. Do the same with file 2, then file 3.
-4. Click 更新 and let it restart as 2.0. The 黑名单 should show the same names and notes.
+4. Quit the test copy (tray icon, 退出), then double-click "2 update to 2.0.bat" and let it restart as 2.0.
+   The 黑名单 should show the same names and notes.
 """
 
 
@@ -209,8 +235,8 @@ def make_kit(kit: Path, v1_root: Path, extreme: Path | None = None) -> None:
         shutil.copytree(extreme, kit / "extreme lists", ignore=shutil.ignore_patterns("*.md"))
         (kit / "extreme lists" / "README.txt").write_text(EXTREME_README, encoding="utf-8-sig")
     (kit / "serve.ps1").write_text(SERVE_PS1, encoding="utf-8-sig")
-    (kit / "1 start test feed.bat").write_bytes(FEED_BAT.encode("ascii"))
-    (kit / "2 open test copy.bat").write_bytes(START_BAT.encode("utf-8"))
+    (kit / "1 open test copy.bat").write_bytes(START_BAT.encode("utf-8"))
+    (kit / "2 update to 2.0.bat").write_bytes(UPDATE_BAT.encode("utf-8"))
     (kit / "README.txt").write_text(README, encoding="utf-8-sig")
 
 
@@ -513,6 +539,147 @@ def extreme_scenario(work: Path, kit: Path, v1: "V1Runtime", extreme: Path, repo
         report["extreme"]["difference"] = {k: [len(before[k]), len(after[k])] for k in keys if before[k] != after.get(k)}
 
 
+def rust_reads(store_dump: Path, data: Path, copy: Path, env: dict) -> dict:
+    """What 2.0's own store code (rust/data/examples/store_dump.rs) reads from a copy of the data folder."""
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(data, copy)
+    result = copy.parent / f"{copy.name}.json"
+    run = subprocess.run([str(store_dump), str(copy), str(result)], env=env, capture_output=True, timeout=120)
+    if run.returncode or not result.is_file():
+        raise SystemExit(f"store_dump failed ({run.returncode}): {run.stderr.decode('utf-8', 'replace')[-600:]}")
+    return json.loads(result.read_text(encoding="utf-8"))
+
+
+def songs(sounds: dict) -> dict:
+    """Each 场景's own 音量, songs and chosen song, as v1.0.1 holds them and as 2.0 saves them (the chosen song's
+    fields copied beside, for v0.9.15, left out)."""
+    keep = ("file", "name", "start", "length")
+    return {key: {"volume": entry.get("volume", 100), "chosen": entry.get("chosen", ""),
+                  "songs": [{k: song.get(k) for k in keep} for song in entry.get("songs") or []]}
+            for key, entry in sounds.items() if entry.get("songs") or entry.get("volume", 100) != 100}
+
+
+def same_in_2_0(v1: dict, v2: dict) -> dict[str, bool]:
+    """v1.0.1's reading of a data folder against 2.0's, part by part."""
+    same = {key: v1[key] == v2[key] for key in ("entries", "likes", "combos", "me")}
+    same["scene_songs_and_volume"] = songs(v1["settings"]["scene_sounds"]) == songs(v2["scene_sounds"])
+    same["player_name_and_quick_scene"] = (v1["settings"]["player_name"], v1["settings"]["quick_scene"]) == (
+        v2["player_name"], v2["quick_scene"])
+    same["no_warning"] = not v2["warning"]
+    return same
+
+
+def guests_scenario(work: Path, kit: Path, v1: "V1Runtime", store_dump: Path | None, report: dict, checks: dict) -> None:
+    """A big 嘉宾 list (v1.0.1's own code adds 400 嘉宾 with every 场景, 随机 and 不放, 80 组合, three songs on five 场景
+    with their 音量, and 我's 场景, on top of the filled data), then the update: v1.0.1's code reads every 嘉宾 and 组合
+    back the same, and so does 2.0's own store code (store_dump), on the folder as 2.0 left it."""
+    root, data, env, _filled = fresh(work, "guests", kit, v1)
+    added = v1.run("guests", str(data), env=env)
+    before = v1.run("dump", str(data), env=env)
+    before_files = tree(data)
+    big = report["guests"] = {"added": added, "likes": len(before["likes"]), "combos": len(before["combos"]),
+                              "songs": sum(len(e.get("songs") or []) for e in before["settings"]["scene_sounds"].values()),
+                              "likes_json_bytes": (data / "likes.json").stat().st_size}
+    checks["guests_v1_holds_the_big_list"] = big["likes"] == 425 and big["combos"] == 82 and not before["warning"]
+    if store_dump:
+        big["v2_reads_before_update"] = same_in_2_0(before, rust_reads(store_dump, data, work / "guests-copy-before", env))
+    feed = Feed(kit)
+    try:
+        updated = v1.run("update", str(root), str(work / "downloads-guests"), env=env, root=root)
+    finally:
+        feed.stop()
+    checks["guests_v1_offered_2_0"] = updated.get("staged") == VERSION
+    first = start_and_measure(root, env)
+    checks["guests_v2_started_after_update"] = first.get("shown_s") is not None and wait_for(
+        lambda: not (root / "update.check").exists() and only_exe_in_runtime(root), 180)
+    stop_app(root)
+    big["v2_start"] = start_and_measure(root, env)
+    stop_app(root)
+    after = v1.run("dump", str(data), env=env)
+    after_files = tree(data)
+    keys = ("entries", "likes", "combos", "me", "scans", "settings")
+    checks["guests_read_back_the_same_in_v1_code"] = {k: after[k] for k in keys} == {k: before[k] for k in keys} and not after["warning"]
+    checks["guests_no_data_file_removed"] = not (set(before_files) - set(after_files))
+    big["files_changed_by_2_0"] = sorted(rel for rel in after_files if before_files.get(rel) != after_files[rel])
+    if not checks["guests_read_back_the_same_in_v1_code"]:
+        big["difference"] = [k for k in keys if before[k] != after.get(k)]
+    if store_dump:
+        big["v2_reads_after_update"] = same_in_2_0(before, rust_reads(store_dump, data, work / "guests-copy-after", env))
+        checks["guests_2_0_reads_every_guest_combo_and_song"] = all(big["v2_reads_after_update"].values())
+    else:
+        big["v2_reads_after_update"] = "not run: no --store-dump"
+
+
+def window_up(root: Path) -> bool:
+    """The app under root shows its main window."""
+    pids = set()
+    for proc in app_procs(root):
+        pids.add(proc.pid)
+        try:
+            pids |= {child.pid for child in proc.children(recursive=True)}
+        except psutil.NoSuchProcess:
+            pass
+    return any(w >= 400 and h >= 300 for w, h in windows_of(pids))
+
+
+def feed_answers() -> bool:
+    import urllib.request
+
+    try:
+        urllib.request.urlopen(f"{FEED}{GH_REPO}/releases/latest/download/version.json", timeout=2).read()
+        return True
+    except OSError:
+        return False
+
+
+def kit_steps_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, checks: dict) -> None:
+    """The kit's README steps as a player does them, with the .bat files, in a kit folder with Chinese and a space and a
+    player's own data folder holding a big 嘉宾 list: "1 open test copy.bat" copies the lists and opens v1.0.1, which stays
+    v1.0.1 (the feed is off); "2 update to 2.0.bat" waits while the test copy runs, then turns the feed on and opens it,
+    and it updates itself to 2.0 with the lists. Quitting from the tray is stood in for by ending the process."""
+    base = work / "kit-steps"
+    copy = base / "升级 测试"
+    shutil.copytree(kit, copy, ignore=shutil.ignore_patterns("extreme lists", "test-data"))
+    own = base / "AppData" / FOLDER
+    own.mkdir(parents=True)
+    env = env_for(base)
+    v1.run("fill", str(own), env=env)
+    v1.run("guests", str(own), env=env)
+    keys = ("entries", "likes", "combos", "me", "settings")
+    mine = v1.run("dump", str(own), env=env)
+    root, test = copy / FOLDER, copy / "test-data" / FOLDER
+    steps = report["kit_steps"] = {}
+    feed_procs = lambda: [p for p in psutil.process_iter(["cmdline"]) if "serve.ps1" in " ".join(p.info["cmdline"] or [])]  # noqa: E731
+    second = None
+    try:
+        subprocess.run(["cmd", "/c", str(copy / "1 open test copy.bat")], env=env, timeout=120, capture_output=True)
+        steps["step1_window_s"] = wait_for(lambda: window_up(root), 180)
+        time.sleep(30)  # v1.0.1 looks for an update as it opens; with the feed off it finds none
+        steps["step1_staged"] = [n for n in ("update.new", "update.part", "update.check") if (root / n).exists()]
+        copied = v1.run("dump", str(test), env=env) if test.is_dir() else {}
+        checks["kit_step1_opens_v1_0_1_with_the_lists"] = bool(steps["step1_window_s"]) and not steps["step1_staged"] and (
+            not only_exe_in_runtime(root)) and {k: copied.get(k) for k in keys} == {k: mine[k] for k in keys}
+        second = subprocess.Popen(["cmd", "/c", str(copy / "2 update to 2.0.bat")], env=env,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(10)
+        checks["kit_step2_waits_while_the_test_copy_runs"] = second.poll() is None and not feed_answers()
+        stop_app(root)
+        started = time.monotonic()
+        updated = wait_for(lambda: only_exe_in_runtime(root) and not (root / "update.check").exists() and window_up(root), 300)
+        steps["step2_to_2_0_window_s"] = round(time.monotonic() - started, 1) if updated else None
+        stop_app(root)
+        after = v1.run("dump", str(test), env=env)
+        checks["kit_step2_updates_to_2_0_with_the_lists"] = updated and {k: after[k] for k in keys} == {k: mine[k] for k in keys}
+        steps["lists"] = {"entries": len(mine["entries"]), "likes": len(mine["likes"]), "combos": len(mine["combos"])}
+        steps["own_data_untouched"] = v1.run("dump", str(own), env=env)["likes"] == mine["likes"]
+    finally:
+        stop_app(root)
+        for proc in feed_procs():
+            kill_tree(proc.pid)
+        if second and second.poll() is None:
+            kill_tree(second.pid)
+
+
 def write_report(out: Path, report: dict, checks: dict) -> list[str]:
     """out/report.json and out/report.md; returns the checks that failed."""
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -538,6 +705,13 @@ def write_report(out: Path, report: dict, checks: dict) -> list[str]:
         for label, key_name in (("Start to window (s)", "shown_s"), ("Memory, working set (MB)", "working_set_mb"),
                                 ("Memory, private (MB)", "private_mb"), ("CPU at rest (%)", "idle_cpu_percent")):
             lines.append(f"| {label} | {big['v1_start'].get(key_name)} | {big['v2_start'].get(key_name)} |")
+    if "kit_steps" in report:
+        lines += ["", f"Kit steps with the .bat files: {report['kit_steps']}"]
+    if "guests" in report:
+        g = report["guests"]
+        lines += ["", f"Big 嘉宾 list: {g['likes']} 嘉宾, {g['combos']} 组合, {g['songs']} songs ({g['likes_json_bytes'] / 1e3:.0f} KB), "
+                  f"2.0's own store code after the update: {g['v2_reads_after_update']}; 2.0 start {g['v2_start'].get('shown_s')} s; "
+                  f"files 2.0 rewrote: {g['files_changed_by_2_0']}"]
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print(json.dumps({k: v for k, v in report.items() if k not in ("update_step", "damaged_download")}, ensure_ascii=False, indent=1)[:20000])
@@ -560,6 +734,8 @@ def kit_check(args: argparse.Namespace) -> int:
     shutil.copytree(kit / FOLDER, pristine)
     v1 = V1Runtime(pristine, work)
     update_scenario(work, kit, v1, report, checks)
+    guests_scenario(work, kit, v1, args.store_dump, report, checks)
+    kit_steps_scenario(work, kit, v1, report, checks)
     if args.extreme:
         extreme_scenario(work, kit, v1, args.extreme, report, checks)
     bad_checks = write_report(out, report, checks)
@@ -577,8 +753,12 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--extreme", type=Path, help="tests/fixtures/extreme: also update with these 批量导入 pastes in, "
                         "and put them in the kit")
+    parser.add_argument("--store-dump", type=Path, help="store_dump.exe (rust/data/examples/store_dump.rs): also read the big "
+                        "嘉宾 list with 2.0's own store code")
     args = parser.parse_args()
     out = args.out.resolve()
+    if args.store_dump:
+        args.store_dump = args.store_dump.resolve()
     if args.extreme:
         args.extreme = args.extreme.resolve()
     if args.kit:
@@ -603,6 +783,8 @@ def main() -> int:
     v1 = V1Runtime(pristine, work)
 
     update_scenario(work, kit, v1, report, checks)
+    guests_scenario(work, kit, v1, args.store_dump, report, checks)
+    kit_steps_scenario(work, kit, v1, report, checks)
 
     # 2. A damaged download is refused and nothing is staged.
     root, data, env, before = fresh(work, "damaged", kit, v1)

@@ -1,5 +1,6 @@
 """Run by v1.0.1's own runtime (pythonw: no console, so results go to a file): tools/upgrade_check.py and the Windows 10
-check (tools/win10/upgrade.ps1). argv: what, result file, then per step: fill / dump <data folder>; paste <data folder>
+check (tools/win10/upgrade.ps1). argv: what, result file, then per step: fill / dump <data folder>; guests <data folder>
+(a big 嘉宾 list on top of fill: 400 嘉宾, 80 组合, every 场景, songs, 我); paste <data folder>
 <list files> (批量导入 as a player does it); update <release folder> <downloads>; models (v1.0.1's own copy of its models,
 as its name reader makes it); stage <release folder> <zip> <version>.
 """
@@ -12,7 +13,7 @@ from pathlib import Path
 what, out = sys.argv[1], Path(sys.argv[2])
 try:
     from blacklist_detect import __version__
-    if what in ("fill", "dump", "paste"):
+    if what in ("fill", "dump", "paste", "guests"):
         from blacklist_detect import love_scenes
         from blacklist_detect.model import Combo, Scenes
         from blacklist_detect.storage import Store
@@ -56,14 +57,58 @@ try:
         store.save_entries()
         store.save_likes()
         result = {"version": __version__}
+    elif what == "guests":
+        # A big 嘉宾 list as a player builds it in 添加嘉宾 / 编辑组合 / 场景管理: every 场景, 随机, 不放, nicknames,
+        # odd names, 组合 of two to five, three songs on several 场景, 音量 and 我's own 场景.
+        import random
+
+        from blacklist_detect.storage import MAX_SONGS
+        store = Store(root)
+        keys = list(love_scenes.KEYS)
+        rng = random.Random(20261208)
+        odd = ["🌸小鹿🌸", "Ｌｕｎａ（月）", "星 星 ☆", "小鹿·嘉宾", "Ⅳ号", "ฅ^•ﻌ•^ฅ", "心动" * 10, "a_b-c.d", "小鹿【房管】", "鹿鹿~~"]
+        added = 0
+        for i in range(400):
+            name = odd[i] if i < len(odd) else f"心动星星{i:03d}"
+            kind = i % 7
+            if kind == 0:
+                scenes = Scenes()  # 不放
+            elif kind == 1:
+                scenes = Scenes(random=True)  # 随机
+            elif kind == 2:
+                scenes = Scenes(keys=tuple(keys), random=False)  # every 场景 ticked
+            else:
+                scenes = Scenes(keys=tuple(rng.sample(keys, 1 + i % 4)), random=kind == 6)
+            if store.add_like(name, nickname=f"星{i}号" if i % 3 else "", reason=f"第{i}局一起赢的，人很好" if i % 2 else "",
+                              scenes=scenes):
+                added += 1
+        names = [like.name for like in store.likes]
+        combos = list(store.combos)
+        for i in range(80):
+            group = tuple(rng.sample(names, 2 + i % 4))
+            scenes = Scenes() if i % 9 == 0 else Scenes(random=True) if i % 5 == 0 else Scenes(keys=tuple(rng.sample(keys, 1 + i % 3)))
+            combos.append(Combo(names=group, scenes=scenes))
+        store.set_combos(combos)
+        store.set_me(Scenes(keys=(keys[0], keys[-1])))
+        sounds = root / "custom_sounds"
+        sounds.mkdir(parents=True, exist_ok=True)
+        for n, key in enumerate(keys[1:6]):
+            for s in range(MAX_SONGS):
+                file = f"{key}-g{s}.wav"
+                with wave.open(str(sounds / file), "wb") as w:
+                    w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\x00\x08" * 8000 * (1 + s))
+                store.add_scene_song(key, {"file": file, "name": f"歌{n}-{s}.mp3", "start": 0.5 * s, "length": 1.0 + s})
+            store.set_scene_volume(key, 40 + 10 * n)
+        result = {"added": added, "likes": len(store.likes), "combos": len(store.combos)}
     elif what == "dump":
         store = Store(root)
         scenes = lambda s: [list(s.keys), s.random]
         result = {
             "warning": store.load_warning,
             "entries": [[e.name, e.reason, list(e.tags), e.added_at] for e in store.entries],
-            "likes": [[e.name, e.nickname, e.reason, scenes(e.scenes)] for e in store.likes],
+            "likes": [[e.name, e.nickname, e.reason, scenes(e.scenes), e.added_at] for e in store.likes],
             "combos": [[list(c.names), scenes(c.scenes)] for c in store.combos],
+            "me": scenes(store.me),
             "scans": store.scans,
             "settings": {k: getattr(store, k) for k in ("hotkey", "effect_hotkey", "appearance", "theme", "safe_mode", "consented",
                          "disclaimer_accepted", "player_name", "custom_tags", "hidden_tags", "column_widths", "column_order",

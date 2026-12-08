@@ -47,6 +47,14 @@ jobs:
           path: ${{ runner.temp }}/models
           run-id: ${{ env.BUILD_RUN }}
           github-token: ${{ github.token }}
+      # 2.0's own store code as a program, to read the big 嘉宾 list back after the update (rust/data/examples/store_dump.rs).
+      - uses: dtolnay/rust-toolchain@stable
+      - name: store_dump
+        shell: bash
+        working-directory: rust
+        run: |
+          cargo build --release -q -p data --example store_dump
+          mkdir -p "$RUNNER_TEMP/store-dump" && cp target/release/examples/store_dump.exe "$RUNNER_TEMP/store-dump/"
       - name: v1.0.1 as released
         shell: bash
         env:
@@ -57,7 +65,8 @@ jobs:
         run: |
           ort=$(python -c "import onnxruntime, os; print(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'onnxruntime.dll'))")
           python tools/upgrade_check.py --v1-zip "$RUNNER_TEMP/BlackListDetect-v1.0.1-full.zip" --app-exe "$RUNNER_TEMP/app/blacklist-detect.exe" \
-            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --out "$RUNNER_TEMP/upgrade" --extreme tests/fixtures/extreme
+            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --out "$RUNNER_TEMP/upgrade" --extreme tests/fixtures/extreme \
+            --store-dump "$RUNNER_TEMP/store-dump/store_dump.exe"
       - name: Report
         if: always()
         shell: bash
@@ -69,6 +78,12 @@ jobs:
           path: |
             ${{ runner.temp }}/upgrade/report.json
             ${{ runner.temp }}/upgrade/report.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-dump
+          path: ${{ runner.temp }}/store-dump/store_dump.exe
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:

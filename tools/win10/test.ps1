@@ -120,7 +120,8 @@ if (Test-Path (Join-Path $share 'upgrade.ps1')) {
 if (Test-Path (Join-Path $share 'upgrade.txt')) {
   # The 1.0.1 -> 2.0 update with the private test kit, here on Windows 10 as the signed-in account (not elevated), as a
   # player opens the kit: tools/upgrade_check.py --kit runs v1.0.1 filled with data, and again with the three extreme
-  # 批量导入 lists pasted in by v1.0.1's own code, has its updater fetch 2.0 from the kit's own feed (serve.ps1), starts 2.0
+  # 批量导入 lists pasted in by v1.0.1's own code, and with a big 嘉宾 list (read back by 2.0's own store code too, store_dump.exe),
+  # and the README's steps with the kit's .bat files, has its updater fetch 2.0 from the kit's own feed (serve.ps1), starts 2.0
   # and reads the data back with v1.0.1's code. Results in out\upgrade\.
   $u = [ordered]@{}
   $up = Join-Path $out 'upgrade'
@@ -142,10 +143,11 @@ if (Test-Path (Join-Path $share 'upgrade.txt')) {
     $u.kit_files = (Get-ChildItem $kit | ForEach-Object Name) -join ', '
     $work = Join-Path $env:USERPROFILE "i5 $([char]0x5347)$([char]0x7EA7)"
     $t = Measure-Command {
+      $pyargs = @('-I', '-X', 'utf8', 'tools\upgrade_check.py', '--kit', "`"$kit`"", '--extreme', 'tests\fixtures\extreme', '--out', "`"$work`"")
+      if (Test-Path 'C:\i5upgrade-repo\tools\store_dump.exe') { $pyargs += @('--store-dump', 'tools\store_dump.exe') }
       $p = Start-Process $py -PassThru -WorkingDirectory 'C:\i5upgrade-repo' -RedirectStandardOutput (Join-Path $up 'stdout.txt') `
-        -RedirectStandardError (Join-Path $up 'stderr.txt') -ArgumentList @('-I', '-X', 'utf8', 'tools\upgrade_check.py', '--kit', "`"$kit`"",
-        '--extreme', 'tests\fixtures\extreme', '--out', "`"$work`"")
-      if (-not $p.WaitForExit(60 * 60000)) { $p | Stop-Process -Force; $u.timed_out = $true }
+        -RedirectStandardError (Join-Path $up 'stderr.txt') -ArgumentList $pyargs
+      if (-not $p.WaitForExit(90 * 60000)) { $p | Stop-Process -Force; $u.timed_out = $true }
     }
     $u.exit = $p.ExitCode
     $u.minutes = [math]::Round($t.TotalMinutes, 1)
