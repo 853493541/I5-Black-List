@@ -443,16 +443,20 @@ fn keep_out_of_the_way(window: slint::Weak<StreamMirrorWindow>, log: AppLog, tri
     }
 }
 
-/// How 直播画面 is kept from the streamer's eyes on Windows 10, where it sits on the game's screen: the stream check
-/// (input_test/stream.py) tries each way with BLACKLIST_DETECT_STREAM_HIDE (alpha, cloak, region, none).
+/// 直播画面 kept from the streamer's eyes on Windows 10, where it sits on the game's screen behind every window and so
+/// showed its marks wherever the desktop is bare: one step above see-through (alpha 1 of 255). Windows Graphics
+/// Capture, as 直播姬 captures, takes the window's own picture, marks and all, with its clear background (win10-check
+/// 48161626805 on Chinese Windows 10: red 52,149 captured, as with no change); DWM's cloak hid it too but streaming apps
+/// leave cloaked windows out of their window lists, and an empty region left nothing to capture. The stream check sets
+/// BLACKLIST_DETECT_STREAM_HIDE=none for a 直播画面 left as it was, to prove it can see one on the desktop.
 #[cfg(windows)]
 fn hide_from_screen(window: &StreamMirrorWindow, log: &AppLog) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     if !windows_10() {
         return;
     }
-    let way = std::env::var("BLACKLIST_DETECT_STREAM_HIDE").unwrap_or_default();
-    if way.is_empty() || way == "none" {
+    let way = std::env::var("BLACKLIST_DETECT_STREAM_HIDE").unwrap_or_else(|_| "alpha".into());
+    if way == "none" {
         return;
     }
     let handle = window.window().window_handle();
