@@ -99,6 +99,17 @@ def drawn(hwnd: int, path: Path) -> tuple[int, tuple[int, int, int, int] | None,
     left, top, right, bottom = rect_of(hwnd)
     width, height = right - left, bottom - top
     gdi = ctypes.windll.gdi32
+    # Handles are 64-bit: say so, or ctypes cuts them to an int and fails.
+    handle = ctypes.c_void_p
+    user32.GetDC.restype = handle
+    user32.ReleaseDC.argtypes = [wintypes.HWND, handle]
+    user32.PrintWindow.argtypes = [wintypes.HWND, handle, wintypes.UINT]
+    gdi.CreateCompatibleDC.restype = gdi.CreateCompatibleBitmap.restype = gdi.SelectObject.restype = handle
+    gdi.CreateCompatibleDC.argtypes = [handle]
+    gdi.CreateCompatibleBitmap.argtypes = [handle, ctypes.c_int, ctypes.c_int]
+    gdi.SelectObject.argtypes = [handle, handle]
+    gdi.GetDIBits.argtypes = [handle, handle, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    gdi.DeleteObject.argtypes = gdi.DeleteDC.argtypes = [handle]
     screen = user32.GetDC(0)
     memory = gdi.CreateCompatibleDC(screen)
     bitmap = gdi.CreateCompatibleBitmap(screen, width, height)
