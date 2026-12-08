@@ -1,6 +1,7 @@
 """Run by v1.0.1's own runtime (pythonw: no console, so results go to a file): tools/upgrade_check.py and the Windows 10
-check (tools/win10/upgrade.ps1). argv: what, result file, then per step: fill / dump <data folder>; update <release folder>
-<downloads>; models (v1.0.1's own copy of its models, as its name reader makes it); stage <release folder> <zip> <version>.
+check (tools/win10/upgrade.ps1). argv: what, result file, then per step: fill / dump <data folder>; paste <data folder>
+<list files> (批量导入 as a player does it); update <release folder> <downloads>; models (v1.0.1's own copy of its models,
+as its name reader makes it); stage <release folder> <zip> <version>.
 """
 import json
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 what, out = sys.argv[1], Path(sys.argv[2])
 try:
     from blacklist_detect import __version__
-    if what in ("fill", "dump"):
+    if what in ("fill", "dump", "paste"):
         from blacklist_detect import love_scenes
         from blacklist_detect.model import Combo, Scenes
         from blacklist_detect.storage import Store
@@ -68,6 +69,21 @@ try:
                          "disclaimer_accepted", "player_name", "custom_tags", "hidden_tags", "column_widths", "column_order",
                          "scene_sounds", "quick_scene", "close_to_tray", "sound_muted", "stream_mode", "auto_capture")},
         }
+    elif what == "paste":
+        # 批量导入 as a player does it: each file pasted, the rows it ticks, the 标签 it offers all left on, 导入.
+        from blacklist_detect import importing
+        store = Store(root)
+        result = {"files": []}
+        for name in sys.argv[4:]:
+            text = Path(name).read_text(encoding="utf-8-sig")
+            rows = importing.plan_import(text, store.entries, store.tag_catalog(), store.likes)
+            chosen = [(row.name, row.tags, row.reason, row.target) for row in rows if row.checked]
+            offered = importing.suggest_tags(chosen, store.tag_catalog())
+            if offered:
+                chosen = importing.with_tags(chosen, offered)
+            added, merged = store.import_rows(chosen)
+            result["files"].append({"file": Path(name).name, "rows": len(rows), "added": added, "merged": merged})
+        result["entries"] = len(store.entries)
     elif what == "update":
         from blacklist_detect import updater
         root, downloads = Path(sys.argv[3]), Path(sys.argv[4])

@@ -24,6 +24,7 @@ import base64
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -182,8 +183,31 @@ The test copy's 2.0 never updates itself: it only trusts the kit's key, and noth
 """
 
 
-def make_kit(kit: Path, v1_root: Path) -> None:
+EXTREME_README = """Extreme lists: three big 批量导入 pastes, written the way a friend writes her 黑名单 notes
+(名字（原因）, one person a line, notes broken onto the next line). All names are made up.
+
+- 1 two thousand names.txt   2,000 people.
+- 2 very long notes.txt      312 people with very long notes (the app keeps the first 200 characters of each).
+- 3 odd text.txt             symbols, emoji, other scripts, odd brackets and spaces; 52 of them are names
+                             already in file 1, so they are merged, not added. The title and two names too
+                             long for the game come in unticked.
+
+With them all pasted, the test copy's 黑名单 has 2,605 more names than before.
+
+Steps, in the test copy (v1.0.1, opened with "2 open test copy.bat"), before you click 更新:
+1. Open "1 two thousand names.txt" in Notepad, press Ctrl+A then Ctrl+C.
+2. In the test copy: 黑名单, then 批量导入. Paste with Ctrl+V and click 导入.
+   If it then offers 标签, click 导入 again.
+3. Do the same with file 2, then file 3.
+4. Click 更新 and let it restart as 2.0. The 黑名单 should show the same names and notes.
+"""
+
+
+def make_kit(kit: Path, v1_root: Path, extreme: Path | None = None) -> None:
     shutil.copytree(v1_root, kit / FOLDER)
+    if extreme:
+        shutil.copytree(extreme, kit / "extreme lists", ignore=shutil.ignore_patterns("*.md"))
+        (kit / "extreme lists" / "README.txt").write_text(EXTREME_README, encoding="utf-8-sig")
     (kit / "serve.ps1").write_text(SERVE_PS1, encoding="utf-8-sig")
     (kit / "1 start test feed.bat").write_bytes(FEED_BAT.encode("ascii"))
     (kit / "2 open test copy.bat").write_bytes(START_BAT.encode("utf-8"))
@@ -411,33 +435,8 @@ def fresh(work: Path, name: str, kit: Path, v1: V1Runtime) -> tuple[Path, Path, 
     return root, data, env, v1.run("dump", str(data), env=env)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--v1-zip", type=Path, required=True)
-    parser.add_argument("--app-exe", type=Path, required=True)
-    parser.add_argument("--onnxruntime", type=Path, required=True)
-    parser.add_argument("--models", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
-    out = args.out.resolve()
-    work, kit = out / "work", out / "kit"
-    for folder in (work, kit):
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-    report: dict = {"checks": {}}
-    checks = report["checks"]
-
-    pristine = unpack_v1(args.v1_zip, work / "v1.0.1-as-released")
-    report["sizes_bytes"] = {"v1_full_zip": args.v1_zip.stat().st_size, "v1_installed": size_of(pristine)}
-    pem, public, key = keygen()
-    test_root = work / "v1.0.1-test"
-    shutil.copytree(pristine, test_root)
-    report["v1_changes"] = point_at_feed(test_root, public)
-    make_kit(kit, test_root)
-    report["sizes_bytes"] |= make_feed(work, kit, args, pem, public, key, pristine / LAUNCHER)
-    v1 = V1Runtime(pristine, work)
-
-    # 1. The update as a player gets it.
+def update_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, checks: dict) -> None:
+    """The update as a player gets it: v1.0.1 with filled data, its own updater on the kit's feed, 2.0 started."""
     root, data, env, before = fresh(work, "update", kit, v1)
     before_files = tree(data)
     report["data"] = {"entries": len(before["entries"]), "likes": len(before["likes"]), "combos": len(before["combos"]),
@@ -461,7 +460,7 @@ def main() -> int:
                               "runtime": sorted(p.relative_to(root).as_posix() for p in (root / "runtime").rglob("*") if p.is_file())[:40],
                               "top": sorted(p.name for p in root.iterdir())}
     stop_app(root)
-    report["sizes_bytes"]["v2_installed"] = size_of(root)
+    report.setdefault("sizes_bytes", {})["v2_installed"] = size_of(root)
     report["v2_start"] = start_and_measure(root, env)
     stop_app(root)
     checks["v2_takes_the_runtime_it_ships"] = takes_its_own_runtime(report["v2_start"])
@@ -476,6 +475,134 @@ def main() -> int:
     checks["no_data_file_removed"] = not report["data_files_removed_by_2_0"]
     if not checks["data_reads_back_the_same_in_v1_code"]:
         report["data_difference"] = {k: [before[k], after[k]] for k in before if before[k] != after.get(k)}
+
+
+def extreme_scenario(work: Path, kit: Path, v1: "V1Runtime", extreme: Path, report: dict, checks: dict) -> None:
+    """The extreme lists (tests/fixtures/extreme, in the friend's 名字（原因） way) pasted into v1.0.1 by its own 批量导入
+    on top of the filled data, then the update: 2.0 starts on thousands of names and keeps every one."""
+    golden = json.loads((REPO / "rust" / "data" / "tests" / "golden" / "import" / "extreme.json").read_text(encoding="utf-8"))
+    root, data, env, _filled = fresh(work, "extreme", kit, v1)
+    pasted = v1.run("paste", str(data), *[str(path) for path in sorted(extreme.glob("*.txt"))], env=env)
+    before = v1.run("dump", str(data), env=env)
+    before_files = tree(data)
+    want = 300 + sum(item["added"] for item in golden["files"])
+    report["extreme"] = {"pasted": pasted, "entries": len(before["entries"]),
+                         "blacklist_json_bytes": (data / "blacklist.json").stat().st_size}
+    checks["extreme_v1_imports_every_name"] = len(before["entries"]) == want and not before["warning"]
+    report["extreme"]["v1_start"] = start_and_measure(root, env)
+    stop_app(root)
+    feed = Feed(kit)
+    try:
+        updated = v1.run("update", str(root), str(work / "downloads-extreme"), env=env, root=root)
+    finally:
+        feed.stop()
+    checks["extreme_v1_offered_2_0"] = updated.get("staged") == VERSION
+    first = start_and_measure(root, env)
+    checks["extreme_v2_started_after_update"] = first.get("shown_s") is not None and wait_for(
+        lambda: not (root / "update.check").exists() and only_exe_in_runtime(root), 180)
+    stop_app(root)
+    report["extreme"]["v2_start"] = start_and_measure(root, env)
+    stop_app(root)
+    after = v1.run("dump", str(data), env=env)
+    after_files = tree(data)
+    keys = ("entries", "likes", "combos", "scans", "settings")
+    checks["extreme_data_reads_back_the_same"] = {k: after[k] for k in keys} == {k: before[k] for k in keys} and not after["warning"]
+    report["extreme"]["files_changed_by_2_0"] = sorted(rel for rel in after_files if before_files.get(rel) != after_files[rel])
+    checks["extreme_no_data_file_removed"] = not (set(before_files) - set(after_files))
+    if not checks["extreme_data_reads_back_the_same"]:
+        report["extreme"]["difference"] = {k: [len(before[k]), len(after[k])] for k in keys if before[k] != after.get(k)}
+
+
+def write_report(out: Path, report: dict, checks: dict) -> list[str]:
+    """out/report.json and out/report.md; returns the checks that failed."""
+    (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    sizes = report.get("sizes_bytes", {})
+    mb = lambda n: f"{n / 1e6:.0f} MB" if n else "-"  # noqa: E731
+    title = f"### Upgrade check v1.0.1 -> 2.0{' on ' + report['windows'] if report.get('windows') else ''}"
+    lines = [title, "", "| Check | |", "|---|---|"]
+    lines += [f"| {name} | {'pass' if ok else 'FAIL'} |" for name, ok in checks.items()]
+    lines += ["", "| | v1.0.1 | 2.0 |", "|---|---|---|"]
+    if "full_zip" in sizes:
+        lines += [f"| Full download | {mb(sizes['v1_full_zip'])} | {mb(sizes['full_zip'])} |",
+                  f"| In-app update | - | {mb(sizes['update_zip'])} |",
+                  f"| Installed | {mb(sizes['v1_installed'])} | {mb(sizes.get('v2_installed'))} |"]
+    for label, key_name in (("Start to window (s)", "shown_s"), ("Memory, working set (MB)", "working_set_mb"),
+                            ("Memory, private (MB)", "private_mb"), ("CPU at rest (%)", "idle_cpu_percent")):
+        lines.append(f"| {label} | {report['v1_start'].get(key_name)} | {report['v2_start'].get(key_name)} |")
+    lines += ["", f"Data: {report['data']}", f"Files 2.0 rewrote (same content read back): {report['data_files_changed_by_2_0']}"]
+    if "extreme" in report:
+        big = report["extreme"]
+        lines += ["", f"Extreme lists: {big['entries']} names on the list ({big['blacklist_json_bytes'] / 1e6:.1f} MB), "
+                  f"pasted {[(f['file'], f['added'], f['merged']) for f in big['pasted']['files']]}", "",
+                  "| With the extreme lists | v1.0.1 | 2.0 |", "|---|---|---|"]
+        for label, key_name in (("Start to window (s)", "shown_s"), ("Memory, working set (MB)", "working_set_mb"),
+                                ("Memory, private (MB)", "private_mb"), ("CPU at rest (%)", "idle_cpu_percent")):
+            lines.append(f"| {label} | {big['v1_start'].get(key_name)} | {big['v2_start'].get(key_name)} |")
+    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    print(json.dumps({k: v for k, v in report.items() if k not in ("update_step", "damaged_download")}, ensure_ascii=False, indent=1)[:20000])
+    bad_checks = [name for name, ok in checks.items() if not ok]
+    print("FAILED: " + ", ".join(bad_checks) if bad_checks else "All checks hold.")
+    return bad_checks
+
+
+def kit_check(args: argparse.Namespace) -> int:
+    """--kit: the same update, with and without the extreme lists, from a kit made earlier, on this PC (win10-check.yml
+    runs it inside Windows 10 as the signed-in user, not as an administrator, as a player opens the kit)."""
+    out, kit = args.out.resolve(), args.kit.resolve()
+    work = out / "work"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    report: dict = {"checks": {}, "windows": f"{platform.platform()} ({platform.version()})"}
+    checks = report["checks"]
+    # The kit's v1.0.1 (its updater reads the kit's feed), kept unchanged for v1.0.1's own code to read the data with.
+    pristine = work / "v1.0.1-kit"
+    shutil.copytree(kit / FOLDER, pristine)
+    v1 = V1Runtime(pristine, work)
+    update_scenario(work, kit, v1, report, checks)
+    if args.extreme:
+        extreme_scenario(work, kit, v1, args.extreme, report, checks)
+    bad_checks = write_report(out, report, checks)
+    shutil.rmtree(work, ignore_errors=True)
+    return 1 if bad_checks else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--v1-zip", type=Path)
+    parser.add_argument("--app-exe", type=Path)
+    parser.add_argument("--onnxruntime", type=Path)
+    parser.add_argument("--models", type=Path)
+    parser.add_argument("--kit", type=Path, help="a kit this script made: run the update checks with it on this PC")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--extreme", type=Path, help="tests/fixtures/extreme: also update with these 批量导入 pastes in, "
+                        "and put them in the kit")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    if args.extreme:
+        args.extreme = args.extreme.resolve()
+    if args.kit:
+        return kit_check(args)
+    if not (args.v1_zip and args.app_exe and args.onnxruntime and args.models):
+        parser.error("--v1-zip, --app-exe, --onnxruntime and --models are needed to make the kit")
+    work, kit = out / "work", out / "kit"
+    for folder in (work, kit):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+    report: dict = {"checks": {}}
+    checks = report["checks"]
+
+    pristine = unpack_v1(args.v1_zip, work / "v1.0.1-as-released")
+    report["sizes_bytes"] = {"v1_full_zip": args.v1_zip.stat().st_size, "v1_installed": size_of(pristine)}
+    pem, public, key = keygen()
+    test_root = work / "v1.0.1-test"
+    shutil.copytree(pristine, test_root)
+    report["v1_changes"] = point_at_feed(test_root, public)
+    make_kit(kit, test_root, args.extreme)
+    report["sizes_bytes"] |= make_feed(work, kit, args, pem, public, key, pristine / LAUNCHER)
+    v1 = V1Runtime(pristine, work)
+
+    update_scenario(work, kit, v1, report, checks)
 
     # 2. A damaged download is refused and nothing is staged.
     root, data, env, before = fresh(work, "damaged", kit, v1)
@@ -525,6 +652,9 @@ def main() -> int:
     if not checks["failed_start_data_reads_back_the_same"]:
         report["failed_start_difference"] = {k: [before[k], after[k]] for k in before if before[k] != after.get(k)}
 
+    if args.extreme:
+        extreme_scenario(work, kit, v1, args.extreme, report, checks)
+
     # 5. A new player: the 2.0 full download unzipped and started, no old copy, no data.
     base = work / "new"
     with zipfile.ZipFile(work / "release" / report["sizes_bytes"]["full_name"]) as archive:
@@ -572,28 +702,10 @@ def main() -> int:
     checks["v1_model_copy_data_kept"] = not (set(before_files) - set(tree(data))) and {
         k: after[k] for k in ("entries", "likes", "combos", "scans", "settings")} == {k: before[k] for k in ("entries", "likes", "combos", "scans", "settings")}
 
-    (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    sizes = report["sizes_bytes"]
-    mb = lambda n: f"{n / 1e6:.0f} MB"  # noqa: E731
-    lines = ["### Upgrade check v1.0.1 -> 2.0", "", "| Check | |", "|---|---|"]
-    lines += [f"| {name} | {'pass' if ok else 'FAIL'} |" for name, ok in checks.items()]
-    lines += ["", "| | v1.0.1 | 2.0 |", "|---|---|---|",
-              f"| Full download | {mb(sizes['v1_full_zip'])} | {mb(sizes['full_zip'])} |",
-              f"| In-app update | - | {mb(sizes['update_zip'])} |",
-              f"| Installed | {mb(sizes['v1_installed'])} | {mb(sizes['v2_installed'])} |"]
-    for label, key_name in (("Start to window (s)", "shown_s"), ("Memory, working set (MB)", "working_set_mb"),
-                            ("Memory, private (MB)", "private_mb"), ("CPU at rest (%)", "idle_cpu_percent")):
-        lines.append(f"| {label} | {report['v1_start'].get(key_name)} | {report['v2_start'].get(key_name)} |")
-    lines += ["", f"Data: {report['data']}", f"Files 2.0 rewrote (same content read back): {report['data_files_changed_by_2_0']}"]
-    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
-    print(json.dumps({k: v for k, v in report.items() if k not in ("update_step", "damaged_download")}, ensure_ascii=False, indent=1)[:20000])
-    bad_checks = [name for name, ok in checks.items() if not ok]
-    print("FAILED: " + ", ".join(bad_checks) if bad_checks else "All checks hold.")
-    shutil.copyfile(work / "release" / sizes["full_name"], out / sizes["full_name"])  # for the Windows 10 run (win10-check.yml)
+    bad_checks = write_report(out, report, checks)
+    shutil.copyfile(work / "release" / report["sizes_bytes"]["full_name"], out / report["sizes_bytes"]["full_name"])  # for win10-check.yml
     shutil.rmtree(work, ignore_errors=True)
     return 1 if bad_checks else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

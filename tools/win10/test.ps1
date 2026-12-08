@@ -117,6 +117,44 @@ if (Test-Path (Join-Path $share 'upgrade.ps1')) {
   Copy-Item (Join-Path $share 'upgrade.ps1') 'C:\ProgramData\i5upgrade.ps1' -Force
   & powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\ProgramData\i5upgrade.ps1'
 }
+if (Test-Path (Join-Path $share 'upgrade.txt')) {
+  # The 1.0.1 -> 2.0 update with the private test kit, here on Windows 10 as the signed-in account (not elevated), as a
+  # player opens the kit: tools/upgrade_check.py --kit runs v1.0.1 filled with data, and again with the three extreme
+  # 批量导入 lists pasted in by v1.0.1's own code, has its updater fetch 2.0 from the kit's own feed (serve.ps1), starts 2.0
+  # and reads the data back with v1.0.1's code. Results in out\upgrade\.
+  $u = [ordered]@{}
+  $up = Join-Path $out 'upgrade'
+  New-Item -ItemType Directory -Force $up | Out-Null
+  try {
+    Get-Process | Where-Object { $_.Path -and $root -and $_.Path.StartsWith($root) } | Stop-Process -Force -ErrorAction SilentlyContinue
+    $py = 'C:\i5py\python.exe'
+    Copy-Item (Join-Path $share 'py\python-installer.exe') "$env:TEMP\python-installer.exe"
+    $setup = Start-Process "$env:TEMP\python-installer.exe" -PassThru -ArgumentList '/quiet', 'InstallAllUsers=0', 'TargetDir=C:\i5py',
+      'Include_launcher=0', 'Include_test=0', 'Include_doc=0', 'Shortcuts=0', 'PrependPath=0'
+    if (-not $setup.WaitForExit(600000)) { $setup | Stop-Process -Force; throw 'the Python installer did not finish in 10 minutes' }
+    & $py -m pip install -q --no-index --find-links (Join-Path $share 'py\wheels') psutil 2>&1 | Out-File (Join-Path $up 'pip.txt')
+    $u.python = (& $py --version 2>&1) -join ' '
+    Copy-Item (Join-Path $share 'upgrade-repo') 'C:\i5upgrade-repo' -Recurse -Force
+    # The kit where a player puts it: on the desktop, in a folder with Chinese and a space.
+    $kit = Join-Path ([Environment]::GetFolderPath('Desktop')) "$([char]0x5347)$([char]0x7EA7) $([char]0x6D4B)$([char]0x8BD5)"
+    Copy-Item (Join-Path $share 'kit') $kit -Recurse -Force
+    $u.kit = $kit
+    $u.kit_files = (Get-ChildItem $kit | ForEach-Object Name) -join ', '
+    $work = Join-Path $env:USERPROFILE "i5 $([char]0x5347)$([char]0x7EA7)"
+    $t = Measure-Command {
+      $p = Start-Process $py -PassThru -WorkingDirectory 'C:\i5upgrade-repo' -RedirectStandardOutput (Join-Path $up 'stdout.txt') `
+        -RedirectStandardError (Join-Path $up 'stderr.txt') -ArgumentList @('-I', '-X', 'utf8', 'tools\upgrade_check.py', '--kit', "`"$kit`"",
+        '--extreme', 'tests\fixtures\extreme', '--out', "`"$work`"")
+      if (-not $p.WaitForExit(60 * 60000)) { $p | Stop-Process -Force; $u.timed_out = $true }
+    }
+    $u.exit = $p.ExitCode
+    $u.minutes = [math]::Round($t.TotalMinutes, 1)
+    foreach ($f in 'report.json', 'report.md') { Copy-Item (Join-Path $work $f) $up -ErrorAction SilentlyContinue }
+  } catch {
+    $u.error = "$_ at $($_.InvocationInfo.PositionMessage)"
+  }
+  $u | ConvertTo-Json | Out-File (Join-Path $up 'result.json') -Encoding UTF8
+}
 if ($setups) {
   # 150 % (the custom scale Windows applies at the next sign-in), 1920x1080 kept, then a restart; the account signs in
   # again by itself and the Startup entry runs setups.ps1.

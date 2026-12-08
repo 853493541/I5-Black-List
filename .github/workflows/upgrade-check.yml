@@ -57,7 +57,7 @@ jobs:
         run: |
           ort=$(python -c "import onnxruntime, os; print(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'onnxruntime.dll'))")
           python tools/upgrade_check.py --v1-zip "$RUNNER_TEMP/BlackListDetect-v1.0.1-full.zip" --app-exe "$RUNNER_TEMP/app/blacklist-detect.exe" \
-            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --out "$RUNNER_TEMP/upgrade"
+            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --out "$RUNNER_TEMP/upgrade" --extreme tests/fixtures/extreme
       - name: Report
         if: always()
         shell: bash
