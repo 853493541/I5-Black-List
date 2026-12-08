@@ -1185,7 +1185,7 @@ impl MainUi {
                 return Some(false);
             }
             (UiEvent::Dialog(D::SetGameWords(words)), About::GameWords) => {
-                // 游戏词: saved at once, the dialog stays open; 设置's 游戏词 row shows the new count.
+                // 游戏词: saved at once, the dialog stays open; 黑名单's 游戏词 under the tags shows the new count.
                 saved(self.store.borrow_mut().set_game_words(words.clone()));
                 return Some(true);
             }

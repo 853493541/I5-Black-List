@@ -2,7 +2,7 @@
 // TagSuggestDialog (确认导入), and ui_kit.ConfirmDialog (清空黑名单 and every other "are you sure").
 
 import { Palette, Light, Dark } from "../theme.slint";
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Stage, Tones, DialogTones, DialogCard, DialogBody, DialogFooter, DialogButton, Spread, Field, TextBox, TagPill, LineIcon } from "frame.slint";
 import { Modal } from "modal.slint";
 
@@ -152,7 +152,14 @@ export component AddNameDialog inherits Stage {
             if tag-lines.length > 0: Field {
                 label: "标签";
                 p: root.p;
-                VerticalLayout {
+                // At most three lines of pills show; more scroll in place, so 原因 keeps its room however many 标签
+                // the list has.
+                ScrollView {
+                    height: min(tag-column.preferred-height, 3 * 28px + 2 * 8px);
+                    content-width: self.visible-width;
+                    content-height: tag-column.preferred-height;
+                    tag-column := VerticalLayout {
+                    width: parent.width;
                     spacing: 8px;
                     for line in tag-lines: HorizontalLayout {
                         spacing: 8px;
@@ -166,12 +173,13 @@ export component AddNameDialog inherits Stage {
                             toggled(tag) => { root.toggled(tag); }
                         }
                     }
+                    }
                 }
             }
             Field {
                 label: "原因";
                 p: root.p;
-                TextBox { height: 68px; lines: true; text <=> root.detail; p: root.p; t: root.t; }
+                TextBox { height: 112px; lines: true; text <=> root.detail; p: root.p; t: root.t; }
             }
         }
         DialogFooter {

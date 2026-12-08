@@ -47,6 +47,8 @@ export global ListData {
     in-out property <string> notice;
     in-out property <bool> notice-undo;
     in-out property <string> search;
+    // How many 游戏词 the player keeps (words 批量导入 never suggests as a tag); 0 shows the hint instead.
+    in-out property <int> game-words;
     callback search-edited(string);
     callback tag-chosen(int);
     callback add();
@@ -68,6 +70,8 @@ export global ListData {
     callback new-tag-named(string);
     callback rename-tag(string, string);
     callback remove-tag(string);
+    // 游戏词's 管理 under the 标签 list.
+    callback game-words-clicked();
 }
 
 export component ListPage inherits Rectangle {
@@ -203,6 +207,41 @@ export component ListPage inherits Rectangle {
                         }
                     }
                 }
+            }
+            // 游戏词 under the tags (it was a row of 设置): the words 批量导入 keeps out of the suggested tags belong
+            // beside the tags they would have been.
+            Rectangle { height: 1px; background: p.border; }
+            Rectangle {
+                height: 50px;
+                accessible-role: button;
+                accessible-label: "游戏词";
+                background: words-touch.has-hover ? p.hover : transparent;
+                border-radius: 6px;
+                Text {
+                    x: 12px;
+                    y: 7px;
+                    text: "游戏词";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: p.text;
+                }
+                Text {
+                    x: 12px;
+                    y: 27px;
+                    width: parent.width - 24px;
+                    overflow: elide;
+                    text: ListData.game-words > 0 ? "已加 \{ListData.game-words} 个" : "导入时不会推荐成标签";
+                    font-size: 12px;
+                    color: p.muted;
+                }
+                Text {
+                    x: parent.width - self.width - 12px;
+                    y: 7px;
+                    text: "管理";
+                    font-size: 14px;
+                    color: p.accent;
+                }
+                words-touch := TouchArea { mouse-cursor: pointer; clicked => { ListData.game-words-clicked(); } }
             }
         }
         VerticalLayout {

@@ -369,10 +369,10 @@ fn every_preview_click_plays_the_scene_in_the_dialog() {
     assert!(ui.notes()[0].contains("not played"));
 }
 
-/// 设置 › 游戏词 › 管理 opens 游戏词; each word added there is saved at once, the dialog stays open, 设置 counts it,
-/// and 批量导入 no longer suggests it as a 标签.
+/// 黑名单 › 游戏词 › 管理 (under the 标签 list) opens 游戏词; each word added there is saved at once, the dialog stays
+/// open, the list page counts it, and 批量导入 no longer suggests it as a 标签.
 #[test]
-fn game_words_from_settings_are_saved_and_kept_out_of_the_suggestions() {
+fn game_words_from_the_list_page_are_saved_and_kept_out_of_the_suggestions() {
     use crate::dialogs::DialogAction as D;
     let (ui, store) = ui_with_store();
     let records: Vec<data::import::Record> =
@@ -382,17 +382,16 @@ fn game_words_from_settings_are_saved_and_kept_out_of_the_suggestions() {
         found.iter().map(|f| f.tag.clone()).collect::<Vec<_>>()
     };
     assert!(offered(&store).contains(&"刷分狗".to_string()), "{:?}", offered(&store));
-    assert!(step(&ui, UiEvent::Settings(crate::settings::Action::ManageGameWords)).is_empty());
+    assert!(step(&ui, UiEvent::List(ListAction::ManageGameWords)).is_empty());
     assert_eq!(ui.about(), Some(About::GameWords));
     assert!(step(&ui, UiEvent::Dialog(D::SetGameWords(vec!["刷分狗".into()]))).is_empty(), "the pages save it, not the runner");
     assert_eq!(ui.about(), Some(About::GameWords), "the dialog stays open");
     assert_eq!(store.borrow().settings.game_words, ["刷分狗"]);
     let saved = std::fs::read_to_string(store.borrow().settings_path()).unwrap();
     assert!(saved.contains("\"game_words\""), "{saved}");
-    let rows = ui.window.get_settings_general_rows();
+    assert_eq!(ui.window.global::<crate::ListData>().get_game_words(), 1, "the list page counts it");
     use slint::Model;
-    let row = rows.iter().find(|r| r.key == "game_words").expect("游戏词 row");
-    assert_eq!(row.note, "已加 1 个");
+    assert!(ui.window.get_settings_general_rows().iter().all(|r| r.key != "game_words"), "not a row of 设置");
     assert!(!offered(&store).iter().any(|t| t.contains("刷分") || t.contains("分狗")), "{:?}", offered(&store));
     step(&ui, UiEvent::Dialog(D::Closed));
     assert_eq!(ui.about(), None);

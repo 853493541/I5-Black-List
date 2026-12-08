@@ -422,3 +422,18 @@ fn the_trim_strip_takes_the_arrow_keys_and_a_held_nudge_repeats() {
     slint::platform::update_timers_and_animations();
     assert_eq!(nudges.borrow().len(), during + 1);
 }
+
+/// 添加 / 编辑 keep their size however many 标签 the list has: past three lines the pills scroll in place, so 原因
+/// keeps its room (the player saw 标签 take most of the card and 原因 squeezed under it).
+#[test]
+fn many_tags_scroll_in_place_and_leave_the_reason_its_room() {
+    crate::shots::init();
+    let height = |count: usize| {
+        let ui = AddNameDialog::new().expect("built");
+        let catalog: Vec<String> = (0..count).map(|n| format!("标签{n}")).collect();
+        ui.set_tag_lines(models::tag_lines(&models::name_chips(&catalog, &[]), NAME_TAG_ROOM));
+        ui.get_card_height()
+    };
+    assert_eq!(height(30), height(120), "more 标签 scroll, the card stays");
+    assert!(height(120) - height(0) <= 3.0 * 28.0 + 2.0 * 8.0 + 40.0, "{} vs {}", height(120), height(0));
+}

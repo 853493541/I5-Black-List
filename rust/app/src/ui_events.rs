@@ -70,7 +70,7 @@ pub enum Dialog {
     Combo(Option<usize>),
     SceneManager,
     Disclaimer,
-    /// 设置 › 游戏词 › 管理.
+    /// 黑名单 › 游戏词 › 管理.
     GameWords,
     StreamGuide,
     DisplayGuide,
@@ -148,6 +148,7 @@ pub fn dialog_for(event: &UiEvent, questions: &dyn Fn(&Yes) -> String) -> Option
         UiEvent::List(ListAction::Add { tag }) => Some(Dialog::AddName { tag: tag.clone() }),
         UiEvent::List(ListAction::Edit(index)) => Some(Dialog::EditName(*index)),
         UiEvent::List(ListAction::AddMany) => Some(Dialog::BatchAdd),
+        UiEvent::List(ListAction::ManageGameWords) => Some(Dialog::GameWords),
         UiEvent::List(ListAction::AskClear) => ask("清空黑名单", "清空", Yes::ClearList),
         UiEvent::List(ListAction::AskRemoveTag(tag)) => ask("删除标签", "删除", Yes::RemoveTag(tag.clone())),
         UiEvent::Guests(GuestAction::AddGuest) => Some(Dialog::Guest(None)),
@@ -158,7 +159,6 @@ pub fn dialog_for(event: &UiEvent, questions: &dyn Fn(&Yes) -> String) -> Option
         UiEvent::Guests(GuestAction::ManageScenes) => Some(Dialog::SceneManager),
         UiEvent::Guests(GuestAction::ClearList) => ask("清空嘉宾", "清空", Yes::ClearGuests),
         UiEvent::Settings(SettingsAction::ShowDisclaimer) => Some(Dialog::Disclaimer),
-        UiEvent::Settings(SettingsAction::ManageGameWords) => Some(Dialog::GameWords),
         UiEvent::Settings(SettingsAction::AskReset) => ask("清空数据", "清空", Yes::Reset),
         _ => None,
     }
@@ -257,12 +257,12 @@ mod tests {
             (UiEvent::List(ListAction::Add { tag: "炸房".into() }), Some(Dialog::AddName { tag: "炸房".into() })),
             (UiEvent::List(ListAction::Edit(3)), Some(Dialog::EditName(3))),
             (UiEvent::List(ListAction::AddMany), Some(Dialog::BatchAdd)),
+            (UiEvent::List(ListAction::ManageGameWords), Some(Dialog::GameWords)),
             (UiEvent::Guests(GuestAction::AddGuest), Some(Dialog::Guest(None))),
             (UiEvent::Guests(GuestAction::EditCombo(1)), Some(Dialog::Combo(Some(1)))),
             (UiEvent::Guests(GuestAction::ManageScenes), Some(Dialog::SceneManager)),
             (UiEvent::Shell(ShellAction::OpenUpdate), Some(Dialog::Update)),
             (UiEvent::Settings(SettingsAction::ShowDisclaimer), Some(Dialog::Disclaimer)),
-            (UiEvent::Settings(SettingsAction::ManageGameWords), Some(Dialog::GameWords)),
             (UiEvent::Stream(StreamAction::ShowGuide), Some(Dialog::StreamGuide)),
             (UiEvent::List(ListAction::Delete(0)), None),
             (UiEvent::Shell(ShellAction::SetSafeMode(true)), None),
