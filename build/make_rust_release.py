@@ -154,10 +154,8 @@ def lay_out(stage: Path, args: argparse.Namespace) -> list[str]:
         for item in sorted(model.rglob("*")):
             if item.is_file():
                 put(f"{OCR}/{model.name}/{item.relative_to(model).as_posix()}", item)
-    if args.assets is not None:
-        for item in sorted(args.assets.rglob("*")):
-            if item.is_file():
-                put(f"{ASSETS}/{item.relative_to(args.assets).as_posix()}", item)
+    for rel, item in shipped_assets(args.assets, default=not args.no_assets):
+        put(f"{ASSETS}/{rel}", item)
     if args.launcher is not None:
         put(LAUNCHER, args.launcher)
     guide = (REPO / "build" / GUIDE).read_text(encoding="utf-8").replace("{version}", args.version)
@@ -246,6 +244,29 @@ def sign(update: Path, args: argparse.Namespace) -> tuple[bytes, str]:
     return data, signature
 
 
+def shipped_assets(folder: Path | None, default: bool = True) -> list[tuple[str, Path]]:
+    """The pictures and sounds the release ships, as (path under assets/, file): the folder given, else (default) this
+    checkout's blacklist_detect/assets with each scene tune as the committed .ogg (rust/assets/sounds) in place of its
+    .wav, as rust-preview.yml lays them out. Without them 2.0's previews start black over no sample lobby, 竖琴清风 and
+    演说家遇袭 cannot be made and the scenes play no tune."""
+    if folder is not None:
+        return [(item.relative_to(folder).as_posix(), item) for item in sorted(folder.rglob("*")) if item.is_file()]
+    if not default:
+        return []
+    source = REPO / "blacklist_detect" / "assets"
+    oggs = {ogg.stem: ogg for ogg in (REPO / "rust" / "assets" / "sounds").glob("*.ogg")}
+    files = []
+    for item in sorted(source.rglob("*")):
+        if not item.is_file():
+            continue
+        rel = item.relative_to(source)
+        if item.suffix == ".wav" and len(rel.parts) == 1 and item.stem in oggs:
+            files.append((f"{item.stem}.ogg", oggs[item.stem]))
+        else:
+            files.append((rel.as_posix(), item))
+    return files
+
+
 def parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--version", default=__version__, help="the Rust app's version; default blacklist_detect.__version__, "
@@ -255,7 +276,9 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--crt-dir", type=Path, default=Path(os.environ["SystemRoot"], "System32") if os.name == "nt" else None,
                         help="where the Visual C++ runtime onnxruntime.dll imports is; default System32")
     parser.add_argument("--models", type=Path, required=True, help="one folder per model, each with inference.onnx")
-    parser.add_argument("--assets", type=Path, help="pictures and sounds the app reads from disk")
+    parser.add_argument("--assets", type=Path, help="pictures and sounds the app reads from disk; default this checkout's "
+                        "blacklist_detect/assets with the committed rust/assets/sounds/*.ogg in place of their .wav")
+    parser.add_argument("--no-assets", action="store_true", help="for tests: ship no pictures or sounds")
     parser.add_argument("--launcher", type=Path, help="the launcher exe; without it no full zip is made")
     parser.add_argument("--base", default="v1.0.1", help="the oldest version the update zip may be laid over")
     parser.add_argument("--notes", nargs="*", help="update notes; default build/notes/<version>.txt")

@@ -220,3 +220,23 @@ def test_v101_unpacks_the_lzma_update_zip(tmp_path: Path) -> None:
     for rel in files:
         assert (staged / rel).read_bytes() == (top / rel).read_bytes(), rel
     assert release.update_method("v2.0.0") == zipfile.ZIP_DEFLATED
+
+
+def test_the_release_ships_the_pictures_the_previews_and_scenes_read(tmp_path: Path) -> None:
+    """2.0 reads its posters, sample lobby, 演说家遇袭's pictures and the scene tunes from disk: without them a preview
+    starts black over no lobby and those scenes cannot be made. The tunes go as the committed .ogg, not the .wav."""
+    for name in ("app.exe", "ort.dll"):
+        (tmp_path / name).write_bytes(b"MZ")
+    (tmp_path / "models").mkdir()
+    base = ["--version", "v2.0.0", "--app-exe", str(tmp_path / "app.exe"), "--onnxruntime", str(tmp_path / "ort.dll"),
+            "--models", str(tmp_path / "models"), "--notes", "换新"]
+    files = release.lay_out(tmp_path / "stage", release.parse(base))
+    assets = release.ASSETS
+    for rel in ("posters/lyre.jpg", "posters/equation.jpg", "sample-lobby.jpg", "birds/perch.png", "role_conductor.png",
+                "orator_paper.png", "wedding-canon.ogg", "lyre.ogg"):
+        assert f"{assets}/{rel}" in files, rel
+    assert not [rel for rel in files if rel.startswith(assets) and rel.endswith(".wav") and "/" not in rel[len(assets) + 1:]
+                and (REPO / "rust" / "assets" / "sounds" / (Path(rel).stem + ".ogg")).is_file()]
+    release.check_update(files)
+    bare = release.lay_out(tmp_path / "bare", release.parse([*base, "--no-assets"]))
+    assert not [rel for rel in bare if rel.startswith(assets)]
