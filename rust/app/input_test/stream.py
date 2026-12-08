@@ -90,6 +90,42 @@ class Watch:
         return next((line for line in self.lines if line.startswith("error")), None)
 
 
+def drawn(hwnd: int, path: Path) -> tuple[int, tuple[int, int, int, int] | None, tuple[int, int]]:
+    """What 直播画面 itself draws (PrintWindow, PW_RENDERFULLCONTENT: wherever it sits), saved to `path`: its red
+    pixels, the box round them and its size. Set beside what Windows Graphics Capture gave, it tells a capture that
+    shows only part of the window from marks drawn in the wrong place."""
+    from PIL import Image
+
+    left, top, right, bottom = rect_of(hwnd)
+    width, height = right - left, bottom - top
+    gdi = ctypes.windll.gdi32
+    screen = user32.GetDC(0)
+    memory = gdi.CreateCompatibleDC(screen)
+    bitmap = gdi.CreateCompatibleBitmap(screen, width, height)
+    gdi.SelectObject(memory, bitmap)
+    user32.PrintWindow(hwnd, memory, 2)
+
+    class Header(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("width", wintypes.LONG), ("height", wintypes.LONG), ("planes", wintypes.WORD),
+                    ("bits", wintypes.WORD), ("compression", wintypes.DWORD), ("image", wintypes.DWORD),
+                    ("xppm", wintypes.LONG), ("yppm", wintypes.LONG), ("used", wintypes.DWORD), ("important", wintypes.DWORD)]
+
+    header = Header(ctypes.sizeof(Header), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+    buffer = ctypes.create_string_buffer(width * height * 4)
+    gdi.GetDIBits(memory, bitmap, 0, height, buffer, ctypes.byref(header), 0)
+    gdi.DeleteObject(bitmap)
+    gdi.DeleteDC(memory)
+    user32.ReleaseDC(0, screen)
+    picture = Image.frombuffer("RGBA", (width, height), buffer.raw, "raw", "BGRA", 0, 1).convert("RGB")
+    picture.save(path)
+    pixels = [(x, y) for y in range(0, height, 4) for x in range(0, width, 4)
+              if (p := picture.getpixel((x, y)))[0] >= 100 and p[0] > 2 * p[1] and p[0] > 2 * p[2]]
+    if not pixels:
+        return 0, None, (width, height)
+    xs, ys = [p[0] for p in pixels], [p[1] for p in pixels]
+    return len(pixels) * 16, (min(xs), min(ys), max(xs) + 4, max(ys) + 4), (width, height)
+
+
 def control_frames(exe: Path, notepad) -> bool:
     """Whether Windows gives frames of Notepad's window here (a control for 直播画面's capture)."""
     hwnd = next(iter(windows_of(notepad.pid)), 0)
@@ -168,6 +204,8 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
         record(f"{case}: the captured picture shows the marks (red), frames still coming", red_after > red_before + 1000 and flowing,
                f"red {red_before} before, {red_after} after; at the check {at_check and at_check.group(0)}; now {after and after.group(0)}")
         print(f"  watch lines: {watch.lines[-12:]}")
+        painted, painted_box, painted_size = drawn(hwnd, report / f"{case}-drawn.png")
+        print(f"  直播画面 as it draws itself (PrintWindow): red {painted} box {painted_box} in {painted_size}; saved {case}-drawn.png")
 
         # Where: the red against the game's place in 直播画面 (its window fitted, as 直播姬 shows it when not followed).
         if after is not None and after.group(6) != "-":
@@ -185,6 +223,16 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
             whole = (box[2] - box[0]) * (box[3] - box[1]) / (size[0] * size[1])
             record(f"{case}: the red lies where the game is in 直播画面", inside,
                    f"red box {box} in {size[0]}x{size[1]}, {whole:.0%} of the picture; the game there {expected}; game on screen {game}, its window {frame}")
+            # The glow goes round the game: the captured red spans most of the game's width, not a sliver.
+            spread = (box[2] - box[0]) / max(expected[2] - expected[0], 1)
+            record(f"{case}: the captured red spans the game, not a sliver", spread >= 0.5,
+                   f"captured red {box} spans {spread:.0%} of the game's width there; drawn by the window itself: {painted_box} "
+                   f"(red {painted}) — a capture of only part of the window shows here as a sliver")
+            if painted_box:
+                inside_drawn = all((painted_box[i] >= expected[i] - slack) if i < 2 else (painted_box[i] <= expected[i] + slack)
+                                   for i in range(4))
+                record(f"{case}: what 直播画面 draws lies where the game is", inside_drawn,
+                       f"drawn red {painted_box} in {painted_size}; the game there {expected}")
 
         # A close from outside: the taskbar's 关闭窗口 sends WM_CLOSE.
         log_at = len(app.text())
