@@ -210,7 +210,13 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
     try:
         record(f"{case}: starts, hotkeys registered", app.wait(r"Hotkeys registered", 30, root) is not None, tail(app)[-200:])
         opened = app.wait(r"直播画面[^\n]*taskbar button: ([^\n]*)\.", 15, root)
+        # The window can carry its title a moment after the open line (a cold first start missed it once): look for up to 5 s.
         hwnd = user32.FindWindowW(None, TITLE)
+        for _ in range(25):
+            if hwnd:
+                break
+            root.pump(0.2)
+            hwnd = user32.FindWindowW(None, TITLE)
         record(f"{case}: 直播画面 opens", bool(hwnd) and opened is not None,
                f"hwnd {hwnd:#x} rect {rect_of(hwnd) if hwnd else None}; {opened.group(0) if opened else tail(app)[-300:]}")
         windows_11 = build() >= 22000
