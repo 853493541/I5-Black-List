@@ -58,8 +58,9 @@ def streaming_app(exe: Path, home: Path) -> App:
         data = json.loads(settings.read_text(encoding="utf-8"))
         data.update(stream_mode="on", stream_guided=True)
         settings.write_text(json.dumps(data), encoding="utf-8")
-        # 示例坏人 (in the sample lobby) on 黑名单, so the check finds a 黑名单 player: the red glow and ring.
-        entries = {"entries": [{"name": "示例坏人", "reason": "", "tags": []}]}
+        # 示例坏人 (in the sample lobby) on 黑名单 with a tag, so the check finds a 黑名单 player: the red glow, the ring and
+        # the card viewers see (玩家一 and 炸房).
+        entries = {"entries": [{"name": "示例坏人", "reason": "", "tags": ["炸房"]}]}
         (settings.parent / "blacklist.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
         return original(*args, **kwargs)
 
@@ -165,6 +166,11 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
         record(f"{case}: the captured picture shows the marks (red), frames still coming", red_after > red_before + 1000 and flowing,
                f"red {red_before} before, {red_after} after; at the check {at_check and at_check.group(0)}; now {after and after.group(0)}")
         print(f"  watch lines: {watch.lines[-12:]}")
+        # What viewers see, kept as a picture: 玩家一 and the tags on the 黑名单 card, never the name.
+        picture = report / f"{case}-stream.png"
+        grabbed = subprocess.run([str(exe), "--wgc-grab", str(hwnd), str(picture)], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=30)
+        print(f"  直播画面 picture: {picture.name if picture.exists() else grabbed.stdout.strip()[-200:]}")
 
         # Where: the red against the game's place in 直播画面 (its window fitted, as 直播姬 shows it when not followed).
         if after is not None and after.group(6) != "-":

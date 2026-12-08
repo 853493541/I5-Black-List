@@ -75,7 +75,7 @@ fn rows_follow_the_state() {
     state.update_note = "已是最新版本".into();
     let general = rows::rows(&state, "general");
     let values: Vec<&str> = general.iter().map(|r| r.value.as_str()).collect();
-    assert_eq!(values, ["开启", "退出程序", "静音", "跟随系统", ""]);
+    assert_eq!(values, ["开启", "退出程序", "静音", "跟随系统", "玩家一、玩家二", ""]);
     assert!(general[0].enabled && general[0].first && !general[1].first);
     let about = rows::rows(&state, "about");
     assert_eq!((about[0].description.as_str(), about[0].label, about[0].note.as_str()), ("当前版本 2.3.4", "有更新", "已是最新版本"));
@@ -126,6 +126,23 @@ fn store_actions_are_saved_in_the_settings_file() {
     assert_eq!((s.close_to_tray, s.sound_muted, s.appearance.as_str()), (false, true, "dark"));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(again.settings_path()).unwrap()).unwrap();
     assert_eq!((saved["close_to_tray"].clone(), saved["sound_muted"].clone()), (Value::Bool(false), Value::Bool(true)));
+}
+
+#[test]
+fn stream_card_defaults_to_players_and_is_saved_only_when_off() {
+    let row = rows::rows(&fresh(), "general").into_iter().find(|row| row.key == rows::STREAM_CARD).unwrap();
+    assert_eq!((row.name, row.choices.clone(), row.value.as_str()), ("直播画面", vec!["玩家一、玩家二", "不显示"], "玩家一、玩家二"));
+    assert_eq!(action("stream_card", Some("不显示")), Some(Action::SetStreamCardOff(true)));
+    assert_eq!(action("stream_card", Some("玩家一、玩家二")), Some(Action::SetStreamCardOff(false)));
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::open(Some(folder.path().to_path_buf()), Clock::default());
+    store.save_settings().unwrap();
+    let read = |store: &Store| -> Value { serde_json::from_str(&std::fs::read_to_string(store.settings_path()).unwrap()).unwrap() };
+    assert!(read(&store).get("stream_card").is_none(), "the default leaves v1.0.1's file as it was");
+    assert_eq!(apply(&mut store, Action::SetStreamCardOff(true)).unwrap(), Applied::Saved);
+    let again = Store::open(Some(folder.path().to_path_buf()), Clock::default());
+    assert!(again.settings.stream_card_off);
+    assert_eq!(read(&again)["stream_card"], "off");
 }
 
 #[test]

@@ -45,6 +45,9 @@ pub struct Settings {
     pub stream_guided: bool,
     /// 设置 › 游戏词: the player's own game words, kept out of the 标签 import suggests (new in 2.0; v1.0.1 has none).
     pub game_words: Vec<String>,
+    /// 设置 › 直播画面 (new in 2.0): true shows viewers no 黑名单 card, as v1.0.1 did; false (the default) shows the card
+    /// with 玩家一, 玩家二 and the tags in place of the names.
+    pub stream_card_off: bool,
     /// Up to v0.9.14: 声音 and 嘉宾 › 场景 off, folded in at open (Store::fold_old_settings).
     pub old_volume: i64,
     pub old_scenes_off: bool,
@@ -83,6 +86,7 @@ impl Default for Settings {
             disclaimer_accepted: false,
             stream_guided: false,
             game_words: Vec::new(),
+            stream_card_off: false,
             old_volume: 100,
             old_scenes_off: false,
         }
@@ -197,6 +201,7 @@ pub fn read(data: &Value, sound_folder: &Path, s: &mut Settings) -> Res<()> {
     // A list of words; anything else, or a word that cannot be added, is left out rather than failing the file.
     let own = get("game_words").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect::<Vec<_>>());
     s.game_words = read_game_words(own.unwrap_or_default());
+    s.stream_card_off = get("stream_card") == Some(&json!("off"));
     s.old_volume = volume(get("sound_volume").unwrap_or(&Value::Null));
     s.old_scenes_off = get("love_scene") == Some(&json!("off"));
     Ok(())
@@ -270,6 +275,9 @@ impl Settings {
         // Only when there are some, last: without them the file is v1.0.1's, byte for byte.
         if !self.game_words.is_empty() {
             saved["game_words"] = json!(self.game_words);
+        }
+        if self.stream_card_off {
+            saved["stream_card"] = json!("off");
         }
         saved
     }

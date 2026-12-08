@@ -32,6 +32,8 @@ pub enum Action {
     SetCloseToTray(bool),
     /// 全局声音: true for 静音; the app also stops what plays now.
     SetMuted(bool),
+    /// 直播画面: true for 不显示 (viewers see no 黑名单 card); 直播画面 shows it at the next check.
+    SetStreamCardOff(bool),
     /// 主题: "light", "dark" or "system"; the app repaints (and follows the system for "system").
     SetAppearance(String),
     /// 游戏词 › 管理: the player's own game words, to add and take out (the 游戏词 dialog).
@@ -61,6 +63,7 @@ pub fn action(row: &str, value: Option<&str>) -> Option<Action> {
             rows::AUTOSTART => Some(Action::SetAutostart(key == "on")),
             rows::CLOSE_MODE => Some(Action::SetCloseToTray(key == "tray")),
             rows::MUTE => Some(Action::SetMuted(key == "on")),
+            rows::STREAM_CARD => Some(Action::SetStreamCardOff(key == "off")),
             rows::APPEARANCE => Some(Action::SetAppearance(key.to_string())),
             _ => None,
         };
@@ -91,6 +94,7 @@ pub enum Applied {
 pub fn apply(store: &mut Store, action: Action) -> std::io::Result<Applied> {
     match action {
         Action::SetCloseToTray(on) => store.settings.close_to_tray = on,
+        Action::SetStreamCardOff(off) => store.settings.stream_card_off = off,
         Action::SetMuted(on) => {
             store.settings.sound_muted = on;
             store.save_settings()?;

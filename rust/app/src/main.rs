@@ -67,6 +67,10 @@ fn main() -> ExitCode {
         // The stream check (input_test/stream.py): 直播画面 captured as 直播姬 captures it, a line every half second.
         return wgc_watch(&args[1..]);
     }
+    if args.first().map(String::as_str) == Some("--wgc-grab") {
+        // The stream check's picture: one frame of 直播画面 as 直播姬 captures it, saved as PNG.
+        return wgc_grab(&args[1..]);
+    }
     match cli::parse(&args) {
         Err(cli::UsageError) => {
             eprintln!("{}", cli::usage("blacklist-detect"));
@@ -195,6 +199,35 @@ fn wgc_watch(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `--wgc-grab <hwnd> <png>`: one frame of the window, captured as 直播姬 does, into `png`.
+#[cfg(windows)]
+fn wgc_grab(args: &[String]) -> ExitCode {
+    let hwnd = args.first().and_then(|text| text.parse::<isize>().ok()).unwrap_or(0);
+    let Some(path) = args.get(1) else { return ExitCode::FAILURE };
+    let saved = win::wgc::capture::grab(hwnd, std::time::Duration::from_secs(5)).and_then(|frame| {
+        let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), frame.width as u32, frame.height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        // Opaque, as 直播姬 shows it: what the window leaves clear is black.
+        let rgb: Vec<u8> = frame.rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        encoder.write_header().and_then(|mut writer| writer.write_image_data(&rgb)).map_err(|error| error.to_string())
+    });
+    match saved {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            println!("error {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn wgc_grab(_args: &[String]) -> ExitCode {
+    println!("error no Windows Graphics Capture here");
+    ExitCode::FAILURE
 }
 
 #[cfg(not(windows))]

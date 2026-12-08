@@ -32,6 +32,7 @@ pub const CLOSE_MODE: &str = "close_mode";
 pub const MUTE: &str = "mute";
 pub const APPEARANCE: &str = "appearance";
 pub const GAME_WORDS: &str = "game_words";
+pub const STREAM_CARD: &str = "stream_card";
 pub const ENV_TEST: &str = "env_test";
 pub const EXPORT_LOGS: &str = "export_logs";
 pub const UPDATE: &str = "update";
@@ -39,9 +40,9 @@ pub const DISCLAIMER: &str = "disclaimer";
 pub const RESET: &str = "reset";
 
 /// Rows new in 2.0, which v1.0.1's 设置 (golden.json) does not have.
-pub const NEW_IN_2: [&str; 1] = [GAME_WORDS];
+pub const NEW_IN_2: [&str; 2] = [GAME_WORDS, STREAM_CARD];
 
-pub const ROWS: [RowSpec; 10] = [
+pub const ROWS: [RowSpec; 11] = [
     RowSpec {
         section: "general",
         key: AUTOSTART,
@@ -63,6 +64,13 @@ pub const ROWS: [RowSpec; 10] = [
         name: "主题",
         description: "",
         control: Control::Choice(&[("light", "浅色"), ("dark", "深色"), ("system", "跟随系统")]),
+    },
+    RowSpec {
+        section: "general",
+        key: STREAM_CARD,
+        name: "直播画面",
+        description: "观众看到的黑名单卡片",
+        control: Control::Choice(&[("players", "玩家一、玩家二"), ("off", "不显示")]),
     },
     RowSpec { section: "general", key: GAME_WORDS, name: "游戏词", description: "导入时不会推荐成标签", control: Control::Button("管理") },
     RowSpec { section: "help", key: ENV_TEST, name: "环境测试", description: "", control: Control::Button("开始") },
@@ -87,6 +95,8 @@ pub struct SettingsState {
     pub autostart_available: bool,
     pub close_to_tray: bool,
     pub sound_muted: bool,
+    /// 直播画面: no 黑名单 card for viewers (v1.0.1's way).
+    pub stream_card_off: bool,
     pub appearance: String,
     /// `__version__`, e.g. "v1.0.1"; shown without the v.
     pub version: String,
@@ -110,6 +120,7 @@ impl SettingsState {
             autostart_available,
             close_to_tray: settings.close_to_tray,
             sound_muted: settings.sound_muted,
+            stream_card_off: settings.stream_card_off,
             appearance: settings.appearance.clone(),
             version: version.to_string(),
             update_note: String::new(),
@@ -132,6 +143,13 @@ impl SettingsState {
                 }
             }
             MUTE => on_off(self.sound_muted),
+            STREAM_CARD => {
+                if self.stream_card_off {
+                    "off"
+                } else {
+                    "players"
+                }
+            }
             APPEARANCE => &self.appearance,
             _ => "",
         }

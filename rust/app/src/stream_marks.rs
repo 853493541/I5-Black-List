@@ -297,8 +297,10 @@ impl WithStream {
         // As big as on the game's screen: at 150 % the marks there are drawn half as big again (ui_stream copies them).
         let ratio = screen_ratio(MirrorRect::new(game.x, game.y, game.w, game.h));
         let style = overlay::Style { look: &self.look, face: self.face.as_ref(), at, ratio };
-        // Never the card with the 黑名单 names: viewers see the marks, not who is on the list.
-        let frame = overlay::render_without(result, extras, ltrb(game), &style, &["hit_card"]);
+        // Never the 黑名单 names: viewers see 玩家一, 玩家二 and the tags on the card, or no card (设置 › 直播画面 不显示).
+        let card_off = self.store.borrow().settings.stream_card_off;
+        let left_out: &[&str] = if card_off { &["hit_card"] } else { &[] };
+        let frame = overlay::render_without(&for_viewers(result), extras, ltrb(game), &style, left_out);
         self.marks.clear();
         if let Some(frame) = frame {
             let (width, height) = (frame.pixmap.width(), frame.pixmap.height());
@@ -523,6 +525,36 @@ impl Overlay for WithStream {
     }
 }
 
+/// The check as viewers may see it: each 黑名单 player's name turned into 玩家一, 玩家二 ... in the order they are
+/// listed (the same name keeps its number); 嘉宾 and the rest as they are.
+fn for_viewers(result: &overlay::CheckResult) -> overlay::CheckResult {
+    let mut named: Vec<String> = Vec::new();
+    let mut out = result.clone();
+    for seat in &mut out.seats {
+        if matches!(seat.kind, overlay::SeatKind::Blacklist { .. }) {
+            let number = match named.iter().position(|name| *name == seat.name) {
+                Some(at) => at + 1,
+                None => {
+                    named.push(seat.name.clone());
+                    named.len()
+                }
+            };
+            seat.name = format!("玩家{}", chinese_number(number));
+        }
+    }
+    out
+}
+
+/// 1 to 99 in Chinese numerals: 一, 十, 十二, 二十三.
+fn chinese_number(n: usize) -> String {
+    const DIGITS: [&str; 10] = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    match n {
+        0..=9 => DIGITS[n].to_string(),
+        10..=19 => format!("十{}", if n == 10 { "" } else { DIGITS[n - 10] }),
+        _ => format!("{}十{}", DIGITS[(n / 10) % 10], if n.is_multiple_of(10) { "" } else { DIGITS[n % 10] }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -713,11 +745,47 @@ mod tests {
         // 我's 场景 greets it: the rose ring and the heart.
         stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &clean, Look::Liked, Target::Stream);
         assert_eq!(marks(&stream).len(), 1);
-        // A 黑名单 player there: the ring, never the card with the names.
+        // A 黑名单 player there: the ring and the card with 玩家一 (one picture), never the names.
         stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &hit_lobby(true), Look::Hit, Target::Stream);
-        assert_eq!(marks(&stream).len(), 2, "the glow and the ring");
+        assert_eq!(marks(&stream).len(), 2, "the glow and the marks");
         stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &clean, Look::Clear, Target::Stream);
         assert!(marks(&stream).iter().all(|mark| mark.opacity < 1.0), "only the glow fading out: {}", marks(&stream).len());
+    }
+
+    #[test]
+    fn viewers_see_players_numbered_with_their_tags_never_names() {
+        let seat = |name: &str, kind: overlay::SeatKind| overlay::Seat { name: name.into(), rect: [0, 0, 10, 10], kind };
+        let hit = |tags: &[&str]| overlay::SeatKind::Blacklist { tags: tags.iter().map(|t| t.to_string()).collect() };
+        let result = overlay::CheckResult {
+            seats: vec![
+                seat("示例坏人", hit(&["挂机"])),
+                seat("心动小鹿", overlay::SeatKind::Guest),
+                seat("坏人二号", hit(&["骂人", "演员"])),
+                seat("示例坏人", hit(&["挂机"])),
+            ],
+            ..Default::default()
+        };
+        let seen = for_viewers(&result);
+        let names: Vec<&str> = seen.seats.iter().map(|seat| seat.name.as_str()).collect();
+        assert_eq!(names, ["玩家一", "心动小鹿", "玩家二", "玩家一"]);
+        assert_eq!(seen.seats[2].kind, hit(&["骂人", "演员"]), "the tags stay");
+        assert_eq!([1, 2, 9, 10, 11, 12, 20, 23].map(chinese_number), ["一", "二", "九", "十", "十一", "十二", "二十", "二十三"]);
+    }
+
+    #[test]
+    fn the_card_shows_on_stream_unless_set_to_show_none() {
+        let (mut stream, _feed) = streaming();
+        stream.tick();
+        let button = Rect { x: 700, y: 900, w: 500, h: 90 };
+        stream.show(button, &hit_lobby(true), Look::Hit, Target::Stream);
+        // The marks' picture, not the glow round the whole screen.
+        let width = |stream: &WithStream| marks(stream).iter().map(|mark| mark.width).fold(f32::MAX, f32::min);
+        let with_card = width(&stream);
+        // 设置 › 直播画面 不显示: v1.0.1's way, the ring alone.
+        stream.store.borrow_mut().settings.stream_card_off = true;
+        stream.show(button, &hit_lobby(true), Look::Hit, Target::Stream);
+        let ring_only = width(&stream);
+        assert!(with_card > ring_only + 50.0, "the card beside the ring: {with_card} vs {ring_only}");
     }
 
     #[test]
