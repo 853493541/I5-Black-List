@@ -77,6 +77,16 @@ jobs:
           path: shared/kit
           run-id: ${{ inputs.upgrade_run || '47784108227' }}
           github-token: ${{ github.token }}
+      # 2.0's own store code as a program (rust/data/examples/store_dump.rs, built by the upgrade-check run): reads the big
+      # 嘉宾 list back. An older upgrade-check run has none, and the check then reads it with v1.0.1's code only.
+      - uses: actions/download-artifact@v4
+        if: inputs.upgrade_kit
+        continue-on-error: true
+        with:
+          name: store-dump
+          path: shared/upgrade-repo/tools
+          run-id: ${{ inputs.upgrade_run || '47784108227' }}
+          github-token: ${{ github.token }}
       # upgrade_kit: Python and psutil for Windows, fetched here, and the check with the lists it pastes, in the repository's layout.
       - name: Upgrade kit's files
         if: inputs.upgrade_kit

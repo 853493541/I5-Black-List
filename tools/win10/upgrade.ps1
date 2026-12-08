@@ -44,7 +44,7 @@ function Hashes($folder) {
   }
   return $map
 }
-function Lists($dump) { ($dump | Select-Object entries, likes, combos, scans, settings | ConvertTo-Json -Depth 20 -Compress) }
+function Lists($dump) { ($dump | Select-Object entries, likes, combos, me, scans, settings | ConvertTo-Json -Depth 20 -Compress) }
 
 try {
   $cn = "$([char]0x6A21)$([char]0x4EFF)$([char]0x8005) $([char]0x65E7)$([char]0x7248)"  # 模仿者 旧版
@@ -72,6 +72,7 @@ try {
   $env:APPDATA = $appdata
   $r.data_folder = $data
   $r.fill = V1 'fill' "$kit\BlackListDetect" @($data)
+  $r.guests = V1 'guests' "$kit\BlackListDetect" @($data)  # a big 嘉宾 list too: 400 嘉宾, 80 组合, songs
   $before = V1 'dump' "$kit\BlackListDetect" @($data)
   $r.data_entries = @($before.entries).Count
   $r.data_likes = @($before.likes).Count
@@ -134,6 +135,7 @@ try {
     v2_deleted_the_copy = $r.cleaned_s -ne $null -and -not $r.local_folder_left
     no_data_file_removed = $r.data_files_removed.Count -eq 0
     data_reads_back_the_same = $r.data_reads_back_the_same
+    big_guest_list_in = @($before.likes).Count -eq 425 -and @($before.combos).Count -eq 82
   }
   $r.pass = -not ($r.checks.Values -contains $false)
 } catch {
