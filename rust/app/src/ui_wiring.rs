@@ -76,6 +76,10 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
             export_logs(runner);
             true
         }
+        UiEvent::Settings(SettingsAction::ExportData) => {
+            export_data(runner);
+            true
+        }
         UiEvent::Update(Effect::StartDownload) => {
             if !runner.start_install() {
                 runner.log.warn("Update: nothing to download (no release offered, or run from source).");
@@ -226,14 +230,24 @@ fn export_logs(runner: &mut Runner) {
     match written {
         Ok(path) => {
             runner.log.info(&format!("Logs exported: {}", path.display()));
-            // explorer reads `/select,"<path>"` itself: as one quoted argument it ignored it and opened Documents.
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
-            }
+            export::show_in_explorer(&path);
         }
         Err(error) => runner.log.warn(&format!("Logs not exported: {error}")),
+    }
+}
+
+/// 导出数据: the 黑名单, 嘉宾 and 组合 in one file on the Desktop, shown in Explorer.
+fn export_data(runner: &mut Runner) {
+    use app::wiring::export;
+    let folder = export::desktop(&export::account());
+    let written = export::export_data_into(&runner.store.borrow(), app::wiring::startup::VERSION, &folder);
+    say(&data::export::export_words(&written));
+    match written {
+        Ok(path) => {
+            runner.log.info(&format!("Data exported: {}", path.display()));
+            export::show_in_explorer(&path);
+        }
+        Err(error) => runner.log.warn(&format!("Data not exported: {error}")),
     }
 }
 
@@ -353,5 +367,6 @@ mod tests {
         assert!(changes_pages(&UiEvent::Settings(SettingsAction::SetMuted(true))), "设置 shows the saved 全局声音");
         assert!(!changes_pages(&UiEvent::Shell(ShellAction::BeginHotkey)));
         assert!(!changes_pages(&UiEvent::Settings(SettingsAction::ExportLogs)));
+        assert!(!changes_pages(&UiEvent::Settings(SettingsAction::ExportData)));
     }
 }
