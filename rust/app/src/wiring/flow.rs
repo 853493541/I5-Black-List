@@ -146,6 +146,8 @@ pub struct Flow {
     live: bool,
     rescan: bool,
     panel_shown: bool,
+    /// When the lobby's marks last came up (the flow's clock), for the log line that says when and why they came down.
+    shown_at: f64,
     glance_pause_until: f64,
     pub(super) check_started: Option<f64>,
     played: Option<Greeting>,
@@ -191,6 +193,7 @@ impl Flow {
             live: false,
             rescan: false,
             panel_shown: false,
+            shown_at: 0.0,
             glance_pause_until: 0.0,
             check_started: None,
             played: None,
@@ -398,6 +401,9 @@ impl Flow {
                 return None;
             }
             if self.panel_shown {
+                // 1.0.1 has no set time for the marks: they stay until a glance no longer sees 推演成功. Said with
+                // how long they were up, so a player's log shows marks that came down too soon, and why.
+                self.say(format!("Marks down {:.1} s after they showed: 推演成功 is no longer seen.", now - self.shown_at));
                 self.hide_marks();
             }
         }
@@ -509,6 +515,7 @@ impl Flow {
             }
         }
         self.show(&result);
+        self.shown_at = now;
         // Made ahead for where this lobby plays them (_show_panel's warm_ahead_soon).
         self.warm_ahead_soon(now);
         None

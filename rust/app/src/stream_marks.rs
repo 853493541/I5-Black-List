@@ -169,6 +169,15 @@ impl WithStream {
     fn open_window(&mut self) {
         if self.window.is_none() {
             self.window = StreamMirrorWindow::new().ok();
+            if let Some(window) = self.window.as_ref() {
+                // Closed from its taskbar button (Windows 10 keeps one, the price of being captured there): it stays,
+                // since 直播姬 would show a blank picture without it; 直播模式 关闭 is what closes it.
+                let log = self.log.copy();
+                window.window().on_close_requested(move || {
+                    log.info("直播画面: asked to close; it stays while 直播模式 is on (直播模式 关闭 closes it).");
+                    slint::CloseRequestResponse::KeepWindowShown
+                });
+            }
         }
         let Some(window) = self.window.as_ref() else { return };
         window.set_marks(ModelRc::default());
@@ -186,9 +195,10 @@ impl WithStream {
             winit.set_window_level(WindowLevel::AlwaysOnBottom);
             winit.set_cursor_hittest(false).is_ok()
         });
+        let button = taskbar_button(window, windows_10());
         let spot = self.spot;
         self.log.info(&format!(
-            "直播画面 opened at ({}, {}) {}x{}, click-through: {}.",
+            "直播画面 opened at ({}, {}) {}x{}, click-through: {}, taskbar button: {button}.",
             spot.x,
             spot.y,
             spot.width,
@@ -406,6 +416,29 @@ impl WithStream {
 fn border_from(shot: &SceneShot) -> Drawn {
     let picture = slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&shot.rgba, shot.width, shot.height));
     Drawn { at: (shot.area[0], shot.area[1]), size: (shot.width, shot.height), picture }
+}
+
+/// Whether 直播画面 keeps its taskbar button: on Windows 10 it must (Windows 10 captures no window that never takes
+/// focus, ui_stream: no-focus left out there), so it keeps it; on Windows 11 it is made never to take focus, as v1.0.1
+/// made it, and so has none. What it has now, for the log ("kept", "none", or "unknown" off Windows).
+#[cfg(windows)]
+fn taskbar_button(window: &StreamMirrorWindow, windows_10: bool) -> &'static str {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if windows_10 {
+        return "kept (Windows 10 captures it only with one)";
+    }
+    let handle = window.window().window_handle();
+    let Ok(RawWindowHandle::Win32(raw)) = handle.window_handle().map(|h| h.as_raw()) else { return "unknown" };
+    if win::float::no_taskbar_button(raw.hwnd.get()) {
+        "none (Windows 11)"
+    } else {
+        "kept (the style did not hold)"
+    }
+}
+
+#[cfg(not(windows))]
+fn taskbar_button(_window: &StreamMirrorWindow, _windows_10: bool) -> &'static str {
+    "unknown"
 }
 
 /// The monitors in screen pixels, the primary first; none off Windows.

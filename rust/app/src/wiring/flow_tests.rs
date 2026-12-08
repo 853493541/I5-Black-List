@@ -903,3 +903,20 @@ fn an_unasked_check_that_fails_takes_its_checking_message_down() {
     assert_eq!(calls.first().map(String::as_str), Some("notice Checking"), "{calls:?}");
     assert_eq!(calls.last().map(String::as_str), Some("notice hide"), "{calls:?}");
 }
+
+#[test]
+fn marks_stay_until_the_title_goes_and_the_log_says_how_long_they_were_up() {
+    // 1.0.1 (ui.py _on_glanced): no set time; a glance that still sees 推演成功 keeps the 黑名单 marks up.
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0]))]);
+    rig.press(0.0);
+    assert!(rig.flow.marks_shown());
+    for at in [0.4, 0.8, 30.0] {
+        assert_eq!(rig.flow.tick(at), Some(Job::Glance), "a glance at {at} s");
+        rig.flow.done(Done::Glanced(Ok(true)), at);
+        assert!(rig.flow.marks_shown(), "still up at {at} s");
+    }
+    assert_eq!(rig.flow.tick(30.4), Some(Job::Glance));
+    rig.flow.done(Done::Glanced(Ok(false)), 30.4);
+    assert!(!rig.flow.marks_shown());
+    assert!(rig.flow.log.iter().any(|line| line == "Marks down 30.4 s after they showed: 推演成功 is no longer seen."), "{:?}", rig.flow.log);
+}
