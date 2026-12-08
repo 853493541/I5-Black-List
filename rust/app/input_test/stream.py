@@ -34,7 +34,7 @@ from check_visible import App, Lobby, press, record, results, tail, user32, wind
 from marks import Windowed, rect_of  # noqa: E402
 
 TITLE = "模仿者小工具·直播画面"
-LINE = re.compile(r"t=([\d.]+) frames=(\d+) size=(\d+)x(\d+) red=(\d+) box=(\S+)")
+LINE = re.compile(r"t=([\d.]+) frames=(\d+) size=(\d+)x(\d+) red=(\d+) box=(\S+)(?: opaque=(\d+))?")
 
 
 def build() -> int:
@@ -168,6 +168,41 @@ def client_on_screen(hwnd: int) -> tuple[int, int, int, int]:
     return corner.x, corner.y, corner.x + r.right, corner.y + r.bottom
 
 
+def red_on_screen(outside: tuple[int, int, int, int]) -> int:
+    """Red pixels on the screen (as the streamer sees it) outside `outside` (the game's window), most of three looks
+    half a second apart (the glow breathes): 直播画面 behind every window shows through wherever the desktop is bare."""
+    from PIL import ImageGrab
+
+    most = 0
+    for _ in range(3):
+        picture = ImageGrab.grab().convert("RGB")
+        left, top, right, bottom = outside
+        count = 0
+        for y in range(0, picture.height, 4):
+            for x in range(0, picture.width, 4):
+                if left - 2 <= x < right + 2 and top - 2 <= y < bottom + 2:
+                    continue
+                r, g, b = picture.getpixel((x, y))
+                if r >= 100 and r > 2 * g and r > 2 * b:
+                    count += 16
+        most = max(most, count)
+        time.sleep(0.5)
+    return most
+
+
+def z_order(hwnd: int) -> str:
+    """Where 直播画面 is among the visible top-level windows, top first, beside the desktop (Progman, WorkerW)."""
+    names = []
+    window = user32.GetTopWindow(None)
+    while window:
+        if user32.IsWindowVisible(window):
+            buffer = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(window, buffer, 64)
+            names.append("直播画面" if window == hwnd else buffer.value)
+        window = user32.GetWindow(window, 2)  # GW_HWNDNEXT
+    return " > ".join(names[-6:])
+
+
 def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, windowed: bool) -> None:
     lobby = Windowed(root) if windowed else root
     if windowed:
@@ -256,6 +291,13 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
                 record(f"{case}: what 直播画面 draws lies where the game is", inside_drawn,
                        f"drawn red {painted_box} in {painted_size}; the game there {expected}")
 
+        if windowed:
+            # The streamer's screen: 直播画面 behind every window must not show on the bare desktop round the game.
+            frame_rect = rect_of(user32.GetAncestor(lobby.tk.winfo_id(), 2))
+            seen = red_on_screen(frame_rect)
+            record(f"{case}: the marks are not seen on the desktop round the game", seen < 2000,
+                   f"red on the screen outside the game's window {frame_rect}: {seen} pixels; bottom of the windows: {z_order(hwnd)}")
+
         # A close from outside: the taskbar's 关闭窗口 sends WM_CLOSE.
         log_at = len(app.text())
         user32.PostMessageW(hwnd, 0x0010, 0, 0)
@@ -274,6 +316,47 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
             root.pump(0.5)
 
 
+def probe(way: str, exe: Path, work: Path, root: Lobby, notepad) -> str:
+    """One way of keeping 直播画面 from the streamer's eyes on Windows 10 (BLACKLIST_DETECT_STREAM_HIDE), windowed
+    game: what the capture shows (red, opaque non-red) and the red on the bare desktop."""
+    import os
+
+    os.environ["BLACKLIST_DETECT_STREAM_HIDE"] = way
+    lobby = Windowed(root)
+    root.tk.withdraw()
+    app = streaming_app(exe, work / f"way-{way}")
+    watch = None
+    try:
+        app.wait(r"Hotkeys registered", 30, root)
+        kept = app.wait(r"kept from the screen \(\w+\): (\w+)", 10, root)
+        hwnd = user32.FindWindowW(None, TITLE)
+        if not hwnd:
+            return f"PROBE {way}: no 直播画面"
+        for other in windows_of(app.proc.pid):
+            if other != hwnd:
+                user32.ShowWindow(other, 6)
+        lobby.tk.attributes("-topmost", True)
+        root.pump(1.0)
+        watch = Watch(exe, hwnd, 30)
+        root.pump(2.5)
+        start_at = press(app, lobby, notepad)
+        shown = app.wait(r"Check 1 shown: [^\n]*", 120, root, start_at)
+        root.pump(2.5)
+        last = watch.last()
+        seen = red_on_screen(rect_of(user32.GetAncestor(lobby.tk.winfo_id(), 2)))
+        return (f"PROBE {way}: taken {kept.group(1) if kept else '-'}; shown {shown is not None}; capture "
+                f"{watch.error() or (last.group(0) if last else watch.lines[-2:])}; red on the desktop {seen}")
+    finally:
+        os.environ.pop("BLACKLIST_DETECT_STREAM_HIDE", None)
+        if watch is not None:
+            watch.proc.kill()
+        app.stop()
+        lobby.tk.destroy()
+        root.tk.deiconify()
+        root.tk.attributes("-topmost", True)
+        root.pump(0.5)
+
+
 def main() -> int:
     folder, exe_name, work, report = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
     report.mkdir(parents=True, exist_ok=True)
@@ -288,6 +371,17 @@ def main() -> int:
             except Exception as error:  # noqa: BLE001
                 record(f"{case}: ran to the end", False, f"{type(error).__name__}: {error}")
             time.sleep(1)
+        probes = []
+        if build() < 22000:
+            # Which way keeps 直播画面 off the streamer's screen and still in 直播姬's capture (read, not asserted).
+            for way in ("alpha", "cloak", "region"):
+                try:
+                    probes.append(probe(way, exe, work, root, notepad))
+                except Exception as error:  # noqa: BLE001
+                    probes.append(f"PROBE {way}: {type(error).__name__}: {error}")
+                print(probes[-1])
+                time.sleep(1)
+        (report / "probe.txt").write_text("\n".join(probes), encoding="utf-8")
     finally:
         notepad.kill()
     failed = [name for name, ok, _ in results if not ok]

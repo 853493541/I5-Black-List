@@ -432,13 +432,37 @@ fn keep_out_of_the_way(window: slint::Weak<StreamMirrorWindow>, log: AppLog, tri
         winit.set_cursor_hittest(false).is_ok()
     });
     match through {
-        Some(through) => log.info(&format!("直播画面: behind every window, click-through: {through}.")),
+        Some(through) => {
+            log.info(&format!("直播画面: behind every window, click-through: {through}."));
+            hide_from_screen(&strong, &log);
+        }
         None if tries > 0 => slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
             keep_out_of_the_way(window, log, tries - 1);
         }),
         None => log.warn("直播画面: its window never came up, so it could not be put behind every window."),
     }
 }
+
+/// How 直播画面 is kept from the streamer's eyes on Windows 10, where it sits on the game's screen: the stream check
+/// (input_test/stream.py) tries each way with BLACKLIST_DETECT_STREAM_HIDE (alpha, cloak, region, none).
+#[cfg(windows)]
+fn hide_from_screen(window: &StreamMirrorWindow, log: &AppLog) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if !windows_10() {
+        return;
+    }
+    let way = std::env::var("BLACKLIST_DETECT_STREAM_HIDE").unwrap_or_default();
+    if way.is_empty() || way == "none" {
+        return;
+    }
+    let handle = window.window().window_handle();
+    let Ok(RawWindowHandle::Win32(raw)) = handle.window_handle().map(|h| h.as_raw()) else { return };
+    let taken = win::float::hide_from_screen(raw.hwnd.get(), &way);
+    log.info(&format!("直播画面: kept from the screen ({way}): {taken}."));
+}
+
+#[cfg(not(windows))]
+fn hide_from_screen(_window: &StreamMirrorWindow, _log: &AppLog) {}
 
 /// The 嘉宾 scene's frame as it is on the screen.
 fn border_from(shot: &SceneShot) -> Drawn {
