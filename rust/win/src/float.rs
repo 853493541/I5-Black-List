@@ -108,6 +108,27 @@ pub fn work_area() -> Option<(i32, i32, i32, i32)> {
     Some((logical(rect.left), logical(rect.top), logical(rect.right - rect.left), logical(rect.bottom - rect.top)))
 }
 
+/// 直播画面 on Windows 11 (ui_stream: WindowDoesNotAcceptFocus there): never activated, so it has no taskbar button, as
+/// in v1.0.1, while 直播姬 still lists and captures it (no tool window: streaming apps leave those out of their list).
+/// Hidden and shown again without activating, so a button the taskbar already made goes. True when the style holds.
+pub fn no_taskbar_button(hwnd: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_APPWINDOW};
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: reads and sets the extended style of a window handle the caller owns, then hides and shows it.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let wanted = (style | WS_EX_NOACTIVATE.0 as isize) & !(WS_EX_APPWINDOW.0 as isize | WS_EX_TOOLWINDOW.0 as isize);
+        if style != wanted {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+            if IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+        GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE.0 as isize != 0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,26 +154,5 @@ mod tests {
         // A window already up stays up.
         assert!(bring_back(hwnd.0 as isize));
         let _ = unsafe { DestroyWindow(hwnd) };
-    }
-}
-
-/// 直播画面 on Windows 11 (ui_stream: WindowDoesNotAcceptFocus there): never activated, so it has no taskbar button, as
-/// in v1.0.1, while 直播姬 still lists and captures it (no tool window: streaming apps leave those out of their list).
-/// Hidden and shown again without activating, so a button the taskbar already made goes. True when the style holds.
-pub fn no_taskbar_button(hwnd: isize) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_APPWINDOW};
-    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-    // SAFETY: reads and sets the extended style of a window handle the caller owns, then hides and shows it.
-    unsafe {
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let wanted = (style | WS_EX_NOACTIVATE.0 as isize) & !(WS_EX_APPWINDOW.0 as isize | WS_EX_TOOLWINDOW.0 as isize);
-        if style != wanted {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
-            if IsWindowVisible(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            }
-        }
-        GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE.0 as isize != 0
     }
 }

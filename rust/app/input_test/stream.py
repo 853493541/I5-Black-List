@@ -29,7 +29,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_visible import App, Lobby, press, record, results, tail, user32  # noqa: E402
+from check_visible import App, Lobby, press, record, results, tail, user32, windows_of  # noqa: E402
 from marks import Windowed, rect_of  # noqa: E402
 
 TITLE = "模仿者小工具·直播画面"
@@ -48,7 +48,7 @@ def build() -> int:
 
 
 def streaming_app(exe: Path, home: Path) -> App:
-    """check_visible's App with 直播模式 on (its guide already seen), written before the exe starts."""
+    """check_visible's App with 直播模式 on (its guide already seen) and 示例坏人 on 黑名单, before the exe starts."""
     original = subprocess.Popen
 
     def popen_streaming(*args, **kwargs):  # noqa: ANN002, ANN003
@@ -58,6 +58,9 @@ def streaming_app(exe: Path, home: Path) -> App:
         data = json.loads(settings.read_text(encoding="utf-8"))
         data.update(stream_mode="on", stream_guided=True)
         settings.write_text(json.dumps(data), encoding="utf-8")
+        # 示例坏人 (in the sample lobby) on 黑名单, so the check finds a 黑名单 player: the red glow and ring.
+        entries = {"entries": [{"name": "示例坏人", "reason": "", "tags": []}]}
+        (settings.parent / "blacklist.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
         return original(*args, **kwargs)
 
     subprocess.Popen = popen_streaming
@@ -85,6 +88,19 @@ class Watch:
 
     def error(self) -> str | None:
         return next((line for line in self.lines if line.startswith("error")), None)
+
+
+def control_frames(exe: Path, notepad) -> bool:
+    """Whether Windows gives frames of Notepad's window here (a control for 直播画面's capture)."""
+    hwnd = next(iter(windows_of(notepad.pid)), 0)
+    if not hwnd:
+        return True
+    watch = Watch(exe, hwnd, 3)
+    watch.proc.wait(20)
+    time.sleep(0.3)
+    last = watch.last()
+    print(f"  Notepad's capture: {watch.error() or (last.group(0) if last else watch.lines[-2:])}")
+    return last is not None and int(last.group(2)) > 0
 
 
 def fitted(game: tuple[int, int, int, int], frame: tuple[int, int, int, int], size: tuple[int, int]) -> tuple[float, ...]:
@@ -129,7 +145,13 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
         watch = Watch(exe, hwnd, 40)
         root.pump(3.0)
         before = watch.last()
-        record(f"{case}: Windows captures 直播画面", before is not None and int(before.group(2)) > 0 and not watch.error(),
+        frames = before is not None and int(before.group(2)) > 0 and not watch.error()
+        if not frames and not control_frames(exe, notepad):
+            # Some machines (a hosted runner's session) give no frames of any window: say so, not a failure of ours.
+            print(f"SKIPPED  {case}: this machine gives Windows Graphics Capture no frames of any window, Notepad's "
+                  f"included; 直播画面's lines: {watch.lines[-3:]}")
+            return
+        record(f"{case}: Windows captures 直播画面", frames,
                watch.error() or (before.group(0) if before else f"no line: {watch.lines[-3:]}"))
         start_at = press(app, lobby, notepad)
         shown = app.wait(r"Check 1 shown: [^\n]*", 180, root, start_at)
