@@ -336,6 +336,14 @@ def bench(root: Path, data: Path, env: dict, budget: float = 240) -> dict:
     """环境测试 as a player's first open after an update runs it (env_checked cleared first), timed from the click on the
     launcher: seconds until the window shows, until the test's report is in the log, the report itself (where a check's
     time goes: 手动检查 and 自动检查 step by step, the three timed hotkey checks), and memory once it is done."""
+    # The 2.0 package at c3b9e61 ships no sample lobby, so its 环境测试 never starts; laid where it looks for one, it
+    # runs as a build with the lobby built in does.
+    assets = root / "blacklist_detect" / "assets"
+    sample = REPO / "blacklist_detect" / "assets" / "sample-lobby.jpg"
+    copied = not (assets / sample.name).is_file() and sample.is_file()
+    if copied:
+        assets.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(sample, assets / sample.name)
     settings = data / "settings.json"
     saved = json.loads(settings.read_text(encoding="utf-8")) if settings.is_file() else {}
     saved["env_checked"] = ""
@@ -364,7 +372,8 @@ def bench(root: Path, data: Path, env: dict, budget: float = 240) -> dict:
                     tail = handle.read().decode("utf-8", "replace")
                 break
         time.sleep(0.25)
-    out = {"shown_s": round(shown, 2) if shown else None, "env_test_done_s": round(report, 2) if report else None}
+    out = {"shown_s": round(shown, 2) if shown else None, "env_test_done_s": round(report, 2) if report else None,
+           "sample_laid_in": copied}
     if log.is_file():
         with log.open("rb") as handle:
             handle.seek(offset)
