@@ -125,6 +125,51 @@ pub fn grab(hwnd: isize, wait: Duration) -> Result<RgbaFrame, String> {
     out
 }
 
+/// Captures `hwnd` as 直播姬 does, started before the marks and kept running, for `seconds`: every `every` a line
+/// (super::watch_line) on the last frame Windows gave, so a capture that freezes on an empty picture (Windows 10 with
+/// the window wholly off the screen) shows as red=0 after the marks are up.
+pub fn watch(hwnd: isize, seconds: f64, every: Duration, mut line: impl FnMut(String)) -> Result<(), String> {
+    init();
+    let step = |what: &'static str| move |error: windows::core::Error| format!("{what}: {error}");
+    let item = item_for(hwnd).map_err(step("CreateForWindow"))?;
+    let d3d = device().map_err(step("D3D11CreateDevice"))?;
+    let dxgi: IDXGIDevice = d3d.cast().map_err(step("IDXGIDevice"))?;
+    // SAFETY: dxgi is a live DXGI device made above.
+    let inspectable = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }.map_err(step("CreateDirect3D11DeviceFromDXGIDevice"))?;
+    let winrt: IDirect3DDevice = inspectable.cast().map_err(step("IDirect3DDevice"))?;
+    let size = item.Size().map_err(step("item size"))?;
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)
+        .map_err(step("CreateFreeThreaded"))?;
+    let session = pool.CreateCaptureSession(&item).map_err(step("CreateCaptureSession"))?;
+    let _ = session.SetIsCursorCaptureEnabled(false);
+    let _ = session.SetIsBorderRequired(false);
+    session.StartCapture().map_err(step("StartCapture"))?;
+    let started = Instant::now();
+    let (mut frames, mut last, mut next) = (0usize, None::<RgbaFrame>, started + every);
+    while started.elapsed().as_secs_f64() < seconds {
+        while let Ok(frame) = pool.TryGetNextFrame() {
+            frames += 1;
+            let read = frame.Surface().and_then(|surface| surface.cast::<IDirect3DDxgiInterfaceAccess>());
+            // SAFETY: the surface is a live D3D11 texture of the frame held here.
+            if let Ok(texture) = read.and_then(|access| unsafe { access.GetInterface::<ID3D11Texture2D>() }) {
+                if let Ok(rgba) = read_texture(&d3d, &texture) {
+                    last = Some(rgba);
+                }
+            }
+            let _ = frame.Close();
+        }
+        if Instant::now() >= next {
+            next += every;
+            let (size, red) = last.as_ref().map_or(((0, 0), super::Red::default()), |f| ((f.width, f.height), super::red_in(&f.rgba, f.width)));
+            line(super::watch_line(started.elapsed().as_secs_f64(), frames, size, red));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = session.Close();
+    let _ = pool.Close();
+    Ok(())
+}
+
 fn read_texture(d3d: &ID3D11Device, texture: &ID3D11Texture2D) -> windows::core::Result<RgbaFrame> {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
     // SAFETY: desc is a local the call fills in.

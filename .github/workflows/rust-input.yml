@@ -289,6 +289,14 @@ jobs:
         run: |
           python -I rust/app/input_test/marks.py "$RUNNER_TEMP/marks-app" blacklist-detect \
             "$RUNNER_TEMP/marks-work" "$RUNNER_TEMP/input-report/marks"
+      # 直播模式 as 直播姬 sees it (rust/app/input_test/stream.py): 直播画面 captured by Windows Graphics Capture shows
+      # the marks where the game is, and its taskbar button is as meant for this Windows.
+      - name: 直播画面 captured with the marks
+        if: always()
+        working-directory: .
+        run: |
+          python -I rust/app/input_test/stream.py "$RUNNER_TEMP/marks-app" blacklist-detect \
+            "$RUNNER_TEMP/stream-work" "$RUNNER_TEMP/input-report/stream"
       # Rust's pages and dialogs beside v1.0.1's (rust/app/input_test/screens.py, compare.py): a table of how much
       # each differs in the summary and the log, the side-by-side pictures in input-report/screens/pairs. Differences
       # are reported, not failed: the job fails only when no screen could be compared.

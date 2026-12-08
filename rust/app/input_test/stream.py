@@ -1,0 +1,207 @@
+r"""直播模式 as 直播姬 sees it: 直播画面 captured by Windows Graphics Capture, the marks in the picture, not a blank one.
+
+    python -I stream.py <folder with the exe, onnxruntime.dll, models, assets> <exe name> <work folder> <report folder>
+
+No 直播姬 (Bilibili) here: the app's own `--wgc-watch <hwnd> <seconds>` captures 直播画面 the way 直播姬's 窗口捕获
+does (CreateForWindow, a frame pool, a session started before the check and kept running) and prints a line every
+half second: frames so far, the frame's size, how many pixels are red and the box round them.
+Two cases, each a fresh app with 直播模式 on in an APPDATA of its own, Notepad in front, Alt+1:
+  full      the sample lobby full-screen
+  windowed  the lobby in a 1600x900 window with a title bar (MuMu windowed)
+Each case asserts:
+  opens          直播画面 is up once the app starts, and its taskbar button is as meant: none on Windows 11
+                 (build 22000 on), kept on Windows 10 (Windows 10 captures only a window with one)
+  captured       Windows gives frames of it (CreateForWindow accepted it)
+  marks seen     after Check 1 shown, the captured picture has the red glow and ring, and frames keep coming
+  where          the red lies where the game is in 直播画面 (the game's place in its window, fitted as 直播姬 shows
+                 it), not over the whole picture when the game is windowed
+  stays          a close asked from outside (WM_CLOSE, as the taskbar's 关闭窗口) leaves it open
+Silent.
+"""
+
+import ctypes
+import re
+import subprocess
+import sys
+import threading
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_visible import App, Lobby, press, record, results, tail, user32  # noqa: E402
+from marks import Windowed, rect_of  # noqa: E402
+
+TITLE = "模仿者小工具·直播画面"
+LINE = re.compile(r"t=([\d.]+) frames=(\d+) size=(\d+)x(\d+) red=(\d+) box=(\S+)")
+
+
+def build() -> int:
+    class Version(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("major", wintypes.DWORD), ("minor", wintypes.DWORD),
+                    ("build", wintypes.DWORD), ("platform", wintypes.DWORD), ("csd", wintypes.WCHAR * 128)]
+
+    version = Version()
+    version.size = ctypes.sizeof(Version)
+    ctypes.windll.ntdll.RtlGetVersion(ctypes.byref(version))
+    return version.build
+
+
+def streaming_app(exe: Path, home: Path) -> App:
+    """check_visible's App with 直播模式 on (its guide already seen), written before the exe starts."""
+    original = subprocess.Popen
+
+    def popen_streaming(*args, **kwargs):  # noqa: ANN002, ANN003
+        import json
+
+        settings = home / "BlackListDetect-RustPreview" / "settings.json"
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data.update(stream_mode="on", stream_guided=True)
+        settings.write_text(json.dumps(data), encoding="utf-8")
+        return original(*args, **kwargs)
+
+    subprocess.Popen = popen_streaming
+    try:
+        return App(exe, home)
+    finally:
+        subprocess.Popen = original
+
+
+class Watch:
+    """`<exe> --wgc-watch <hwnd> <seconds>`, its lines read as they come."""
+
+    def __init__(self, exe: Path, hwnd: int, seconds: int) -> None:
+        self.lines: list[str] = []
+        self.proc = subprocess.Popen([str(exe), "--wgc-watch", str(hwnd), str(seconds)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        for line in self.proc.stdout:
+            self.lines.append(line.strip())
+
+    def last(self) -> re.Match | None:
+        return next((m for m in map(LINE.match, reversed(self.lines)) if m), None)
+
+    def error(self) -> str | None:
+        return next((line for line in self.lines if line.startswith("error")), None)
+
+
+def fitted(game: tuple[int, int, int, int], frame: tuple[int, int, int, int], size: tuple[int, int]) -> tuple[float, ...]:
+    """Where `game` (screen pixels) shows in a picture `size` big that holds `frame` fitted and centred."""
+    fw, fh = frame[2] - frame[0], frame[3] - frame[1]
+    scale = min(size[0] / fw, size[1] / fh)
+    left, top = (size[0] - fw * scale) / 2, (size[1] - fh * scale) / 2
+    return tuple(round(v, 1) for v in (left + (game[0] - frame[0]) * scale, top + (game[1] - frame[1]) * scale,
+                                       left + (game[2] - frame[0]) * scale, top + (game[3] - frame[1]) * scale))
+
+
+def client_on_screen(hwnd: int) -> tuple[int, int, int, int]:
+    r = wintypes.RECT()
+    user32.GetClientRect(hwnd, ctypes.byref(r))
+    corner = wintypes.POINT(0, 0)
+    user32.ClientToScreen(hwnd, ctypes.byref(corner))
+    return corner.x, corner.y, corner.x + r.right, corner.y + r.bottom
+
+
+def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, windowed: bool) -> None:
+    lobby = Windowed(root) if windowed else root
+    if windowed:
+        root.tk.withdraw()
+    app = streaming_app(exe, work / case)
+    watch = None
+    try:
+        record(f"{case}: starts, hotkeys registered", app.wait(r"Hotkeys registered", 30, root) is not None, tail(app)[-200:])
+        opened = app.wait(r"直播画面[^\n]*taskbar button: ([^\n]*)\.", 15, root)
+        hwnd = user32.FindWindowW(None, TITLE)
+        record(f"{case}: 直播画面 opens", bool(hwnd) and opened is not None,
+               f"hwnd {hwnd:#x} rect {rect_of(hwnd) if hwnd else None}; {opened.group(0) if opened else tail(app)[-300:]}")
+        windows_11 = build() >= 22000
+        button = opened.group(1) if opened else ""
+        record(f"{case}: taskbar button {'none' if windows_11 else 'kept'} (build {build()})",
+               button.startswith("none" if windows_11 else "kept"), button or "no open line")
+        if not hwnd:
+            return
+        app.minimise()
+        lobby.tk.attributes("-topmost", True)
+        root.pump(1.0)
+
+        watch = Watch(exe, hwnd, 40)
+        root.pump(3.0)
+        before = watch.last()
+        record(f"{case}: Windows captures 直播画面", before is not None and int(before.group(2)) > 0 and not watch.error(),
+               watch.error() or (before.group(0) if before else f"no line: {watch.lines[-3:]}"))
+        start_at = press(app, lobby, notepad)
+        shown = app.wait(r"Check 1 shown: [^\n]*", 180, root, start_at)
+        record(f"{case}: check 1 shown", shown is not None, shown.group(0) if shown else tail(app, start_at)[-300:])
+        at_check = watch.last()
+        root.pump(3.0)
+        after = watch.last()
+        red_before = int(before.group(5)) if before else 0
+        red_after = int(after.group(5)) if after else 0
+        flowing = after is not None and at_check is not None and int(after.group(2)) > int(at_check.group(2))
+        record(f"{case}: the captured picture shows the marks (red), frames still coming", red_after > red_before + 1000 and flowing,
+               f"red {red_before} before, {red_after} after; at the check {at_check and at_check.group(0)}; now {after and after.group(0)}")
+        print(f"  watch lines: {watch.lines[-12:]}")
+
+        # Where: the red against the game's place in 直播画面 (its window fitted, as 直播姬 shows it when not followed).
+        if after is not None and after.group(6) != "-":
+            size = (int(after.group(3)), int(after.group(4)))
+            box = tuple(int(v) for v in after.group(6).split(","))
+            game_window = lobby.tk.winfo_id() if windowed else None
+            if windowed:
+                top = user32.GetAncestor(game_window, 2)  # GA_ROOT: tk's frame round the label
+                game, frame = client_on_screen(top), rect_of(top)
+            else:
+                game = frame = (0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1))
+            expected = fitted(game, frame, size)
+            slack = size[0] * 0.04
+            inside = all((box[i] >= expected[i] - slack) if i < 2 else (box[i] <= expected[i] + slack) for i in range(4))
+            whole = (box[2] - box[0]) * (box[3] - box[1]) / (size[0] * size[1])
+            record(f"{case}: the red lies where the game is in 直播画面", inside,
+                   f"red box {box} in {size[0]}x{size[1]}, {whole:.0%} of the picture; the game there {expected}; game on screen {game}, its window {frame}")
+
+        # A close from outside: the taskbar's 关闭窗口 sends WM_CLOSE.
+        log_at = len(app.text())
+        user32.PostMessageW(hwnd, 0x0010, 0, 0)
+        root.pump(1.5)
+        still = bool(user32.IsWindow(hwnd)) and bool(user32.IsWindowVisible(hwnd))
+        record(f"{case}: a close from outside leaves 直播画面 open", still and "asked to close" in app.text()[log_at:],
+               f"still up {still}; log {app.text()[log_at:].strip()[-200:]!r}")
+    finally:
+        if watch is not None:
+            watch.proc.kill()
+        app.stop()
+        if windowed:
+            lobby.tk.destroy()
+            root.tk.deiconify()
+            root.tk.attributes("-topmost", True)
+            root.pump(0.5)
+
+
+def main() -> int:
+    folder, exe_name, work, report = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+    report.mkdir(parents=True, exist_ok=True)
+    exe = folder / f"{exe_name}.exe"
+    print(f"Screen {user32.GetSystemMetrics(0)}x{user32.GetSystemMetrics(1)}, Windows build {build()}")
+    root = Lobby()
+    notepad = subprocess.Popen(["notepad.exe"])
+    try:
+        for case, windowed in (("full", False), ("windowed", True)):
+            try:
+                run(case, exe, work, report, root, notepad, windowed)
+            except Exception as error:  # noqa: BLE001
+                record(f"{case}: ran to the end", False, f"{type(error).__name__}: {error}")
+            time.sleep(1)
+    finally:
+        notepad.kill()
+    failed = [name for name, ok, _ in results if not ok]
+    summary = f"{len(results) - len(failed)} passed, {len(failed)} failed"
+    print(summary + (f": {failed}" if failed else ""))
+    (report / "failures.txt").write_text(
+        "\n".join([summary] + [f"FAIL {n}: {d}" for n, ok, d in results if not ok]), encoding="utf-8")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

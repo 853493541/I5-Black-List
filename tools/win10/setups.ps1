@@ -4,6 +4,7 @@
 #   win10_setups.py  the scale, every page dialog inside the work area, pinyin typed with Microsoft Pinyin
 #   drive.py         rust-input's real-input checks, here at 150 % on Windows 10
 #   marks.py         the marks over a full-screen lobby come down and the window still takes clicks, at 150 %
+#   stream.py        直播画面 captured by Windows Graphics Capture (as 直播姬) shows the marks, not a blank picture
 # and pictures the shipped app's first window at 150 %. Results go to the shared folder (out\setups-result.json and a
 # folder per script).
 $share = '\\host.lan\Data'
@@ -114,6 +115,7 @@ try {
   Copy-Item (Join-Path $root 'blacklist_detect\ocr') (Join-Path $flat 'models') -Recurse
   Copy-Item 'C:\i5repo\blacklist_detect\assets' (Join-Path $flat 'assets') -Recurse
   $r.marks = Run 'marks' $py @('-I', "$tests\marks.py", $flat, 'blacklist-detect', "`"$home150\marks`"", "`"$out\marks`"") 20
+  $r.stream = Run 'stream' $py @('-I', "$tests\stream.py", $flat, 'blacklist-detect', "`"$home150\stream`"", "`"$out\stream`"") 15
 } catch {
   $r.error = "$_ at $($_.InvocationInfo.PositionMessage)"
 }

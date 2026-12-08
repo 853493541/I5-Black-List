@@ -168,7 +168,7 @@ jobs:
           echo; echo '--- pip'; cat shared/out/pip.txt || true
           { echo '### Setups'; echo '```'; cat shared/out/setups-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           bad=0
-          for part in setups drive marks; do
+          for part in setups drive marks stream; do
             echo "=== $part"; cat "shared/out/$part/stderr.txt" 2>/dev/null | tail -20; cat "shared/out/$part/stdout.txt" 2>/dev/null | tail -60
             cat "shared/out/$part/report.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
             if [ -f "shared/out/$part/failures.txt" ]; then cat "shared/out/$part/failures.txt"; grep -q '^FAIL' "shared/out/$part/failures.txt" && bad=1; else echo "no failures.txt for $part"; bad=1; fi

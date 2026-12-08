@@ -228,3 +228,50 @@ mod tests {
         assert_eq!(flags(0x0808_0020, &EX_STYLES), "TRANSPARENT|LAYERED|NOACTIVATE");
     }
 }
+
+/// What a frame of 直播画面 shows of the red marks (the glow and the 黑名单 ring): how many pixels are red, and the box
+/// round them (left, top, right, bottom), in the frame's pixels. A blank or frozen empty capture has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Red {
+    pub pixels: usize,
+    pub bounds: Option<(usize, usize, usize, usize)>,
+}
+
+/// The red in RGBA rows `width` pixels wide (premultiplied or straight: red is clearly more than green and blue).
+pub fn red_in(rgba: &[u8], width: usize) -> Red {
+    let mut red = Red::default();
+    for (i, pixel) in rgba.as_chunks::<4>().0.iter().enumerate() {
+        let [r, g, b, _] = pixel.map(u16::from);
+        if r >= 100 && r > 2 * g && r > 2 * b {
+            let (x, y) = (i % width.max(1), i / width.max(1));
+            red.pixels += 1;
+            red.bounds = Some(match red.bounds {
+                None => (x, y, x + 1, y + 1),
+                Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1)),
+            });
+        }
+    }
+    red
+}
+
+/// One line of `--wgc-watch`: seconds since the capture started, frames Windows gave so far, the last one's size,
+/// and its red.
+pub fn watch_line(seconds: f64, frames: usize, size: (usize, usize), red: Red) -> String {
+    let bounds = red.bounds.map_or("-".to_string(), |(l, t, r, b)| format!("{l},{t},{r},{b}"));
+    format!("t={seconds:.1} frames={frames} size={}x{} red={} box={bounds}", size.0, size.1, red.pixels)
+}
+
+#[cfg(test)]
+mod red_tests {
+    use super::*;
+
+    #[test]
+    fn red_is_counted_and_boxed_and_a_clear_frame_has_none() {
+        // 3x2: clear, the glow's red at half alpha (premultiplied), white; clear, the ring's red, gray.
+        let rgba = [0, 0, 0, 0, 112, 19, 26, 128, 255, 255, 255, 255, 0, 0, 0, 0, 225, 38, 52, 255, 90, 90, 90, 255];
+        let red = red_in(&rgba, 3);
+        assert_eq!(red, Red { pixels: 2, bounds: Some((1, 0, 2, 2)) });
+        assert_eq!(red_in(&[0; 24], 3), Red::default());
+        assert_eq!(watch_line(1.25, 3, (3, 2), red), "t=1.2 frames=3 size=3x2 red=2 box=1,0,2,2");
+    }
+}

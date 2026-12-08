@@ -63,6 +63,10 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    if args.first().map(String::as_str) == Some("--wgc-watch") {
+        // The stream check (input_test/stream.py): 直播画面 captured as 直播姬 captures it, a line every half second.
+        return wgc_watch(&args[1..]);
+    }
     match cli::parse(&args) {
         Err(cli::UsageError) => {
             eprintln!("{}", cli::usage("blacklist-detect"));
@@ -172,6 +176,31 @@ fn download_models() -> ExitCode {
 #[cfg(windows)]
 fn wgc_answers(windows: &[String]) -> Vec<String> {
     win::wgc::answer_lines(windows, &win::wgc::capture::answer)
+}
+
+/// `--wgc-watch <hwnd> <seconds>`: win::wgc::capture::watch's lines on stdout.
+#[cfg(windows)]
+fn wgc_watch(args: &[String]) -> ExitCode {
+    use std::io::Write;
+    let hwnd = args.first().and_then(|text| text.parse::<isize>().ok()).unwrap_or(0);
+    let seconds = args.get(1).and_then(|text| text.parse::<f64>().ok()).unwrap_or(20.0);
+    let watched = win::wgc::capture::watch(hwnd, seconds, std::time::Duration::from_millis(500), |line| {
+        println!("{line}");
+        let _ = std::io::stdout().flush();
+    });
+    match watched {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            println!("error {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn wgc_watch(_args: &[String]) -> ExitCode {
+    println!("error no Windows Graphics Capture here");
+    ExitCode::FAILURE
 }
 
 #[cfg(not(windows))]
