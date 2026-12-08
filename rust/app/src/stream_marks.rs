@@ -198,10 +198,9 @@ impl WithStream {
             self.log.warn(&format!("直播画面: could not open ({error})."));
             return;
         }
-        let button = taskbar_button(window, windows_10());
         let spot = self.spot;
         self.log.info(&format!(
-            "直播画面 opened at ({}, {}) {}x{} ({}), taskbar button: {button}.",
+            "直播画面 opened at ({}, {}) {}x{} ({}).",
             spot.x,
             spot.y,
             spot.width,
@@ -425,7 +424,7 @@ const BEHIND_TRIES: u32 = 50;
 /// 直播画面 never in the way: clicks go through it to what is under it, and it stays behind every window. On Windows 10
 /// it sits on the game's screen, so without this it would cover the screen and take every click. Its window is made
 /// once the event loop runs (the log said "click-through: false" for one opened as the app starts), so it is looked for
-/// again until it is there.
+/// again until it is there; so is its taskbar button, which needs the window too.
 fn keep_out_of_the_way(window: slint::Weak<StreamMirrorWindow>, log: AppLog, tries: u32) {
     use slint::winit_030::{winit::window::WindowLevel, WinitWindowAccessor};
     let Some(strong) = window.upgrade() else { return };
@@ -434,7 +433,12 @@ fn keep_out_of_the_way(window: slint::Weak<StreamMirrorWindow>, log: AppLog, tri
         winit.set_cursor_hittest(false).is_ok()
     });
     match through {
-        Some(through) => log.info(&format!("直播画面: behind every window, click-through: {through}.")),
+        Some(through) => {
+            // The taskbar button too, only now: before its window is made there is no handle to change (opened as the app
+            // starts, it said "unknown" and kept its button on Windows 11).
+            log.info(&format!("直播画面 taskbar button: {}.", taskbar_button(&strong, windows_10())));
+            log.info(&format!("直播画面: behind every window, click-through: {through}."));
+        }
         None if tries > 0 => slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
             keep_out_of_the_way(window, log, tries - 1);
         }),
