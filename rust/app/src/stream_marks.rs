@@ -438,6 +438,7 @@ fn keep_out_of_the_way(window: slint::Weak<StreamMirrorWindow>, log: AppLog, tri
             // starts, it said "unknown" and kept its button on Windows 11).
             log.info(&format!("直播画面 taskbar button: {}.", taskbar_button(&strong, windows_10())));
             log.info(&format!("直播画面: behind every window, click-through: {through}."));
+            hide_from_screen(&strong, &log);
         }
         None if tries > 0 => slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
             keep_out_of_the_way(window, log, tries - 1);
@@ -445,6 +446,31 @@ fn keep_out_of_the_way(window: slint::Weak<StreamMirrorWindow>, log: AppLog, tri
         None => log.warn("直播画面: its window never came up, so it could not be put behind every window."),
     }
 }
+
+/// 直播画面 kept from the streamer's eyes on Windows 10, where it sits on the game's screen behind every window and so
+/// showed its marks wherever the desktop is bare: one step above see-through (alpha 1 of 255). Windows Graphics
+/// Capture, as 直播姬 captures, takes the window's own picture, marks and all, with its clear background (win10-check
+/// 48161626805 on Chinese Windows 10: red 52,149 captured, as with no change); DWM's cloak hid it too but streaming apps
+/// leave cloaked windows out of their window lists, and an empty region left nothing to capture. The stream check sets
+/// BLACKLIST_DETECT_STREAM_HIDE=none for a 直播画面 left as it was, to prove it can see one on the desktop.
+#[cfg(windows)]
+fn hide_from_screen(window: &StreamMirrorWindow, log: &AppLog) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if !windows_10() {
+        return;
+    }
+    let way = std::env::var("BLACKLIST_DETECT_STREAM_HIDE").unwrap_or_else(|_| "alpha".into());
+    if way == "none" {
+        return;
+    }
+    let handle = window.window().window_handle();
+    let Ok(RawWindowHandle::Win32(raw)) = handle.window_handle().map(|h| h.as_raw()) else { return };
+    let taken = win::float::hide_from_screen(raw.hwnd.get(), &way);
+    log.info(&format!("直播画面: kept from the screen ({way}): {taken}."));
+}
+
+#[cfg(not(windows))]
+fn hide_from_screen(_window: &StreamMirrorWindow, _log: &AppLog) {}
 
 /// The 嘉宾 scene's frame as it is on the screen.
 fn border_from(shot: &SceneShot) -> Drawn {

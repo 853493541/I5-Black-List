@@ -129,6 +129,32 @@ pub fn no_taskbar_button(hwnd: isize) -> bool {
     }
 }
 
+/// 直播画面 on Windows 10, kept from the streamer's eyes while 直播姬 still captures it (Windows 10 keeps a capture up
+/// to date only for a window on a screen): `way` is "alpha" (one step above see-through), "cloak" (DWM's cloak) or
+/// "region" (an empty window region). True when Windows took it.
+pub fn hide_from_screen(hwnd: isize, way: &str) -> bool {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::{SetLayeredWindowAttributes, LWA_ALPHA, WS_EX_LAYERED};
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: changes how a window handle the caller owns is shown: its opacity, DWM cloak or region.
+    unsafe {
+        match way {
+            "alpha" => {
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+                SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 1, LWA_ALPHA).is_ok()
+            }
+            "cloak" => {
+                let on: i32 = 1;
+                DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&raw const on).cast(), size_of::<i32>() as u32).is_ok()
+            }
+            "region" => SetWindowRgn(hwnd, Some(CreateRectRgn(0, 0, 0, 0)), true) != 0,
+            _ => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

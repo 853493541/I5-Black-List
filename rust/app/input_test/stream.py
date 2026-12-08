@@ -17,6 +17,8 @@ Each case asserts:
   marks seen     after Check 1 shown, the captured picture has the red glow and ring, and frames keep coming
   where          the red lies where the game is in 直播画面 (the game's place in its window, fitted as 直播姬 shows
                  it), not over the whole picture when the game is windowed
+  desktop        Windows 10, 基础模式, the game windowed: 直播画面's marks are not seen on the bare desktop round
+                 the game (and are, as a control, when it is left as it was), and the capture still has them
   stays          a close asked from outside (WM_CLOSE, as the taskbar's 关闭窗口) leaves it open
 And once, after the cases: the full case's capture has the 黑名单 card (its light names and edge), the card-off one not.
 Silent.
@@ -36,7 +38,7 @@ from check_visible import App, Lobby, press, record, results, tail, user32, wind
 from marks import Windowed, rect_of  # noqa: E402
 
 TITLE = "模仿者小工具·直播画面"
-LINE = re.compile(r"t=([\d.]+) frames=(\d+) size=(\d+)x(\d+) red=(\d+) box=(\S+)")
+LINE = re.compile(r"t=([\d.]+) frames=(\d+) size=(\d+)x(\d+) red=(\d+) box=(\S+)(?: opaque=(\d+))?")
 
 
 def build() -> int:
@@ -50,9 +52,10 @@ def build() -> int:
     return version.build
 
 
-def streaming_app(exe: Path, home: Path, card_off: bool = False) -> App:
+def streaming_app(exe: Path, home: Path, card_off: bool = False, basic: bool = False, stream: bool = True) -> App:
     """check_visible's App with 直播模式 on (its guide already seen) and 示例坏人 on 黑名单, before the exe starts;
-    `card_off`: 设置 › 直播画面 不显示 (viewers get the ring alone, as in v1.0.1)."""
+    `card_off`: 设置 › 直播画面 不显示 (viewers get the ring alone, as in v1.0.1); in 基础模式 when `basic` (the marks go
+    only into 直播画面, nothing onto the screen); 直播模式 off when not `stream`."""
     original = subprocess.Popen
 
     def popen_streaming(*args, **kwargs):  # noqa: ANN002, ANN003
@@ -60,7 +63,7 @@ def streaming_app(exe: Path, home: Path, card_off: bool = False) -> App:
 
         settings = home / "BlackListDetect-RustPreview" / "settings.json"
         data = json.loads(settings.read_text(encoding="utf-8"))
-        data.update(stream_mode="on", stream_guided=True)
+        data.update(stream_mode="on" if stream else "", stream_guided=True, safe_mode=basic)
         if card_off:
             data["stream_card"] = "off"
         settings.write_text(json.dumps(data), encoding="utf-8")
@@ -201,6 +204,56 @@ def client_on_screen(hwnd: int) -> tuple[int, int, int, int]:
     return corner.x, corner.y, corner.x + r.right, corner.y + r.bottom
 
 
+def red_on_screen(outside: tuple[int, int, int, int], path: Path | None = None) -> tuple[int, tuple | None]:
+    """Red pixels on the screen (as the streamer sees it) outside `outside` (the game's window), most of three looks
+    half a second apart (the glow breathes), and the box round them; the look with the most saved to `path`."""
+    from PIL import ImageGrab
+
+    most, box, kept = 0, None, None
+    for _ in range(3):
+        # Layered windows included (Pillow leaves them out by default): 直播画面 is one, made so for click-through.
+        picture = ImageGrab.grab(all_screens=True, include_layered_windows=True).convert("RGB")
+        left, top, right, bottom = outside
+        found = []
+        for y in range(0, picture.height, 4):
+            for x in range(0, picture.width, 4):
+                if left - 2 <= x < right + 2 and top - 2 <= y < bottom + 2:
+                    continue
+                r, g, b = picture.getpixel((x, y))
+                if r >= 100 and r > 2 * g and r > 2 * b:
+                    found.append((x, y))
+        if len(found) * 16 >= most:
+            most, kept = len(found) * 16, picture
+            box = (min(p[0] for p in found), min(p[1] for p in found), max(p[0] for p in found) + 4,
+                   max(p[1] for p in found) + 4) if found else None
+        time.sleep(0.5)
+    if path is not None and kept is not None:
+        kept.save(path)
+    return most, box
+
+
+def layered(hwnd: int) -> str:
+    """直播画面's extended style, its layered opacity and whether DWM cloaks it, for the log."""
+    key, alpha, flags, cloaked = wintypes.DWORD(), ctypes.c_ubyte(), wintypes.DWORD(), wintypes.DWORD()
+    got = user32.GetLayeredWindowAttributes(hwnd, ctypes.byref(key), ctypes.byref(alpha), ctypes.byref(flags))
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)  # DWMWA_CLOAKED
+    style = user32.GetWindowLongW(hwnd, -20) & 0xFFFFFFFF
+    return f"exstyle {style:#x}, layered {'alpha ' + str(alpha.value) + ' flags ' + str(flags.value) if got else 'none'}, cloaked {cloaked.value}"
+
+
+def z_order(hwnd: int) -> str:
+    """Where 直播画面 is among the visible top-level windows, top first, beside the desktop (Progman, WorkerW)."""
+    names = []
+    window = user32.GetTopWindow(None)
+    while window:
+        if user32.IsWindowVisible(window):
+            buffer = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(window, buffer, 64)
+            names.append("直播画面" if window == hwnd else buffer.value)
+        window = user32.GetWindow(window, 2)  # GW_HWNDNEXT
+    return " > ".join(names[-6:])
+
+
 def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, windowed: bool, card_off: bool = False) -> None:
     lobby = Windowed(root) if windowed else root
     if windowed:
@@ -318,6 +371,76 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
             root.pump(0.5)
 
 
+def on_the_desktop(way: str | None, exe: Path, work: Path, report: Path, root: Lobby, notepad) -> tuple[re.Match | None, int, bool]:
+    """基础模式 (nothing of the app's own on the screen), the game windowed, Check 1 with 示例坏人 on 黑名单: the last
+    capture line of 直播画面, the red seen on the screen round the game's window, and whether the check showed. `way`
+    is BLACKLIST_DETECT_STREAM_HIDE ("none": 直播画面 left as it was, the control), None for the app's own way, or "off"
+    for 直播模式 off (no 直播画面 at all: what else is red there). A picture of the screen goes to the report."""
+    import os
+
+    name = way or "app"
+    if way not in (None, "off"):
+        os.environ["BLACKLIST_DETECT_STREAM_HIDE"] = way
+    lobby = Windowed(root)
+    root.tk.withdraw()
+    app = streaming_app(exe, work / f"desktop-{name}", basic=True, stream=way != "off")
+    watch = None
+    try:
+        app.wait(r"Hotkeys registered", 30, root)
+        if way != "off":
+            app.wait(r"直播画面: behind every window", 10, root)
+        hwnd = user32.FindWindowW(None, TITLE)
+        if way != "off" and not hwnd:
+            return None, 0, False
+        for other in windows_of(app.proc.pid):
+            if other != hwnd:
+                user32.ShowWindow(other, 6)
+        lobby.tk.attributes("-topmost", True)
+        root.pump(1.0)
+        if hwnd:
+            watch = Watch(exe, hwnd, 30)
+        root.pump(2.5)
+        start_at = press(app, lobby, notepad)
+        shown = app.wait(r"Check 1 shown: [^\n]*", 120, root, start_at) is not None
+        root.pump(2.5)
+        frame = rect_of(user32.GetAncestor(lobby.tk.winfo_id(), 2))
+        seen, box = red_on_screen(frame, report / f"desktop-{name}.png")
+        kept = app.wait(r"kept from the screen[^\n]*", 1, root)
+        print(f"  desktop {name}: {kept.group(0) if kept else 'not hidden'}; {layered(hwnd) if hwnd else 'no 直播画面'}; "
+              f"capture {watch.lines[-1:] if watch else '-'}; red on the desktop {seen} in {box} (game's window {frame}); "
+              f"bottom of the windows: {z_order(hwnd)}; saved desktop-{name}.png")
+        return (watch.last() if watch else None), seen, shown
+    finally:
+        os.environ.pop("BLACKLIST_DETECT_STREAM_HIDE", None)
+        if watch is not None:
+            watch.proc.kill()
+        app.stop()
+        lobby.tk.destroy()
+        root.tk.deiconify()
+        root.tk.attributes("-topmost", True)
+        root.pump(0.5)
+
+
+def desktop(exe: Path, work: Path, report: Path, root: Lobby, notepad) -> None:
+    """Windows 10: 直播画面 sits on the game's screen behind every window, so it must not be seen where the desktop is
+    bare, while the capture still has the marks. Red with 直播模式 off is what else is there (the baseline); the control
+    (直播画面 left as it was) proves the look can see 直播画面."""
+    _, baseline, _ = on_the_desktop("off", exe, work, report, root, notepad)
+    time.sleep(1)
+    _, control, _ = on_the_desktop("none", exe, work, report, root, notepad)
+    record("desktop: the look sees 直播画面's marks on a bare desktop when it is left as it was", control >= baseline + 2000,
+           f"red round the game, 直播画面 not hidden: {control}; with 直播模式 off: {baseline}")
+    time.sleep(1)
+    last, seen, shown = on_the_desktop(None, exe, work, report, root, notepad)
+    record("desktop: check 1 shown (基础模式)", shown, "")
+    record("desktop: 直播画面's marks are not seen on the desktop round the game", seen <= baseline + 300,
+           f"red round the game: {seen}; with 直播模式 off: {baseline}; left as it was: {control}")
+    red = int(last.group(5)) if last else 0
+    opaque = int(last.group(7) or 0) if last else -1
+    record("desktop: the capture still shows the marks on a clear background", red > 1000 and 0 <= opaque < 200_000,
+           f"{last.group(0) if last else 'no capture line'}")
+
+
 def main() -> int:
     folder, exe_name, work, report = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
     report.mkdir(parents=True, exist_ok=True)
@@ -332,6 +455,11 @@ def main() -> int:
             except Exception as error:  # noqa: BLE001
                 record(f"{case}: ran to the end", False, f"{type(error).__name__}: {error}")
             time.sleep(1)
+        if build() < 22000:
+            try:
+                desktop(exe, work, report, root, notepad)
+            except Exception as error:  # noqa: BLE001
+                record("desktop: ran to the end", False, f"{type(error).__name__}: {error}")
     finally:
         notepad.kill()
     card_shown(report)
