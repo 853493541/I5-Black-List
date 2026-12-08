@@ -6,7 +6,8 @@ pinyin typed with the system's Microsoft Pinyin into the app's text boxes, and e
 Run inside the Windows 10 virtual machine after the screen is set to 1920x1080 at 150 %, in a Windows account whose name
 is Chinese. Steps, each a row in report.md (failures also in failures.txt):
   scale          the system's DPI (144 at 150 %), the screen and its work area, and the main window's DPI and rect
-  dialogs fit    each page dialog opened from its button: inside the work area, with its foot's buttons in view
+  dialogs fit    each page dialog opened from its button: inside the work area, with its foot's buttons in view;
+                 in 场景管理 the preview's picture, then 竖琴清风 clicked and played in it (scenes-lyre-playing.png)
   pinyin search  黑名单's 搜索 box: "ceshi" then Space with Microsoft Pinyin on gives 测试 in the box; the candidate
                  list shows by the box (where the screen changes while composing), not at the screen's corner
   pinyin dialog  the same in 添加's first text box (a dialog window of its own)
@@ -239,6 +240,11 @@ def dialogs_fit(app: App, out: Path) -> None:
         lowest = max(buttons, key=lambda nb: nb[1].bottom, default=None)
         picture = ImageGrab.grab(bbox=rect, all_screens=True)
         picture.save(out / f"fit-{opener}.png")
+        if opener == "场景管理":
+            try:
+                lyre_plays(app, root, rect, out)
+            except Exception as error:  # noqa: BLE001 - the fit check below still runs
+                record("场景管理: 竖琴清风 plays in the preview", False, f"{type(error).__name__}: {error}")
         # What is drawn, not only what UIAutomation says: down the column through the foot button, where the card
         # ends. The dimmed backdrop is the colour at the dialog's left edge; a card cut by the window reaches its last row.
         column = foot[0][1][0] + (foot[0][1][2] - foot[0][1][0]) // 2 - rect[0] if foot else picture.width // 2
@@ -253,6 +259,28 @@ def dialogs_fit(app: App, out: Path) -> None:
                f"{lowest[1].bottom if lowest else None}")
         user32.PostMessageW(dialog, 0x0010, 0, 0)
         time.sleep(1)
+
+
+def lyre_plays(app: App, root, rect, out: Path) -> None:
+    """场景管理's preview: it opens on a scene's picture over the sample lobby (shot above), and 竖琴清风, the last
+    scene, clicked in its list, is made and plays there (its log line, then a shot of the preview playing). WARP in
+    this machine makes it slowly, so up to 90 s."""
+    row = next((c for c, _ in auto.WalkControl(root, maxDepth=30) if "竖琴清风" in (c.Name or "")
+                and c.BoundingRectangle.width() > 0), None)
+    if row is None:
+        record("场景管理: 竖琴清风 plays in the preview", False, "UIAutomation does not see its row")
+        return
+    start = len(app.log_text())
+    click(*center(row))
+    end, said = time.time() + 90, ""
+    while time.time() < end:
+        said = "\n".join(line for line in app.log_text()[start:].splitlines() if "Preview lyre" in line)
+        if "playing, made" in said or "not played" in said:
+            break
+        time.sleep(1)
+    time.sleep(2.5)
+    ImageGrab.grab(bbox=rect, all_screens=True).save(out / "scenes-lyre-playing.png")
+    record("场景管理: 竖琴清风 plays in the preview", "playing, made" in said, f"log: {said.strip()[-240:]!r}")
 
 
 def pinyin_search(app: App, out: Path) -> None:

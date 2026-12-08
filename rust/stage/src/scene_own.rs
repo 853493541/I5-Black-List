@@ -3,7 +3,7 @@
 //! through), and hands its frames back as premultiplied RGBA bytes, which the stage shows through the
 //! still picture (`Scene::pixels`, `Painter::set_still_pixels`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use scenes::prim::Frame;
 use scenes::render::{deliver, Chip, Out};
@@ -53,16 +53,22 @@ pub fn picture(size: [f64; 2]) -> Frame {
 }
 
 /// Where the app's pictures are (blacklist_detect/assets): BLACKLIST_DETECT_ASSETS, `assets` beside the
-/// exe, or the checkout's.
+/// exe, the installed folder's (the exe in runtime\, the pictures in blacklist_detect\assets beside it, as
+/// build/make_rust_release.py lays them out), or the checkout's.
 pub fn assets_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("BLACKLIST_DETECT_ASSETS") {
         return dir.into();
     }
-    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("assets")));
-    match beside {
-        Some(dir) if dir.is_dir() => dir,
-        _ => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../blacklist_detect/assets"),
-    }
+    let exe = std::env::current_exe().ok();
+    assets_from(exe.as_deref()).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../blacklist_detect/assets"))
+}
+
+/// The first folder that is there: `assets` beside the exe, then the install's blacklist_detect\assets.
+pub fn assets_from(exe: Option<&Path>) -> Option<PathBuf> {
+    let dir = exe?.parent()?;
+    let beside = dir.join("assets");
+    let installed = dir.parent().map(|root| root.join("blacklist_detect").join("assets"));
+    std::iter::once(beside).chain(installed).find(|candidate| candidate.is_dir())
 }
 
 /// The scene with this key (not stars), its renderer made and its pictures baked; Err when the key is
