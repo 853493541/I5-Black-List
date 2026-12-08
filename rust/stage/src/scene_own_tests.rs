@@ -143,3 +143,18 @@ fn frame_times() {
         eprintln!("{key}: read back {:.1} ms, on the chip {:.1} ms", median(read), median(copied));
     }
 }
+
+/// The installed layout (build/make_rust_release.py): the exe in runtime\, the pictures in blacklist_detect\assets.
+#[test]
+fn the_installed_folders_pictures_are_found() {
+    let root = std::env::temp_dir().join(format!("stage-assets-{}", std::process::id()));
+    let exe = root.join("runtime").join("app.exe");
+    let installed = root.join("blacklist_detect").join("assets");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    assert_eq!(super::assets_from(Some(&exe)), Some(installed.clone()));
+    let beside = root.join("runtime").join("assets");
+    std::fs::create_dir_all(&beside).unwrap();
+    assert_eq!(super::assets_from(Some(&exe)), Some(beside), "assets beside the exe come first");
+    let _ = std::fs::remove_dir_all(&root);
+}

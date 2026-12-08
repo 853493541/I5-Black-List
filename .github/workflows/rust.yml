@@ -7,7 +7,7 @@ name: rust
 # Python app's opencv wheel with IPP off, on data that tools/rust_golden_ipp.py makes from made-up names.
 on:
   push:
-    branches: ["feature/rust*", "fix/rust-scenes-real", "claude/project-thread-693ovr", "claude/project-thread-ljju2k", "claude/bugfix-2.0.0-1204", "claude/project-thread-xnq34n", "claude/project-thread-rlvseu", "claude/project-thread-b3itmp", "claude/project-thread-39x1as"]
+    branches: ["feature/rust*", "fix/rust-scenes-real", "claude/project-thread-693ovr", "claude/project-thread-ljju2k", "claude/bugfix-2.0.0-1204", "claude/project-thread-xnq34n", "claude/project-thread-rlvseu", "claude/project-thread-b3itmp", "claude/project-thread-39x1as", "claude/project-thread-4rtvee"]
   pull_request:
     paths: ["rust/**", ".github/workflows/rust.yml", "tools/rust_golden_ipp.py"]
 
@@ -317,8 +317,17 @@ jobs:
               print(f"| {f.parent.name}/{f.name} | {len(data) / 1e6:.1f} | {z / 1e6:.1f} | {x / 1e6:.1f} |")
           print(f"| all | {raw / 1e6:.1f} | {packed / 1e6:.1f} | {small / 1e6:.1f} |")
           PY
+          # The pictures and tunes the app reads from disk (posters and the sample lobby for the previews, 演说家遇袭's
+          # pictures, the scene tunes), laid out as rust-preview.yml does: the committed .ogg in place of each .wav.
+          assets="$RUNNER_TEMP/assets"
+          rm -rf "$assets" && cp -r blacklist_detect/assets "$assets"
+          for ogg in rust/assets/sounds/*.ogg; do
+            name=$(basename "$ogg" .ogg)
+            rm -f "$assets/$name.wav"
+            cp "$ogg" "$assets/"
+          done
           python build/make_rust_release.py --version "$version" --app-exe "$RUNNER_TEMP/app/blacklist-detect.exe" \
-            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --launcher "dist/exe/模仿者小工具.exe" \
+            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --launcher "dist/exe/模仿者小工具.exe" --assets "$assets" \
             --key "$RUNNER_TEMP/throwaway.pem" --public-key "$public" --out "$RUNNER_TEMP/release"
           rm "$RUNNER_TEMP/throwaway.pem"
           {

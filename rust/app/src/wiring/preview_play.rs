@@ -9,9 +9,11 @@ use stage::geom::sample_stage;
 use stage::paint::{Adapter, Gpu, Offscreen, Painter};
 use stage::scene::{make_on, shoot_into, Scene};
 
-/// The preview's pixels: 16:9, twice the 448 px the dialogs show it at, less 192 for the GPU's sake.
+/// The preview's pixels: twice the 448 px the dialogs show it at, less 192 for the GPU's sake, in the shape of the
+/// dialogs' box and the sample lobby (love_scenes.DESIGN, 1635 x 848). At 16:9 the box cut the top and bottom off
+/// (image-fit cover) and the scene's border went outside the preview.
 pub const WIDTH: u32 = 704;
-pub const HEIGHT: u32 = 396;
+pub const HEIGHT: u32 = 365;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 struct Playing {
@@ -234,6 +236,14 @@ mod tests {
                 None
             }
         }
+    }
+
+    /// The frames have the box's shape (ScenePreview: 1635 x 848), so none of the scene is cut off.
+    #[test]
+    fn the_frames_have_the_preview_boxs_shape() {
+        let box_height = f64::from(WIDTH) * 848.0 / 1635.0;
+        assert!((f64::from(HEIGHT) - box_height).abs() < 1.0, "{HEIGHT} vs {box_height}");
+        assert_eq!(WIDTH * 4 % 256, 0, "rows the GPU copies without padding");
     }
 
     #[test]
