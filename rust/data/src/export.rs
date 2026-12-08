@@ -204,7 +204,13 @@ impl FullExport {
     /// whole or not at all, and returns its path.
     pub fn write_into(&self, folder: &Path, stamp: &str) -> io::Result<PathBuf> {
         std::fs::create_dir_all(folder)?;
-        let target = folder.join(format!("模仿者小工具_数据_{stamp}.json"));
+        // The stamp has minutes only: a second export in the same minute gets its own name, never replacing the first
+        // (rename replaces a file on Windows, and the first may be the only copy of a list since cleared).
+        let named = |n: u32| match n {
+            1 => folder.join(format!("模仿者小工具_数据_{stamp}.json")),
+            n => folder.join(format!("模仿者小工具_数据_{stamp}_{n}.json")),
+        };
+        let target = (1..1000).map(named).find(|path| !path.exists()).unwrap_or_else(|| named(1000));
         let partial = target.with_extension("json.part");
         let written = std::fs::File::create(&partial).and_then(|mut file| {
             file.write_all(self.to_json().as_bytes())?;
@@ -286,6 +292,20 @@ mod tests {
         assert_eq!(likes, store.likes);
         assert_eq!(combos, store.combos);
         assert_eq!(Scenes::from(back.me), store.me);
+    }
+
+    #[test]
+    fn a_second_export_in_the_same_minute_keeps_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = dir.path().join("桌面");
+        let full = FullExport::from_store(&filled_store(&dir.path().join("data")), "v2.0.0", "");
+        let empty = FullExport::from_store(&Store::open(Some(dir.path().join("empty")), Clock::default()), "v2.0.0", "");
+        let first = full.write_into(&desktop, "20261208-0140").unwrap();
+        let second = empty.write_into(&desktop, "20261208-0140").unwrap();
+        let third = empty.write_into(&desktop, "20261208-0140").unwrap();
+        assert_eq!(second.file_name().unwrap(), "模仿者小工具_数据_20261208-0140_2.json");
+        assert_eq!(third.file_name().unwrap(), "模仿者小工具_数据_20261208-0140_3.json");
+        assert_eq!(FullExport::parse(&std::fs::read_to_string(&first).unwrap()).unwrap(), full);
     }
 
     #[test]
