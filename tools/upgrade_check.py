@@ -384,7 +384,8 @@ def bench(root: Path, data: Path, env: dict, budget: float = 240) -> dict:
     else:
         out["log"] = [f"no log at {log}"]
     if report is not None:
-        lines = tail[max(tail.find("环境测试"), 0):].splitlines()
+        # The report starts at "环境测试：" (2.0 logs "环境测试: started." earlier, with a plain colon).
+        lines = tail[max(tail.find("环境测试："), 0):].splitlines()
         out["report"] = [line.strip() for line in lines[:8]]
     rss = private = 0.0
     for proc in app_procs(root):
