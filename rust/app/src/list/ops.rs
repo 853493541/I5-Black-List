@@ -192,6 +192,7 @@ pub fn apply(store: &mut Store, undo: &mut Undo, action: &ListAction) -> io::Res
         }
         ListAction::Add { .. }
         | ListAction::AddMany
+        | ListAction::ManageGameWords
         | ListAction::Edit(_)
         | ListAction::Copy { .. }
         | ListAction::AskClear

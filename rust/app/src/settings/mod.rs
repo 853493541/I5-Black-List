@@ -36,8 +36,6 @@ pub enum Action {
     SetStreamCardOff(bool),
     /// 主题: "light", "dark" or "system"; the app repaints (and follows the system for "system").
     SetAppearance(String),
-    /// 游戏词 › 管理: the player's own game words, to add and take out (the 游戏词 dialog).
-    ManageGameWords,
     /// 环境测试 › 开始: the first open's test again (force).
     RunEnvironmentTest,
     /// The 环境测试 card's 重试 and 关闭 (ui_setup.SetupCheck retry, dismissed).
@@ -69,7 +67,6 @@ pub fn action(row: &str, value: Option<&str>) -> Option<Action> {
         };
     }
     match row {
-        rows::GAME_WORDS => Some(Action::ManageGameWords),
         rows::ENV_TEST => Some(Action::RunEnvironmentTest),
         rows::EXPORT_LOGS => Some(Action::ExportLogs),
         rows::UPDATE => Some(Action::CheckUpdates),

@@ -97,6 +97,7 @@ impl Page {
             move || state.borrow_mut().asked.push(asked.clone())
         };
         ui.on_add_many(push(Asked::Do(ListAction::AddMany)));
+        ui.on_game_words_clicked(push(Asked::Do(ListAction::ManageGameWords)));
         ui.on_clear(push(Asked::Do(ListAction::AskClear)));
         ui.on_recheck(push(Asked::Do(ListAction::RecheckTags)));
         ui.on_undo(push(Asked::Do(ListAction::Undo)));
@@ -251,6 +252,7 @@ impl Page {
         let empty = model::empty(store.entries.len(), rows.len(), &state.view);
         ui.set_empty_text(empty.text().into());
         ui.set_count(store.entries.len() as i32);
+        ui.set_game_words(store.settings.game_words.len() as i32);
         ui.set_names_hidden(hidden);
         ui.set_names_locked(!store.settings.stream_mode.is_empty());
         let order = column_order(&store.settings.column_order);

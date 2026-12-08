@@ -223,7 +223,10 @@ component SeatTile inherits Rectangle {
                 root.menu(self.mouse-x, self.mouse-y);
             }
         }
+        // Its own width, so it sits at the tile's right end: left unset it took the whole tile's width, and x went
+        // negative, which put the pair at the left of the box.
         if seat.adds && hot: HorizontalLayout {
+            width: 2 * (Tokens.control-h - 4px) + 2px;
             x: parent.width - 6px - 4px - self.width;
             y: (parent.height - 28px) / 2;
             height: 28px;

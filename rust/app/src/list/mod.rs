@@ -12,6 +12,7 @@
 //!   are; the rest go through [`ops::apply`], which changes the store and says what to put in the toast:
 //!   * `Add { tag }`: open 添加 (ui_dialogs.AddNameDialog, the ui-dialogs package), with the picked tag ticked.
 //!   * `AddMany`: open 批量导入 (BatchAddDialog, then TagSuggestDialog), then `ops::import`.
+//!   * `ManageGameWords`: open 游戏词 (GameWordsDialog).
 //!   * `Edit(index)`: open 编辑 for that entry; its 删除 is `Delete(index)`.
 //!   * `AskClear`: ConfirmDialog「清空黑名单」with `ops::clear_question`; on yes, `Clear`.
 //!   * `AskRemoveTag(tag)`: the question from `model::remove_tag_question`; on yes, `RemoveTag(tag)`.
@@ -38,6 +39,8 @@ pub enum ListAction {
     Add { tag: String },
     /// 批量导入.
     AddMany,
+    /// 管理 on 游戏词 under the 标签 list: open the 游戏词 dialog.
+    ManageGameWords,
     /// A click on a row, Enter, or 编辑 in its menu: the entry at this store index.
     Edit(usize),
     /// Delete, or 删除 in a row's menu.

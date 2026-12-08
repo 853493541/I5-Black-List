@@ -253,3 +253,38 @@ fn a_days_folder_turns_into_its_arrow_under_the_pointer() {
     assert_ne!(rest, hovered, "the folder stays a folder under the pointer");
     let _ = std::fs::remove_dir_all(&store.root);
 }
+
+/// A stranger's ♥ and 🚫 show at the right end of its tile under the pointer, not over the name at its left (the
+/// player saw them on the left: the pair took the tile's whole width and its x went below zero).
+#[test]
+fn a_strangers_heart_and_ban_sit_at_the_right_of_its_tile() {
+    use slint::platform::WindowEvent;
+    crate::shots::init();
+    let store = seeded();
+    let ui = HistoryWindow::new().unwrap();
+    ui.set_p(ui.global::<crate::Palettes>().get_blue_light());
+    fill(&ui, &store, &View::default(), at("2026-11-18T21:30:00+08:00"));
+    // 路过的猫's tile: 211..534 across, 173..211 down, in the window at 900 x 560 (the left column's second seat).
+    crate::shots::draw(&ui, (900.0, 560.0), 1.0).unwrap();
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(300.0, 192.0) });
+    slint::platform::update_timers_and_animations();
+    let picture = crate::shots::draw(&ui, (900.0, 560.0), 1.0).unwrap();
+    if let Ok(path) = std::env::var("HISTORY_SHOT") {
+        crate::shots::save(std::path::Path::new(&path), &picture).unwrap();
+    }
+    let width = picture.width as usize;
+    // The two icons' rose and red ink in the tile.
+    let inked: Vec<usize> = (178..206)
+        .flat_map(|y| (211..534).map(move |x| (y, x)))
+        .filter(|&(y, x)| {
+            let at = (y * width + x) * 3;
+            let (r, g) = (picture.rgb[at] as i32, picture.rgb[at + 1] as i32);
+            r - g > 60
+        })
+        .map(|(_, x)| x)
+        .collect();
+    assert!(inked.len() > 20, "the ♥ and 🚫 show under the pointer: {} inked pixels", inked.len());
+    let leftmost = *inked.iter().min().unwrap();
+    assert!(leftmost > 534 - 80, "the pair starts {leftmost} px across, not at the tile's right end");
+    let _ = std::fs::remove_dir_all(&store.root);
+}
