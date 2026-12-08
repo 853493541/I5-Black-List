@@ -185,15 +185,12 @@ mod tests {
         assert_eq!(test.error, "无法截屏：没有权限");
         assert_eq!(said, [EnvNews::Step(CAPTURE, Step::Run, String::new()), EnvNews::Failed(CAPTURE, "无法截屏：没有权限".into())]);
     }
-}
 
-#[cfg(test)]
-mod tests {
     /// The 2.0 package has no assets folder: 环境测试 still has its sample lobby, so 设置's 开始 runs it.
     #[test]
     fn the_sample_lobby_is_there_without_an_assets_folder() {
         let nowhere = std::env::temp_dir().join("blacklist-detect-no-assets-here");
-        let frame = super::sample(&nowhere).expect("the sample lobby built into the exe");
+        let frame = sample(&nowhere).expect("the sample lobby built into the exe");
         assert!(frame.width > 1000 && frame.height > 500 && frame.rgb.len() == frame.width * frame.height * 3);
     }
 }
