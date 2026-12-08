@@ -7,7 +7,7 @@ name: rust
 # Python app's opencv wheel with IPP off, on data that tools/rust_golden_ipp.py makes from made-up names.
 on:
   push:
-    branches: ["feature/rust*", "fix/rust-scenes-real", "claude/project-thread-693ovr", "claude/project-thread-ljju2k", "claude/bugfix-2.0.0-1204", "claude/project-thread-xnq34n", "claude/project-thread-rlvseu", "claude/project-thread-b3itmp", "claude/project-thread-39x1as"]
+    branches: ["feature/rust*", "fix/rust-scenes-real", "claude/project-thread-693ovr", "claude/project-thread-ljju2k", "claude/bugfix-2.0.0-1204", "claude/project-thread-xnq34n", "claude/project-thread-rlvseu", "claude/project-thread-b3itmp", "claude/project-thread-39x1as", "claude/project-thread-j7ywn7"]
   pull_request:
     paths: ["rust/**", ".github/workflows/rust.yml", "tools/rust_golden_ipp.py"]
 
