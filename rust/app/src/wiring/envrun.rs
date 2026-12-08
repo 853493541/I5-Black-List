@@ -6,7 +6,10 @@
 use super::envtest::EnvNews;
 use super::setup::{SetupModel, State, FADE_AFTER_MS};
 use data::diag::FlowTest;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
+/// Why the card says the test stopped when its thread ended without a result (it panicked or was killed).
+pub const LOST: &str = "环境测试意外停止，再试一次";
 
 /// What the test's thread says: news for the card, then the timings once it ends.
 pub enum Message {
@@ -21,6 +24,8 @@ pub struct Pumped {
     pub passed: bool,
     /// The test ended, with these timings (or the error).
     pub done: Option<FlowTest>,
+    /// Seconds from the start to the end of the test, for the log (once `done`).
+    pub seconds: f64,
 }
 
 #[derive(Default)]
@@ -32,6 +37,9 @@ pub struct EnvRun {
     ok_at: Option<u64>,
     report_due: Option<FlowTest>,
     guide_due: bool,
+    /// The step the thread said it was on last, for the card when the thread is lost.
+    at: usize,
+    begun: Option<std::time::Instant>,
 }
 
 impl EnvRun {
@@ -54,16 +62,39 @@ impl EnvRun {
         self.answer = Some(answer);
         self.forced = forced;
         self.ok_at = None;
+        self.at = 0;
+        self.begun = Some(std::time::Instant::now());
         self.card.start();
+    }
+
+    /// 设置 › 环境测试 › 开始 pressed while a test runs: it goes on, and ends in the report as a run from 设置 does.
+    pub fn force_report(&mut self) {
+        self.forced = true;
     }
 
     /// One tick: the thread's news onto the card, the bar eased, and 准备好了 faded after [`FADE_AFTER_MS`].
     pub fn pump(&mut self, now_ms: u64) -> Pumped {
         let mut pumped = Pumped::default();
-        let said: Vec<Message> = self.answer.as_ref().map(|answer| answer.try_iter().collect()).unwrap_or_default();
+        let mut said = Vec::new();
+        let mut lost = false;
+        if let Some(answer) = &self.answer {
+            loop {
+                match answer.try_recv() {
+                    Ok(message) => said.push(message),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        lost = true;
+                        break;
+                    }
+                }
+            }
+        }
         for message in said {
             match message {
-                Message::News(EnvNews::Step(index, step, note)) => self.card.step(index, step, &note),
+                Message::News(EnvNews::Step(index, step, note)) => {
+                    self.at = index;
+                    self.card.step(index, step, &note);
+                }
                 Message::News(EnvNews::Passed(_)) => pumped.passed = true,
                 Message::News(EnvNews::Failed(index, why)) => self.card.fail(index, &why),
                 Message::Done(test) => {
@@ -81,6 +112,16 @@ impl EnvRun {
                     pumped.done = Some(test);
                 }
             }
+        }
+        // The thread ended without its timings (it panicked or was killed): the test is over, failed, so 开始 and 重试
+        // work again instead of waiting on it for the rest of the session.
+        if lost && self.answer.is_some() {
+            self.answer = None;
+            self.card.fail(self.at, LOST);
+            pumped.done = Some(FlowTest { error: LOST.to_string(), ..FlowTest::default() });
+        }
+        if pumped.done.is_some() {
+            pumped.seconds = self.begun.take().map_or(0.0, |begun| begun.elapsed().as_secs_f64());
         }
         if self.card.state != State::Idle {
             self.card.advance();

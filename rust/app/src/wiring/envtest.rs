@@ -12,9 +12,13 @@ use std::path::Path;
 use std::time::Instant;
 use win::frame::Frame;
 
-/// The sample lobby (assets/sample-lobby.jpg) as an RGB frame.
+/// The sample lobby, built into the exe: the 2.0 package ships no assets folder, so without it 环境测试 never ran
+/// (on Windows 10 the log said "sample lobby not found" and 设置's 开始 did nothing).
+pub const SAMPLE_LOBBY: &[u8] = include_bytes!("../../../../blacklist_detect/assets/sample-lobby.jpg");
+
+/// The sample lobby (assets/sample-lobby.jpg where the folder has it, else the copy built in) as an RGB frame.
 pub fn sample(assets: &Path) -> Option<Frame> {
-    let bytes = std::fs::read(assets.join("sample-lobby.jpg")).ok()?;
+    let bytes = std::fs::read(assets.join("sample-lobby.jpg")).unwrap_or_else(|_| SAMPLE_LOBBY.to_vec());
     let bgr = opencv::imgcodecs::imdecode(&opencv::core::Vector::<u8>::from_slice(&bytes), opencv::imgcodecs::IMREAD_COLOR).ok()?;
     let mut rgb = Mat::default();
     opencv::imgproc::cvt_color_def(&bgr, &mut rgb, opencv::imgproc::COLOR_BGR2RGB).ok()?;
@@ -180,5 +184,13 @@ mod tests {
         let test = run(&mut checker, &mut Blind, &lobby, 3, &mut |news| said.push(news));
         assert_eq!(test.error, "无法截屏：没有权限");
         assert_eq!(said, [EnvNews::Step(CAPTURE, Step::Run, String::new()), EnvNews::Failed(CAPTURE, "无法截屏：没有权限".into())]);
+    }
+
+    /// The 2.0 package has no assets folder: 环境测试 still has its sample lobby, so 设置's 开始 runs it.
+    #[test]
+    fn the_sample_lobby_is_there_without_an_assets_folder() {
+        let nowhere = std::env::temp_dir().join("blacklist-detect-no-assets-here");
+        let frame = sample(&nowhere).expect("the sample lobby built into the exe");
+        assert!(frame.width > 1000 && frame.height > 500 && frame.rgb.len() == frame.width * frame.height * 3);
     }
 }

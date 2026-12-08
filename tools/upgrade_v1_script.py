@@ -5,6 +5,7 @@ as its name reader makes it); stage <release folder> <zip> <version>.
 """
 import json
 import sys
+import time
 import traceback
 import wave
 from pathlib import Path
@@ -76,13 +77,19 @@ try:
         result = {"files": []}
         for name in sys.argv[4:]:
             text = Path(name).read_text(encoding="utf-8-sig")
+            began = time.perf_counter()
             rows = importing.plan_import(text, store.entries, store.tag_catalog(), store.likes)
+            read_ms = (time.perf_counter() - began) * 1000
             chosen = [(row.name, row.tags, row.reason, row.target) for row in rows if row.checked]
             offered = importing.suggest_tags(chosen, store.tag_catalog())
             if offered:
                 chosen = importing.with_tags(chosen, offered)
+            before = len(store.entries)
             added, merged = store.import_rows(chosen)
-            result["files"].append({"file": Path(name).name, "rows": len(rows), "added": added, "merged": merged})
+            # How long 批量导入 takes in v1.0.1's own code: reading the paste (the preview), and reading plus 导入.
+            result["files"].append({"file": Path(name).name, "rows": len(rows), "added": added, "merged": merged,
+                                    "list_before": before, "read_ms": round(read_ms, 1),
+                                    "total_ms": round((time.perf_counter() - began) * 1000, 1)})
         result["entries"] = len(store.entries)
     elif what == "update":
         from blacklist_detect import updater

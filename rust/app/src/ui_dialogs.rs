@@ -365,8 +365,15 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     let catalog = store.tag_catalog();
     let show = {
         let (weak, rows, picked) = (ui.as_weak(), rows.clone(), picked.clone());
+        let timed = std::cell::Cell::new(false);
         Rc::new(move |text: &str| {
+            let began = std::time::Instant::now();
             let mut planned = data::import::plan_import(text, &entries, &catalog, &elsewhere);
+            let took = began.elapsed().as_secs_f64() * 1000.0;
+            // The first read of a paste, and any slow one after an edit, in the log with how long it took.
+            if (!timed.replace(true) && !text.trim().is_empty()) || took >= 200.0 {
+                note(format!("批量导入: read {} rows against {} names in {took:.0} ms.", planned.len(), entries.len()));
+            }
             for row in &mut planned {
                 if let Some(&on) = picked.borrow().get(&common::text::fold(&row.name)) {
                     row.checked = on;
@@ -689,6 +696,20 @@ pub fn guide(bus: &Bus, how: &str) -> Result<Opened, PlatformError> {
     ui.on_closed(send(bus, DialogAction::Closed));
     plain_ways(&ui, bus);
     opened(ui, About::Info)
+}
+
+thread_local! {
+    static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A line for the app's log from a dialog (批量导入's timings), taken by [`take_notes`].
+fn note(line: String) {
+    NOTES.with(|notes| notes.borrow_mut().push(line));
+}
+
+/// What dialogs noted for the log since the last turn.
+pub fn take_notes() -> Vec<String> {
+    NOTES.with(|notes| std::mem::take(&mut *notes.borrow_mut()))
 }
 
 /// 环境测试's report, as FlowReportDialog fills it: how long a check takes here, two bars split by step, then why.

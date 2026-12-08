@@ -56,7 +56,10 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
             true
         }
         UiEvent::Settings(SettingsAction::RunEnvironmentTest) => {
-            runner.start_env_test(true);
+            // Never nothing: either the card shows, or 设置's toast says why not.
+            if let Some(words) = runner.press_env_test() {
+                say(words);
+            }
             true
         }
         UiEvent::Settings(SettingsAction::RetryEnvironmentTest) => {

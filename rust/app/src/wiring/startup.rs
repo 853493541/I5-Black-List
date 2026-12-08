@@ -240,7 +240,7 @@ pub fn start_with(
     // Where the pictures and tunes come from, and whether 环境测试 will find its sample lobby there.
     let assets = super::assemble::assets_dir(install.as_deref());
     let sample = assets.join("sample-lobby.jpg").is_file();
-    let (state, found) = if sample { ("ok", "found") } else { ("missing", "not found") };
+    let (state, found) = if sample { ("ok", "found") } else { ("missing", "built in") };
     log.info(&format!("Start-up: assets {state} ({}, sample lobby {found})", assets.display()));
     Ok(Outcome::Run(Box::new(Started { root, log, store, models, claim, install })))
 }
