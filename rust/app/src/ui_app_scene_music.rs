@@ -407,9 +407,7 @@ impl MainUi {
         match SoundTrimDialog::new() {
             Ok(ui) => {
                 self.wire_trim(&ui, &trim);
-                if ui.show().is_ok() {
-                    ui_dialogs::lay(&ui);
-                }
+                let _ = ui_dialogs::show_laid(&ui);
                 crate::modal::paint(&ui, self.window.get_dark());
                 *self.sound.trim.borrow_mut() = Some(TrimOpen { ui, trim });
                 // The sound plays from its start as the dialog opens: the player listens for the part.

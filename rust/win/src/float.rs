@@ -108,6 +108,73 @@ pub fn work_area() -> Option<(i32, i32, i32, i32)> {
     Some((logical(rect.left), logical(rect.top), logical(rect.right - rect.left), logical(rect.bottom - rect.top)))
 }
 
+/// A dialog stays out of sight until it is laid over the main window and drawn there. Windows played its open
+/// animation (the gray growing from the middle) on the dialog's first, unplaced frame, then the dialog jumped into place
+/// and showed a second time. `hide_next_window` arms a hook on this thread: the next top-level window made on it is
+/// cloaked (DWM keeps it off the screen while it is shown, moved and drawn) and gets no open animation; `reveal`
+/// uncloaks it in one step once it is ready.
+pub fn hide_next_window() {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_CBT};
+    unhook();
+    // SAFETY: a thread-local CBT hook on this thread's own windows (no module), removed by `unhook`.
+    if let Ok(hook) = unsafe { SetWindowsHookExW(WH_CBT, Some(on_create), None, GetCurrentThreadId()) } {
+        HOOK.with(|kept| kept.set(hook.0 as isize));
+    }
+}
+
+/// Takes the hook of `hide_next_window` off, if it is still on (the window was never made).
+pub fn unhook() {
+    use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK};
+    let hook = HOOK.with(|kept| kept.replace(0));
+    if hook != 0 {
+        // SAFETY: removes the hook this thread set.
+        let _ = unsafe { UnhookWindowsHookEx(HHOOK(hook as *mut core::ffi::c_void)) };
+    }
+}
+
+/// Cloaks the window `hwnd` (already made) and turns its open animation off, as `hide_next_window` does for a new one.
+pub fn hide(hwnd: isize) {
+    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), true);
+}
+
+/// Shows the cloaked window `hwnd` as it is now, at once, with no animation.
+pub fn reveal(hwnd: isize) {
+    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), false);
+}
+
+thread_local! {
+    static HOOK: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
+fn keep_out_of_sight(hwnd: HWND, hidden: bool) {
+    use windows::core::BOOL;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED};
+    let size = std::mem::size_of::<BOOL>() as u32;
+    // SAFETY: each call reads one BOOL from a local, for a window handle of this app.
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, (&BOOL(1) as *const BOOL).cast(), size);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&BOOL(hidden.into()) as *const BOOL).cast(), size);
+    }
+}
+
+unsafe extern "system" fn on_create(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, CBT_CREATEWNDW, HCBT_CREATEWND, WS_CHILD};
+    if code >= 0 && code as u32 == HCBT_CREATEWND {
+        // SAFETY: for HCBT_CREATEWND, lparam is a CBT_CREATEWNDW whose lpcs points at the window's CREATESTRUCTW.
+        let child = unsafe {
+            let made = &*(lparam.0 as *const CBT_CREATEWNDW);
+            !made.lpcs.is_null() && ((*made.lpcs).style as u32) & WS_CHILD.0 != 0
+        };
+        if !child {
+            keep_out_of_sight(HWND(wparam.0 as *mut core::ffi::c_void), true);
+            unhook();
+        }
+    }
+    // SAFETY: passes the event on, as every hook must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

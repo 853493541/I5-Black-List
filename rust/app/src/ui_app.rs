@@ -335,8 +335,7 @@ impl MainUi {
         crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
         ui_dialogs::set_host(self.window.window());
         crate::modal::paint(&card, self.window.get_dark());
-        if card.show().is_ok() {
-            ui_dialogs::lay(&card);
+        if ui_dialogs::show_laid(&card).is_ok() {
             self.keep_dialog(Box::new(card));
         }
         true
@@ -365,10 +364,9 @@ impl MainUi {
             card.on_dismiss(move || bus.send(UiEvent::Settings(crate::settings::Action::CloseEnvironmentTest)));
             crate::settings::model::show_setup(&card, model);
             ui_dialogs::set_host(self.window.window());
-            if card.show().is_err() {
+            if ui_dialogs::show_laid(&card).is_err() {
                 return;
             }
-            ui_dialogs::lay(&card);
             *shown = Some((card, model.clone()));
             return;
         }
@@ -979,8 +977,7 @@ impl MainUi {
                 // Esc and a click outside: as ×, the safe choice (ConfirmDialog is a ui_kit.Modal).
                 let weak = ask.as_weak();
                 crate::modal::ways_out(&ask, move || if let Some(ask) = weak.upgrade() { ask.invoke_closed() }, || false);
-                ask.show()?;
-                ui_dialogs::lay(&ask);
+                ui_dialogs::show_laid(&ask)?;
                 Ok(Box::new(ask) as Box<dyn std::any::Any>)
             })(),
             Dialog::Disclaimer => (|| {
@@ -1001,8 +998,7 @@ impl MainUi {
                 });
                 let weak = card.as_weak();
                 crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
-                card.show()?;
-                ui_dialogs::lay(&card);
+                ui_dialogs::show_laid(&card)?;
                 Ok(Box::new(card) as Box<dyn std::any::Any>)
             })(),
             other => {
