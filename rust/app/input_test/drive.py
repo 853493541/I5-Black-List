@@ -154,6 +154,12 @@ def window_info(hwnd: int) -> str:
             f"exstyle {ex & 0xffffffff:#010x} [{flags}] {visible}{enabled}")
 
 
+def window_title(hwnd: int) -> str:
+    title = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(hwnd, title, 256)
+    return title.value
+
+
 def own_windows(pid: int) -> list[int]:
     found: list[int] = []
     proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -260,12 +266,27 @@ class App:
                 notes.append(f"the app exited with {self.proc.returncode}")
                 return False
             for hwnd in own_windows(self.proc.pid):
-                control = auto.ControlFromHandle(hwnd)
-                if control and control.Name.startswith("模仿者小工具"):
+                # The main window's title carries the version ("模仿者小工具 2.0.0"); 环境测试's card on the first open is
+                # titled "模仿者小工具" alone and closes by itself, so it is never taken for the main window.
+                try:
+                    control = auto.ControlFromHandle(hwnd)
+                    named = bool(control) and control.Name.startswith("模仿者小工具 ")
+                except Exception:  # noqa: BLE001 - a window that closed while it was looked at (the card fading)
+                    continue
+                if named:
                     self.main, self.hwnd = control, hwnd
+                    self.wait_card(min(30.0, max(end - time.time(), 0.0)))
                     return True
             time.sleep(1)
         return False
+
+    def wait_card(self, budget: float) -> None:
+        """Lets 环境测试's card (the first open, or the first after an update) finish and fade before the app is driven."""
+        end = time.time() + budget
+        while time.time() < end:
+            if not any(window_title(h) == "模仿者小工具" for h in own_windows(self.proc.pid)):
+                return
+            time.sleep(0.5)
 
     def wait_log(self, text: str, start: int, budget: float) -> bool:
         end = time.time() + budget

@@ -178,8 +178,12 @@ def run_once(exe: str, appdata: Path, report: Path, label: str) -> None:
         # A folder whose settings started over asks 使用声明 again: agreed, as the player would.
         for hwnd in own_windows(app.proc.pid):
             if hwnd != app.hwnd:
-                button = auto.ControlFromHandle(hwnd).ButtonControl(Name="同意并继续", searchDepth=30)
-                if button.Exists(1, 0.3):
+                try:
+                    button = auto.ControlFromHandle(hwnd).ButtonControl(Name="同意并继续", searchDepth=30)
+                    asks = button.Exists(1, 0.3)
+                except Exception:  # noqa: BLE001 - a window that closed while it was looked at
+                    continue
+                if asks:
                     user32.SetForegroundWindow(hwnd)
                     click(*center(button))
                     time.sleep(1.5)
