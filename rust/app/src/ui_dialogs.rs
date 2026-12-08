@@ -168,6 +168,7 @@ thread_local! {
 /// the next one made.
 #[cfg(windows)]
 fn out_of_sight(dialog: &slint::Window) {
+    win::float::reveal_all();
     match hwnd_of(dialog) {
         Some(hwnd) => win::float::hide(hwnd),
         None => win::float::hide_next_window(),
@@ -188,7 +189,10 @@ fn into_sight<C: ComponentHandle + 'static>(ui: &C, natural: Option<(f32, f32)>)
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
         let tick = ticks.get() + 1;
         ticks.set(tick);
-        let Some(ui) = weak.upgrade() else { return stop() };
+        let Some(ui) = weak.upgrade() else {
+            win::float::reveal_all();
+            return stop();
+        };
         let window = ui.window();
         let hwnd = hwnd_of(window);
         match (hwnd, made.get()) {
@@ -202,7 +206,7 @@ fn into_sight<C: ComponentHandle + 'static>(ui: &C, natural: Option<(f32, f32)>)
                 stop();
             }
             (None, _) if tick > 60 => {
-                win::float::unhook();
+                win::float::reveal_all();
                 stop();
             }
             _ => {}

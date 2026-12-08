@@ -110,21 +110,23 @@ pub fn work_area() -> Option<(i32, i32, i32, i32)> {
 
 /// A dialog stays out of sight until it is laid over the main window and drawn there. Windows played its open
 /// animation (the gray growing from the middle) on the dialog's first, unplaced frame, then the dialog jumped into place
-/// and showed a second time. `hide_next_window` arms a hook on this thread: the next top-level window made on it is
-/// cloaked (DWM keeps it off the screen while it is shown, moved and drawn) and gets no open animation; `reveal`
-/// uncloaks it in one step once it is ready.
+/// and showed a second time. `hide_next_window` arms a hook on this thread: every top-level window made on it until
+/// `reveal` is cloaked (DWM keeps it off the screen while it is shown, moved and drawn) with no open animation. Not only
+/// the next one: at the first start the main window is made in the same step, before the dialog, and was left cloaked
+/// when only the first window made was hidden (CI run 48033293763: clicks on its tabs did nothing).
 pub fn hide_next_window() {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_CBT};
-    unhook();
+    if HOOK.with(|kept| kept.get()) != 0 {
+        return;
+    }
     // SAFETY: a thread-local CBT hook on this thread's own windows (no module), removed by `unhook`.
     if let Ok(hook) = unsafe { SetWindowsHookExW(WH_CBT, Some(on_create), None, GetCurrentThreadId()) } {
         HOOK.with(|kept| kept.set(hook.0 as isize));
     }
 }
 
-/// Takes the hook of `hide_next_window` off, if it is still on (the window was never made).
-pub fn unhook() {
+fn unhook() {
     use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK};
     let hook = HOOK.with(|kept| kept.replace(0));
     if hook != 0 {
@@ -135,25 +137,39 @@ pub fn unhook() {
 
 /// Cloaks the window `hwnd` (already made) and turns its open animation off, as `hide_next_window` does for a new one.
 pub fn hide(hwnd: isize) {
-    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), true);
+    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), true, true);
+    CLOAKED.with(|kept| kept.borrow_mut().push(hwnd));
 }
 
-/// Shows the cloaked window `hwnd` as it is now, at once, with no animation.
+/// Shows the cloaked dialog `hwnd` as it is now, at once, with no animation, and every other window cloaked while it
+/// was readied, with its animations back.
 pub fn reveal(hwnd: isize) {
-    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), false);
+    unhook();
+    let cloaked = CLOAKED.with(|kept| std::mem::take(&mut *kept.borrow_mut()));
+    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), false, true);
+    for other in cloaked.into_iter().filter(|&other| other != hwnd) {
+        keep_out_of_sight(HWND(other as *mut core::ffi::c_void), false, false);
+    }
+}
+
+/// Shows every window cloaked by `hide` or `hide_next_window` as it is, with its animations back: a dialog whose window
+/// never came, or one still being readied when the next opens, is never left hidden.
+pub fn reveal_all() {
+    reveal(0);
 }
 
 thread_local! {
     static HOOK: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static CLOAKED: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn keep_out_of_sight(hwnd: HWND, hidden: bool) {
+fn keep_out_of_sight(hwnd: HWND, hidden: bool, still: bool) {
     use windows::core::BOOL;
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED};
     let size = std::mem::size_of::<BOOL>() as u32;
-    // SAFETY: each call reads one BOOL from a local, for a window handle of this app.
+    // SAFETY: each call reads one BOOL from a local, for a window handle of this app (a closed one only fails).
     unsafe {
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, (&BOOL(1) as *const BOOL).cast(), size);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, (&BOOL(still.into()) as *const BOOL).cast(), size);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&BOOL(hidden.into()) as *const BOOL).cast(), size);
     }
 }
@@ -167,8 +183,12 @@ unsafe extern "system" fn on_create(code: i32, wparam: windows::Win32::Foundatio
             !made.lpcs.is_null() && ((*made.lpcs).style as u32) & WS_CHILD.0 != 0
         };
         if !child {
-            keep_out_of_sight(HWND(wparam.0 as *mut core::ffi::c_void), true);
-            unhook();
+            keep_out_of_sight(HWND(wparam.0 as *mut core::ffi::c_void), true, true);
+            CLOAKED.with(|kept| {
+                if let Ok(mut kept) = kept.try_borrow_mut() {
+                    kept.push(wparam.0 as isize);
+                }
+            });
         }
     }
     // SAFETY: passes the event on, as every hook must.
