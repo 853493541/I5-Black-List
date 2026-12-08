@@ -178,7 +178,8 @@ def red_on_screen(outside: tuple[int, int, int, int], path: Path | None = None) 
 
     most, box, kept = 0, None, None
     for _ in range(3):
-        picture = ImageGrab.grab(all_screens=True).convert("RGB")
+        # Layered windows included (Pillow leaves them out by default): 直播画面 is one, made so for click-through.
+        picture = ImageGrab.grab(all_screens=True, include_layered_windows=True).convert("RGB")
         left, top, right, bottom = outside
         found = []
         for y in range(0, picture.height, 4):
