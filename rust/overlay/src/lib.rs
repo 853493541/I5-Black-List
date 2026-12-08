@@ -58,7 +58,13 @@ pub fn render_without(result: &CheckResult, extras: Extras, area: [i32; 4], styl
     let mut marks = layout::plan(button, result, extras, logical, style);
     marks.retain(|mark| !left_out.contains(&mark.what));
     let (at, canvas) = layout::compose(&marks, ratio)?;
-    Some(Frame { x: (at.x as f32 * ratio).round() as i32, y: (at.y as f32 * ratio).round() as i32, pixmap: canvas.pixmap })
+    let device = |v: i32| (v as f32 * ratio).round() as i32;
+    let spots = marks
+        .iter()
+        .flat_map(|mark| &mark.spots)
+        .map(|(name, r)| (name.clone(), [device(r.x - at.x), device(r.y - at.y), device(r.w), device(r.h)]))
+        .collect();
+    Some(Frame { x: device(at.x), y: device(at.y), pixmap: canvas.pixmap, spots })
 }
 
 fn py(v: f32) -> i32 {
@@ -70,6 +76,8 @@ pub struct Frame {
     pub x: i32,
     pub y: i32,
     pub pixmap: tiny_skia::Pixmap,
+    /// Each ⓘ on the 黑名单 card and the name it is for: x, y, width and height in the picture's device pixels.
+    pub spots: Vec<(String, [i32; 4])>,
 }
 
 #[cfg(windows)]

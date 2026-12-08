@@ -382,6 +382,17 @@ impl MainUi {
         self.show_current(ui_dialogs::flow_report(&self.bus, test));
     }
 
+    /// A click on an ⓘ on the 黑名单 card over the game: 黑名单 in front and that player's 编辑 open on its 原因, as a
+    /// click on its row does. False when the name is no longer on the 黑名单.
+    pub fn open_reason(&self, name: &str) -> bool {
+        let wanted = common::text::fold(name);
+        let index = self.store.borrow().entries.iter().position(|entry| common::text::fold(&entry.name) == wanted);
+        let Some(index) = index else { return false };
+        crate::shortcuts::run(&self.window, crate::shortcuts::Shortcut::Page(crate::shell::Page::Blacklist));
+        self.bus.send(UiEvent::List(ListAction::Edit(index)));
+        true
+    }
+
     /// 欢迎使用, once on a new PC (show_first_run_guide): welcomed is saved first, so it never comes back. False when
     /// this PC has been welcomed.
     pub fn welcome(&self) -> bool {

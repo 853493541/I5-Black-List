@@ -14,6 +14,9 @@ Each case asserts:
   next check     the lobby back, Alt+1 again: Check 2 shown and marks up again
   clicks after   the lobby closed and the marks down: the main window restored, 黑名单 then 嘉宾 clicked with
                  SendInput where UIAutomation puts the tabs, each page shown and the window redrawn
+Then the reason case: 示例坏人 (in the sample lobby) on 黑名单 with a 原因. After the check, the ⓘ window
+(BlacklistDetectInfo) takes clicks only on the ⓘ (WindowFromPoint over its rect), a SendInput click on an ⓘ opens
+示例坏人's 编辑 on 黑名单 (the log), and the rest of the card stays click-through.
 Every topmost visible window (class, ex-style, rect) is listed after each step. Silent.
 """
 
@@ -37,6 +40,7 @@ from drive import click  # noqa: E402
 from PIL import Image, ImageChops, ImageGrab, ImageTk  # noqa: E402
 
 MARKS = "BlacklistDetectMarks"
+INFO = "BlacklistDetectInfo"
 WS_EX_TOPMOST = 0x8
 
 
@@ -151,6 +155,78 @@ def start(exe: Path, home: Path, likes: list[str]) -> App:
         return App(exe, home)
     finally:
         subprocess.Popen = original
+
+
+def window_of_class(pid: int, wanted: str) -> int | None:
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):  # noqa: ANN001
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and class_of(hwnd) == wanted:
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found[0] if found else None
+
+
+def reason(exe: Path, work: Path, report: Path, root: Lobby, notepad) -> None:
+    """The ⓘ on the 黑名单 card opens that player's 原因 in the app."""
+    import shutil
+
+    home = work / "reason"
+    original = subprocess.Popen
+
+    def popen_after_list(*args, **kwargs):  # noqa: ANN002, ANN003
+        entries = {"entries": [{"name": "示例坏人", "reason": "测试原因：抢麦", "tags": ["炸房"]}]}
+        (home / FOLDER / "blacklist.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+        return original(*args, **kwargs)
+
+    root.tk.deiconify()
+    root.tk.attributes("-topmost", True)
+    root.pump(1.0)
+    subprocess.Popen = popen_after_list
+    try:
+        shutil.rmtree(home, ignore_errors=True)
+        app = App(exe, home)
+    finally:
+        subprocess.Popen = original
+    try:
+        record("reason: starts", app.wait(r"Hotkeys registered", 30, root) is not None, tail(app)[-200:])
+        app.minimise()
+        root.tk.attributes("-topmost", True)
+        root.pump(1.0)
+        line = check("reason", app, root, notepad, 1, report)
+        record("reason: the check finds 示例坏人", "示例坏人" in app.text() or "Hit" in line, line)
+        root.pump(1.0)
+        info = window_of_class(app.proc.pid, INFO)
+        record("reason: the ⓘ window is up", bool(info and user32.IsWindowVisible(info)), f"hwnd {info and hex(info)}")
+        if not info:
+            return
+        left, top, right, bottom = rect_of(info)
+        hits = [(x, y) for y in range(top, bottom, 3) for x in range(left, right, 3)
+                if user32.WindowFromPoint(wintypes.POINT(x, y)) == info]
+        area = (right - left) * (bottom - top)
+        record("reason: only the ⓘ take clicks", 0 < len(hits) * 9 < area // 10,
+               f"{len(hits)} of {area // 9} points in {rect_of(info)} hit the ⓘ window")
+        if not hits:
+            return
+        xs, ys = [x for x, _ in hits], [y for _, y in hits]
+        # The first ⓘ: the hits in the topmost band.
+        first = [(x, y) for x, y in hits if y <= min(ys) + 12]
+        x, y = sum(x for x, _ in first) // len(first), sum(y for _, y in first) // len(first)
+        start_at = len(app.text())
+        click(x, y)
+        opened = app.wait(r"ⓘ on the card: 原因 opened (true|false)[^\n]*", 10, root, start_at)
+        root.pump(1.5)
+        ImageGrab.grab(all_screens=True).save(report / "reason-opened.png")
+        record("reason: a click on the ⓘ opens 示例坏人's 原因", bool(opened and opened.group(1) == "true"),
+               opened.group(0) if opened else tail(app, start_at)[-400:])
+        record("reason: the click reached no other window", min(xs) <= x <= max(xs), f"clicked at {x},{y}")
+    finally:
+        app.stop()
 
 
 def check(case: str, app: App, lobby, notepad, number: int, report: Path) -> str:
@@ -316,6 +392,10 @@ def main() -> int:
                 run(case, exe, work, report, root, notepad, likes, windowed)
             except Exception as error:  # noqa: BLE001
                 record(f"{case}: ran to the end", False, f"{type(error).__name__}: {error}")
+        try:
+            reason(exe, work, report, root, notepad)
+        except Exception as error:  # noqa: BLE001
+            record("reason: ran to the end", False, f"{type(error).__name__}: {error}")
     finally:
         notepad.kill()
     failed = [name for name, ok, _ in results if not ok]

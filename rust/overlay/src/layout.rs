@@ -2,7 +2,7 @@
 //! the one picture of all of them that the layered window shows.
 
 use crate::canvas::Canvas;
-use crate::cards::{hit_card, like_card, like_top, Person};
+use crate::cards::{hit_card_info, like_card, like_top, Person};
 use crate::marks::{badge, panel, Mode, Style};
 use crate::look::Look;
 use crate::paint::{py_round, GLOW};
@@ -72,6 +72,8 @@ pub struct Placed {
     pub what: &'static str,
     pub at: Rect,
     pub canvas: Canvas,
+    /// The ⓘ on the mark and the name each is for, where they lie (logical pixels, as `at`).
+    pub spots: Vec<(String, Rect)>,
 }
 
 /// Whether the marks move, so they are drawn again about 30 times a second: the glint crossing 检查中, or a scene's
@@ -111,23 +113,24 @@ pub fn plan(button: [i32; 4], result: &CheckResult, extras: Extras, area: Rect, 
         (None, true, true) => Mode::Clear,
     };
     let window = |r: Rect| Rect { x: r.x - GLOW, y: r.y - GLOW, w: r.w + 2 * GLOW, h: r.h + 2 * GLOW };
-    let mut out = vec![Placed { what: "cover", at: window(cover), canvas: panel(cw, ch, mode, extras.checking.unwrap_or(""), style) }];
+    let mut out = vec![Placed { what: "cover", at: window(cover), canvas: panel(cw, ch, mode, extras.checking.unwrap_or(""), style), spots: vec![] }];
     if mode == Mode::Checking {
         return out;
     }
     let mut side: Option<(Rect, i32)> = None;
     if !hits.is_empty() {
         if let Some(face) = face {
-            let canvas = hit_card(face, &hits, ch, ratio);
+            let (canvas, spots) = hit_card_info(face, &hits, ch, ratio);
             let at = beside(cover, logical(&canvas), 0, area);
             side = Some((at, 0));
-            out.push(Placed { what: "hit_card", at, canvas });
+            let spots = spots.into_iter().map(|(name, [x, y, w, h])| (name, Rect { x: at.x + x, y: at.y + y, w, h })).collect();
+            out.push(Placed { what: "hit_card", at, canvas, spots });
         }
     } else {
         let canvas = badge(ch, mode == Mode::Liked, look, at.t, ratio);
         let at = beside(cover, logical(&canvas), GLOW, area);
         side = Some((at, GLOW));
-        out.push(Placed { what: "badge", at, canvas });
+        out.push(Placed { what: "badge", at, canvas, spots: vec![] });
     }
     if let (false, Some(face)) = (likes.is_empty(), face) {
         let canvas = like_card(face, look, &likes, ch, at.t, ratio);
@@ -143,7 +146,7 @@ pub fn plan(button: [i32; 4], result: &CheckResult, extras: Extras, area: Rect, 
             }
         }
         y = y.min(area.bottom() - h - 8).max(area.y + 8);
-        out.push(Placed { what: "like_card", at: Rect { x, y, w, h }, canvas });
+        out.push(Placed { what: "like_card", at: Rect { x, y, w, h }, canvas, spots: vec![] });
     }
     out
 }
