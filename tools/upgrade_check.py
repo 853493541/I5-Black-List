@@ -355,7 +355,8 @@ def bench(root: Path, data: Path, env: dict, budget: float = 240) -> dict:
                 handle.seek(offset)
                 tail = handle.read().decode("utf-8", "replace")
             at = tail.find("环境测试：")
-            if at >= 0 and ("\n" in tail[at:] and (tail.find("每次手动检查", at) >= 0 or "没完成" in tail[at:at + 200])):
+            failed = "环境测试 failed" in tail or "环境测试: not started" in tail
+            if failed or (at >= 0 and (tail.find("每次手动检查", at) >= 0 or "没完成" in tail[at:at + 200])):
                 report = time.monotonic() - started
                 time.sleep(1)
                 with log.open("rb") as handle:
@@ -364,8 +365,17 @@ def bench(root: Path, data: Path, env: dict, budget: float = 240) -> dict:
                 break
         time.sleep(0.25)
     out = {"shown_s": round(shown, 2) if shown else None, "env_test_done_s": round(report, 2) if report else None}
+    if log.is_file():
+        with log.open("rb") as handle:
+            handle.seek(offset)
+            tail = handle.read().decode("utf-8", "replace")
+        # What the app said about its start and 环境测试, so a test that never ended shows why.
+        said = [line.strip()[:220] for line in tail.splitlines() if any(w in line for w in ("环境", "Start-up", "WARN", "ERROR", "Environment"))]
+        out["log"] = said[:25]
+    else:
+        out["log"] = [f"no log at {log}"]
     if report is not None:
-        lines = tail[tail.find("环境测试"):].splitlines()
+        lines = tail[max(tail.find("环境测试"), 0):].splitlines()
         out["report"] = [line.strip() for line in lines[:8]]
     rss = private = 0.0
     for proc in app_procs(root):
