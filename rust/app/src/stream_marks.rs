@@ -108,14 +108,23 @@ fn screen_ratio(_area: MirrorRect) -> f32 {
     1.0
 }
 
-/// Where 直播画面 sits for `area`: as wide as area's screen, 16:9, at the first spot Windows captures there. On
-/// Windows 10 that touches the rightmost screen by a pixel, because Windows 10 shows 直播姬 a blank picture of a
-/// window wholly off the screen; on Windows 11 it is just right of every screen. With no screens known (not
-/// Windows), area stands in for the screen.
+/// Where 直播画面 sits for `area`: as wide as area's screen, 16:9. On Windows 11 it is just right of every screen. On
+/// Windows 10 it is on the game's screen, behind every window: Windows 10 keeps a capture up to date only for the
+/// part of a window that is on a screen, so at the rightmost screen's edge (v1.0.1's spot) 直播姬 got one column of
+/// the marks (win10-check 48031625185, 48034917221). With no screens known (not Windows), area stands in for the screen.
 pub fn spot_for(area: MirrorRect, screens: &[MirrorRect], windows_10: bool) -> MirrorRect {
     let fallback = [area];
     let screens = if screens.is_empty() { &fallback[..] } else { screens };
-    place(area, Spot::to_try(windows_10)[0], screens)
+    place(area, first_spot(windows_10), screens)
+}
+
+/// The spot 直播画面 takes first: on the screen on Windows 10 (the last of v1.0.1's spots there), off it on Windows 11.
+pub fn first_spot(windows_10: bool) -> Spot {
+    if windows_10 {
+        Spot::On
+    } else {
+        Spot::to_try(false)[0]
+    }
 }
 
 /// A mark's place in 直播画面 in Slint's logical units: the mark (`at`, `size` in screen pixels) drawn where
@@ -198,11 +207,12 @@ impl WithStream {
         let button = taskbar_button(window, windows_10());
         let spot = self.spot;
         self.log.info(&format!(
-            "直播画面 opened at ({}, {}) {}x{}, click-through: {}, taskbar button: {button}.",
+            "直播画面 opened at ({}, {}) {}x{} ({}), click-through: {}, taskbar button: {button}.",
             spot.x,
             spot.y,
             spot.width,
             spot.height,
+            first_spot(windows_10()).words(),
             through.unwrap_or(false)
         ));
         // Turned on with marks up: they show in it now, not at the next check (ui_stream mirrors what shows).
@@ -532,11 +542,16 @@ mod tests {
     const HER_GAME: MirrorRect = MirrorRect::new(191, 83, 1538, 914);
 
     #[test]
-    fn on_windows_10_the_mirror_touches_the_screen_by_one_pixel_and_covers_nothing() {
+    fn on_windows_10_the_mirror_is_wholly_on_the_games_screen() {
+        // At the screen's edge Windows 10 captured one column of the marks; on the screen it captures all of them.
         let spot = spot_for(HER_GAME, &[HER_SCREEN], true);
-        assert_eq!(spot, MirrorRect::new(1919, 0, 1920, 1080));
-        // One column on the screen, the rest past its right edge.
-        assert_eq!(spot.x, HER_SCREEN.right());
+        assert_eq!(spot, MirrorRect::new(0, 0, 1920, 1080));
+        assert_eq!(first_spot(true), Spot::On);
+        // A second screen on the right: still on the game's screen, not at the rightmost one's edge.
+        let right = MirrorRect::new(1920, 0, 2560, 1440);
+        assert_eq!(spot_for(HER_GAME, &[HER_SCREEN, right], true), MirrorRect::new(0, 0, 1920, 1080));
+        let on_right = MirrorRect::new(2100, 100, 1600, 900);
+        assert_eq!(spot_for(on_right, &[HER_SCREEN, right], true), MirrorRect::new(1920, 0, 2560, 1440));
     }
 
     #[test]
