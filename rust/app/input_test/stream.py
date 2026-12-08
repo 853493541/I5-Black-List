@@ -138,7 +138,10 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
                button.startswith("none" if windows_11 else "kept"), button or "no open line")
         if not hwnd:
             return
-        app.minimise()
+        # The main window out of the way, 直播画面 left as it is: a minimised window gives Windows Graphics Capture no frames.
+        for other in windows_of(app.proc.pid):
+            if other != hwnd:
+                user32.ShowWindow(other, 6)  # SW_MINIMIZE
         lobby.tk.attributes("-topmost", True)
         root.pump(1.0)
 
