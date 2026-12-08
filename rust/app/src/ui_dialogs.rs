@@ -171,9 +171,13 @@ fn out_of_sight(dialog: &slint::Window) {
     win::float::reveal_all();
     match hwnd_of(dialog) {
         Some(hwnd) => win::float::hide(hwnd),
-        None => win::float::hide_next_window(),
+        None => win::float::hide_next_window(MAIN_TITLE),
     }
 }
+
+/// The start of the main window's title ("模仿者小工具 " and its version; 环境测试's card has no space), whose window is never hidden with a dialog (`win::float::hide_next_window`).
+#[cfg(windows)]
+const MAIN_TITLE: &str = "模仿者小工具 ";
 
 #[cfg(not(windows))]
 fn out_of_sight(_dialog: &slint::Window) {}

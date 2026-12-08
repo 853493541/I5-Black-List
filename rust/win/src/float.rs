@@ -112,11 +112,14 @@ pub fn work_area() -> Option<(i32, i32, i32, i32)> {
 /// animation (the gray growing from the middle) on the dialog's first, unplaced frame, then the dialog jumped into place
 /// and showed a second time. `hide_next_window` arms a hook on this thread: every top-level window made on it until
 /// `reveal` is cloaked (DWM keeps it off the screen while it is shown, moved and drawn) with no open animation. Not only
-/// the next one: at the first start the main window is made in the same step, before the dialog, and was left cloaked
-/// when only the first window made was hidden (CI run 48033293763: clicks on its tabs did nothing).
-pub fn hide_next_window() {
+/// the next one: other windows can be made in the same step, and every one is shown again with the dialog. A window whose
+/// title starts with `spared` (the main window, made at the first start in the same step as its first dialog) is never
+/// cloaked: hidden only until the dialog came, Windows 10 still let clicks on its tabs go nowhere (CI runs 48033293763,
+/// 48045193718).
+pub fn hide_next_window(spared: &str) {
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_CBT};
+    SPARED.with(|kept| *kept.borrow_mut() = spared.encode_utf16().collect());
     if HOOK.with(|kept| kept.get()) != 0 {
         return;
     }
@@ -161,6 +164,7 @@ pub fn reveal_all() {
 thread_local! {
     static HOOK: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     static CLOAKED: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SPARED: std::cell::RefCell<Vec<u16>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn keep_out_of_sight(hwnd: HWND, hidden: bool, still: bool) {
@@ -178,11 +182,23 @@ unsafe extern "system" fn on_create(code: i32, wparam: windows::Win32::Foundatio
     use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, CBT_CREATEWNDW, HCBT_CREATEWND, WS_CHILD};
     if code >= 0 && code as u32 == HCBT_CREATEWND {
         // SAFETY: for HCBT_CREATEWND, lparam is a CBT_CREATEWNDW whose lpcs points at the window's CREATESTRUCTW.
-        let child = unsafe {
+        // SAFETY: as above; lpszName is a NUL-terminated string when it is not a resource number (below 0x10000).
+        let (child, spared) = unsafe {
             let made = &*(lparam.0 as *const CBT_CREATEWNDW);
-            !made.lpcs.is_null() && ((*made.lpcs).style as u32) & WS_CHILD.0 != 0
+            if made.lpcs.is_null() {
+                (false, false)
+            } else {
+                let create = &*made.lpcs;
+                let name = create.lpszName.0;
+                let spared = name as usize > 0xFFFF
+                    && SPARED.with(|kept| {
+                        let kept = kept.borrow();
+                        !kept.is_empty() && (0..kept.len()).all(|i| *name.add(i) == kept[i])
+                    });
+                ((create.style as u32) & WS_CHILD.0 != 0, spared)
+            }
         };
-        if !child {
+        if !child && !spared {
             keep_out_of_sight(HWND(wparam.0 as *mut core::ffi::c_void), true, true);
             CLOAKED.with(|kept| {
                 if let Ok(mut kept) = kept.try_borrow_mut() {
