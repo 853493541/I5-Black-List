@@ -150,6 +150,9 @@ pub fn reveal(hwnd: isize) {
     unhook();
     let cloaked = CLOAKED.with(|kept| std::mem::take(&mut *kept.borrow_mut()));
     keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), false, true);
+    if hwnd != 0 {
+        take_the_front(HWND(hwnd as *mut core::ffi::c_void));
+    }
     for other in cloaked.into_iter().filter(|&other| other != hwnd) {
         keep_out_of_sight(HWND(other as *mut core::ffi::c_void), false, false);
     }
@@ -159,6 +162,25 @@ pub fn reveal(hwnd: isize) {
 /// never came, or one still being readied when the next opens, is never left hidden.
 pub fn reveal_all() {
     reveal(0);
+}
+
+/// Makes the dialog just shown the active window, as showing it uncloaked would have. Windows does not seem to activate a
+/// cloaked window as it does a plain one (likely why, on Windows 10, the first click on the main window's tabs after the
+/// dialog closed went nowhere: CI run 48055269185). Only while this app is in front: it never takes the front from the game.
+fn take_the_front(hwnd: HWND) {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow};
+    // SAFETY: reads and sets the front window; hwnd is a window of this thread.
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return;
+        }
+        let front = GetForegroundWindow();
+        let ours = front.0.is_null() || GetWindowThreadProcessId(front, None) == GetCurrentThreadId();
+        if ours && front != hwnd {
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
 }
 
 thread_local! {
