@@ -52,6 +52,9 @@ jobs:
       - name: store_dump
         shell: bash
         working-directory: rust
+        # The C runtime built in: a fresh Windows 10 has no Visual C++ runtime for it to load.
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
         run: |
           cargo build --release -q -p data --example store_dump
           mkdir -p "$RUNNER_TEMP/store-dump" && cp target/release/examples/store_dump.exe "$RUNNER_TEMP/store-dump/"

@@ -585,7 +585,10 @@ def guests_scenario(work: Path, kit: Path, v1: "V1Runtime", store_dump: Path | N
                               "likes_json_bytes": (data / "likes.json").stat().st_size}
     checks["guests_v1_holds_the_big_list"] = big["likes"] == 425 and big["combos"] == 82 and not before["warning"]
     if store_dump:
-        big["v2_reads_before_update"] = same_in_2_0(before, rust_reads(store_dump, data, work / "guests-copy-before", env))
+        try:
+            big["v2_reads_before_update"] = same_in_2_0(before, rust_reads(store_dump, data, work / "guests-copy-before", env))
+        except SystemExit as error:
+            big["v2_reads_before_update"] = str(error)
     feed = Feed(kit)
     try:
         updated = v1.run("update", str(root), str(work / "downloads-guests"), env=env, root=root)
@@ -607,7 +610,10 @@ def guests_scenario(work: Path, kit: Path, v1: "V1Runtime", store_dump: Path | N
     if not checks["guests_read_back_the_same_in_v1_code"]:
         big["difference"] = [k for k in keys if before[k] != after.get(k)]
     if store_dump:
-        big["v2_reads_after_update"] = same_in_2_0(before, rust_reads(store_dump, data, work / "guests-copy-after", env))
+        try:
+            big["v2_reads_after_update"] = same_in_2_0(before, rust_reads(store_dump, data, work / "guests-copy-after", env))
+        except SystemExit as error:
+            big["v2_reads_after_update"] = {"store_dump": False, "error": str(error)}
         checks["guests_2_0_reads_every_guest_combo_and_song"] = all(big["v2_reads_after_update"].values())
     else:
         big["v2_reads_after_update"] = "not run: no --store-dump"
