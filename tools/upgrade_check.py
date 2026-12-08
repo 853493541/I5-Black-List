@@ -463,6 +463,7 @@ def fresh(work: Path, name: str, kit: Path, v1: V1Runtime) -> tuple[Path, Path, 
 
 def update_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, checks: dict) -> None:
     """The update as a player gets it: v1.0.1 with filled data, its own updater on the kit's feed, 2.0 started."""
+    print(f"{time.strftime('%H:%M:%S')} update_scenario", flush=True)
     root, data, env, before = fresh(work, "update", kit, v1)
     before_files = tree(data)
     report["data"] = {"entries": len(before["entries"]), "likes": len(before["likes"]), "combos": len(before["combos"]),
@@ -506,6 +507,7 @@ def update_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, checks
 def extreme_scenario(work: Path, kit: Path, v1: "V1Runtime", extreme: Path, report: dict, checks: dict) -> None:
     """The extreme lists (tests/fixtures/extreme, in the friend's 名字（原因） way) pasted into v1.0.1 by its own 批量导入
     on top of the filled data, then the update: 2.0 starts on thousands of names and keeps every one."""
+    print(f"{time.strftime('%H:%M:%S')} extreme_scenario", flush=True)
     golden = json.loads((REPO / "rust" / "data" / "tests" / "golden" / "import" / "extreme.json").read_text(encoding="utf-8"))
     root, data, env, _filled = fresh(work, "extreme", kit, v1)
     pasted = v1.run("paste", str(data), *[str(path) for path in sorted(extreme.glob("*.txt"))], env=env)
@@ -573,6 +575,7 @@ def guests_scenario(work: Path, kit: Path, v1: "V1Runtime", store_dump: Path | N
     """A big 嘉宾 list (v1.0.1's own code adds 400 嘉宾 with every 场景, 随机 and 不放, 80 组合, three songs on five 场景
     with their 音量, and 我's 场景, on top of the filled data), then the update: v1.0.1's code reads every 嘉宾 and 组合
     back the same, and so does 2.0's own store code (store_dump), on the folder as 2.0 left it."""
+    print(f"{time.strftime('%H:%M:%S')} guests_scenario", flush=True)
     root, data, env, _filled = fresh(work, "guests", kit, v1)
     added = v1.run("guests", str(data), env=env)
     before = v1.run("dump", str(data), env=env)
@@ -637,6 +640,7 @@ def kit_steps_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, che
     player's own data folder holding a big 嘉宾 list: "1 open test copy.bat" copies the lists and opens v1.0.1, which stays
     v1.0.1 (the feed is off); "2 update to 2.0.bat" waits while the test copy runs, then turns the feed on and opens it,
     and it updates itself to 2.0 with the lists. Quitting from the tray is stood in for by ending the process."""
+    print(f"{time.strftime('%H:%M:%S')} kit_steps_scenario", flush=True)
     base = work / "kit-steps"
     copy = base / "升级 测试"
     shutil.copytree(kit, copy, ignore=shutil.ignore_patterns("extreme lists", "test-data"))
@@ -652,7 +656,9 @@ def kit_steps_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, che
     feed_procs = lambda: [p for p in psutil.process_iter(["cmdline"]) if "serve.ps1" in " ".join(p.info["cmdline"] or [])]  # noqa: E731
     second = None
     try:
-        subprocess.run(["cmd", "/c", str(copy / "1 open test copy.bat")], env=env, timeout=120, capture_output=True)
+        # No pipes: the app the .bat starts would hold them open, and a wait on them would never end.
+        subprocess.run(["cmd", "/c", str(copy / "1 open test copy.bat")], env=env, timeout=120,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         steps["step1_window_s"] = wait_for(lambda: window_up(root), 180)
         time.sleep(30)  # v1.0.1 looks for an update as it opens; with the feed off it finds none
         steps["step1_staged"] = [n for n in ("update.new", "update.part", "update.check") if (root / n).exists()]
@@ -660,7 +666,7 @@ def kit_steps_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, che
         checks["kit_step1_opens_v1_0_1_with_the_lists"] = bool(steps["step1_window_s"]) and not steps["step1_staged"] and (
             not only_exe_in_runtime(root)) and {k: copied.get(k) for k in keys} == {k: mine[k] for k in keys}
         second = subprocess.Popen(["cmd", "/c", str(copy / "2 update to 2.0.bat")], env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(10)
         checks["kit_step2_waits_while_the_test_copy_runs"] = second.poll() is None and not feed_answers()
         stop_app(root)
