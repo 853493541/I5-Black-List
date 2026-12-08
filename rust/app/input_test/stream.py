@@ -11,6 +11,7 @@ Two cases, each a fresh app with 直播模式 on in an APPDATA of its own, Notep
 Each case asserts:
   opens          直播画面 is up once the app starts, and its taskbar button is as meant: none on Windows 11
                  (build 22000 on), kept on Windows 10 (Windows 10 captures only a window with one)
+  out of the way it is behind every window and clicks go through it (on Windows 10 it sits on the game's screen)
   captured       Windows gives frames of it (CreateForWindow accepted it)
   marks seen     after Check 1 shown, the captured picture has the red glow and ring, and frames keep coming
   where          the red lies where the game is in 直播画面 (the game's place in its window, fitted as 直播姬 shows
@@ -186,6 +187,16 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
                button.startswith("none" if windows_11 else "kept"), button or "no open line")
         if not hwnd:
             return
+        # Never in the way (on Windows 10 it sits on the game's screen): behind every window, clicks go through it.
+        behind = app.wait(r"直播画面: behind every window, click-through: (\w+)\.", 10, root)
+        style = user32.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+        left, top, right, bottom = rect_of(hwnd)
+        point = wintypes.POINT(max(left, 0) + 4, (max(top, 0) + min(bottom, user32.GetSystemMetrics(1))) // 2)
+        under = user32.WindowFromPoint(point)
+        record(f"{case}: 直播画面 is behind every window and lets clicks through",
+               bool(behind is not None and behind.group(1) == "true" and style & 0x20 and style & 0x80000 and under != hwnd),
+               f"{behind.group(0) if behind else 'no line'}; exstyle {style & 0xFFFFFFFF:#x}; "
+               f"WindowFromPoint({point.x}, {point.y}) {under:#x}, 直播画面 {hwnd:#x}")
         # The main window out of the way, 直播画面 left as it is: a minimised window gives Windows Graphics Capture no frames.
         for other in windows_of(app.proc.pid):
             if other != hwnd:
