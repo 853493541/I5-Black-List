@@ -65,3 +65,37 @@ fn extreme_pastes_import_as_v1_0_1_did() {
     assert!(again.load_warning.is_empty(), "{}", again.load_warning);
     assert_eq!(listed(&again), golden["entries"], "the list 2.0 saved, read back");
 }
+
+/// 批量导入's time on the extreme pastes, as tools/upgrade_v1_script.py's paste times v1.0.1: reading the paste (the
+/// preview) and reading plus 导入, per file, on a list that grows file by file. `cargo test --release -- --ignored
+/// --nocapture import_timed` prints one line per file; tools/import_speed.py runs v1.0.1's code the same way.
+#[test]
+#[ignore]
+fn import_timed() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Clock { fixed: Some(DateTime::parse_from_rfc3339("2026-12-07T12:00:00+00:00").unwrap()) };
+    let mut store = Store::open(Some(dir.path().to_path_buf()), clock);
+    for file in ["1 two thousand names.txt", "2 very long notes.txt", "3 odd text.txt"] {
+        let text = paste(file);
+        let before = store.entries.len();
+        let began = std::time::Instant::now();
+        let entries: Vec<Entry> = store
+            .entries
+            .iter()
+            .map(|e| Entry::new(&e.name, &e.reason, &e.tags.iter().map(String::as_str).collect::<Vec<_>>()))
+            .collect();
+        let elsewhere: Vec<Entry> = store.likes.iter().map(|like| Entry::new(&like.name, "", &[])).collect();
+        let catalog = store.tag_catalog();
+        let rows = plan_import(&text, &entries, &catalog, &elsewhere);
+        let read_ms = began.elapsed().as_secs_f64() * 1000.0;
+        let chosen: Vec<Record> =
+            rows.iter().filter(|r| r.checked).map(|r| (r.name.clone(), r.tags.clone(), r.reason.clone(), r.target)).collect();
+        let offered = suggest_tags_with(&chosen, &catalog, &store.settings.game_words);
+        let chosen = with_tags(&chosen, &offered);
+        let records: Vec<(String, Vec<String>, String, Option<usize>)> =
+            chosen.into_iter().map(|(n, t, r, target)| (n, t, r, usize::try_from(target).ok())).collect();
+        store.import_rows(&records).unwrap();
+        let total_ms = began.elapsed().as_secs_f64() * 1000.0;
+        println!("IMPORT {file}: rows {}, list before {before}, read {read_ms:.1} ms, read+导入 {total_ms:.1} ms", rows.len());
+    }
+}

@@ -48,7 +48,11 @@ mod ui_events;
 
 slint::include_modules!();
 
+/// When the process started, for the start-up time in the log.
+static LAUNCHED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 fn main() -> ExitCode {
+    LAUNCHED.get_or_init(std::time::Instant::now);
     // The Rust preview's name, data folder and tray (a no-op in the normal build).
     app::preview::install();
     // The OCR's own thread count (paths.ocr_threads); the one this copy was started with is only logged.
@@ -271,6 +275,8 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         runner.borrow().log.info("Started with Windows; staying in the tray.");
     } else {
         window.show()?;
+        // How long the start took on this PC (1.0.1 took seconds here; 2.0 well under one), for a slow-PC report.
+        runner.borrow().log.info(&format!("Start-up: {VERSION} window shown {:.2} s after launch.", LAUNCHED.get().map_or(0.0, |at| at.elapsed().as_secs_f64())));
         if place.maximized {
             window.window().set_maximized(true);
         }

@@ -1089,6 +1089,7 @@ impl MainUi {
     pub fn notes(&self) -> Vec<String> {
         let mut notes = std::mem::take(&mut *self.notes.borrow_mut());
         notes.append(&mut self.preview.borrow_mut().notes);
+        notes.append(&mut ui_dialogs::take_notes());
         notes
     }
 
@@ -1279,10 +1280,19 @@ impl MainUi {
             .iter()
             .map(|(name, tags, reason, target)| (name.clone(), tags.clone(), reason.clone(), usize::try_from(*target).ok()))
             .collect();
+        let began = std::time::Instant::now();
+        let before = self.store.borrow().entries.len();
         let outcome = ops::import(&mut self.store.borrow_mut(), &mut self.undo.borrow_mut(), &rows);
+        // 批量导入's 导入 in the log, timed: how long a list of this size takes on the player's PC.
+        let took = began.elapsed().as_secs_f64() * 1000.0;
+        let after = self.store.borrow().entries.len();
+        self.notes.borrow_mut().push(format!("批量导入: {} rows imported onto {before} names in {took:.0} ms ({after} now).", rows.len()));
         match outcome {
             Ok(outcome) => self.say_list(&outcome),
-            Err(error) => eprintln!("import: {error}"),
+            Err(error) => {
+                self.notes.borrow_mut().push(format!("批量导入: not saved: {error}"));
+                eprintln!("import: {error}");
+            }
         }
     }
 }
