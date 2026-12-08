@@ -44,6 +44,13 @@ INFO = "BlacklistDetectInfo"
 WS_EX_TOPMOST = 0x8
 
 
+def cloaked(hwnd: int) -> int:
+    """DWM's cloak on the window (DWMWA_CLOAKED): 0 shown, 1 by the app, 2 by the shell."""
+    value = wintypes.DWORD(0)
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(value), ctypes.sizeof(value))
+    return value.value
+
+
 def class_of(hwnd: int) -> str:
     buffer = ctypes.create_unicode_buffer(256)
     user32.GetClassNameW(hwnd, buffer, 256)
@@ -366,6 +373,9 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
                         second = [sign for sign in signs if auto.ControlFromHandle(main_hwnd).Control(
                             searchDepth=30, Name=sign).Exists(3, 0.3)]
                         how += f"; after a second click on the tab: seen {second}"
+            if not seen:
+                how += "; app windows " + str([f"{h:#x} {class_of(h)!r} {title(h)!r} visible {bool(user32.IsWindowVisible(h))} "
+                                              f"cloaked {cloaked(h)} {rect_of(h)}" for h in windows_of(app.proc.pid)])
             record(f"{case}: click after marks: {tab} shows its page", bool(seen) and redrawn,
                    f"under the click {point_under:#x} {class_of(point_under)!r}; redrawn {redrawn}; seen {seen} of {signs}{how}")
         ImageGrab.grab(all_screens=True).save(report / f"{case}-after-clicks.png")
