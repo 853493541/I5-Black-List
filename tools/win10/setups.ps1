@@ -100,6 +100,12 @@ try {
   $applog = Join-Path $env:APPDATA 'BlackListDetect\logs\app.log'
   if (Test-Path $applog) { Copy-Item $applog (Join-Path $out 'app-150.log') }
 
+  # The release's own pictures and tunes beside the UIAutomation build, where a preview build looks for them, so its
+  # previews show what a player's install shows (and nothing from this repo's copy).
+  $shipped = Join-Path $root 'blacklist_detect\assets'
+  $r.release_assets = (Test-Path (Join-Path $shipped 'posters\lyre.jpg')) -and (Test-Path (Join-Path $shipped 'sample-lobby.jpg'))
+  if (Test-Path $shipped) { Copy-Item $shipped 'C:\i5a11y\assets' -Recurse -Force }
+
   # The UIAutomation build's homes sit under the Chinese-named profile.
   $home150 = Join-Path $env:USERPROFILE 'i5 测试'
   $tests = 'C:\i5repo\rust\app\input_test'
