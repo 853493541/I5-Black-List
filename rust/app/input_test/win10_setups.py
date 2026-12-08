@@ -205,6 +205,11 @@ def scale(app: App) -> None:
 
 
 def dialogs_fit(app: App, out: Path) -> None:
+    # Each page as it looks at 150 %, for the pictures the player checks (黑名单's 游戏词 under its 标签, 记录).
+    for tab in ("黑名单", "记录", "嘉宾", "设置"):
+        if open_tab(app, tab):
+            time.sleep(0.8)
+            ImageGrab.grab(bbox=rect_of(app.hwnd), all_screens=True).save(out / f"page-{tab}.png")
     for tab, opener in DIALOGS:
         if not open_tab(app, tab):
             record(f"{opener} fits", False, f"tab {tab} not reachable")
