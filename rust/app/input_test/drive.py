@@ -573,6 +573,66 @@ def export_logs(app: App) -> None:
     record("导出 (导出日志) writes the logs", ok, f"file {path} exists {ok}; under the click: {where}; log {said.strip()[-200:]!r}")
 
 
+def close_explorer_windows() -> None:
+    """The Explorer window an export opens (the file selected) stays over everything after: close it."""
+    time.sleep(1.5)
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def close(hwnd, _):
+        klass = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, klass, 64)
+        if klass.value == "CabinetWClass" and user32.IsWindowVisible(hwnd):
+            notes.append(f"an export opened Explorer: {window_info(hwnd)}")
+            user32.PostMessageW(hwnd, 0x0010, 0, 0)
+        return True
+
+    user32.EnumWindows(proc(close), 0)
+
+
+def export_data(app: App) -> None:
+    """设置 › 帮助 › 导出数据 › 导出: the 黑名单, 嘉宾 and 组合 in one JSON file on the Desktop, holding what the app's
+    own files hold. Pictures: settings-help-export-data (the row) and settings-help-export-data-done (its toast)."""
+    name = "导出 (导出数据) writes the 黑名单, 嘉宾 and 组合"
+    if not (open_settings(app, "帮助") or open_settings(app, "帮助")):
+        record(name, False, "设置 › 帮助 not reachable")
+        return
+    shown = app.main.TextControl(Name="导出数据", searchDepth=30).Exists(2, 0.3)
+    app.snapshot("settings-help-export-data")
+    # The second 导出 of 帮助: 导出日志's comes first.
+    button = app.main.ButtonControl(Name="导出", foundIndex=2, searchDepth=30)
+    if not button.Exists(2, 0.3):
+        record(name, False, f"UIAutomation does not see a second 导出 (row name shown: {shown})")
+        return
+    start = len(app.log_text())
+    where = app.under(*center(button))
+    click(*center(button))
+    app.wait_log("Data ", start, 15)
+    app.snapshot("settings-help-export-data-done")
+    said = app.log_text()[start:]
+    line = next((ln for ln in said.splitlines() if "Data exported: " in ln), "")
+    path = Path(line.split("Data exported: ", 1)[1].strip()) if line else None
+    close_explorer_windows()
+    try:
+        export = json.loads(path.read_text(encoding="utf-8")) if path is not None else {}
+        lists = json.loads(app.list_file() or "{}"), json.loads(likes_file(app) or "{}")
+    except (OSError, ValueError) as error:
+        record(name, False, f"file {path}: {error}; log {said.strip()[-200:]!r}")
+        return
+    want = {
+        "blacklist": [(e.get("name"), e.get("tags", [])) for e in lists[0].get("entries", [])],
+        "guests": [g.get("name") for g in lists[1].get("likes", [])],
+        "combos": [c.get("names") for c in lists[1].get("combos", [])],
+    }
+    got = {
+        "blacklist": [(e.get("name"), e.get("tags", [])) for e in export.get("blacklist", [])],
+        "guests": [g.get("name") for g in export.get("guests", [])],
+        "combos": [c.get("names") for c in export.get("combos", [])],
+    }
+    ok = (shown and export.get("format") == "blacklist_detect/full-export" and got == want
+          and len(got["blacklist"]) >= 2 and len(got["guests"]) >= 2 and path.parent.name.lower() in ("desktop", "桌面"))
+    record(name, ok, f"row shown {shown}; file {path}; export {got}; files {want}; under the click: {where}")
+
+
 def open_tab(app: App, name: str) -> bool:
     app.front()
     tab = app.main.TabItemControl(Name=name, searchDepth=30)
@@ -1015,6 +1075,7 @@ def main() -> int:
         guarded(click_buttons, app)
         guarded(click_pages, app)
         guarded(export_logs, app)
+        guarded(export_data, app)
         guarded(settings_sections, app)
         guarded(clear_cancelled, app)
         guarded(sort_names, app)

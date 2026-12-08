@@ -183,8 +183,8 @@ jobs:
             cat "shared/out/$part/report.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
             if [ -f "shared/out/$part/failures.txt" ]; then cat "shared/out/$part/failures.txt"; grep -q '^FAIL' "shared/out/$part/failures.txt" && bad=1; else echo "no failures.txt for $part"; bad=1; fi
           done
-          # What viewers see (the captures of 直播画面), as base64 in the log, for sessions that can read the log but not the artifact.
-          for png in shared/out/stream/*-stream.png; do
+          # What viewers see (the captures of 直播画面 and the export pictures), as base64 in the log, for sessions that can read the log but not the artifact.
+          for png in shared/out/stream/*-stream.png shared/out/drive/settings-help-export-data*.png; do
             [ -f "$png" ] || continue
             echo "=== PNG-BASE64 $(basename "$png")"; base64 -w 0 "$png"; echo; echo "=== PNG-END"
           done

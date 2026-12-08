@@ -43,6 +43,8 @@ pub enum Action {
     CloseEnvironmentTest,
     /// 导出日志 › 导出: the logs in one text file on the Desktop, shown in Explorer.
     ExportLogs,
+    /// 导出数据 › 导出: the 黑名单, 嘉宾 and 组合 in one JSON file on the Desktop, shown in Explorer.
+    ExportData,
     /// 检查更新 (or 有更新 while a version waits).
     CheckUpdates,
     /// 使用声明 › 查看.
@@ -69,6 +71,7 @@ pub fn action(row: &str, value: Option<&str>) -> Option<Action> {
     match row {
         rows::ENV_TEST => Some(Action::RunEnvironmentTest),
         rows::EXPORT_LOGS => Some(Action::ExportLogs),
+        rows::EXPORT_DATA => Some(Action::ExportData),
         rows::UPDATE => Some(Action::CheckUpdates),
         rows::DISCLAIMER => Some(Action::ShowDisclaimer),
         rows::RESET => Some(Action::AskReset),

@@ -34,14 +34,15 @@ pub const APPEARANCE: &str = "appearance";
 pub const STREAM_CARD: &str = "stream_card";
 pub const ENV_TEST: &str = "env_test";
 pub const EXPORT_LOGS: &str = "export_logs";
+pub const EXPORT_DATA: &str = "export_data";
 pub const UPDATE: &str = "update";
 pub const DISCLAIMER: &str = "disclaimer";
 pub const RESET: &str = "reset";
 
 /// Rows new in 2.0, which v1.0.1's 设置 (golden.json) does not have (游戏词 moved under 黑名单's 标签 list).
-pub const NEW_IN_2: [&str; 1] = [STREAM_CARD];
+pub const NEW_IN_2: [&str; 2] = [STREAM_CARD, EXPORT_DATA];
 
-pub const ROWS: [RowSpec; 10] = [
+pub const ROWS: [RowSpec; 11] = [
     RowSpec {
         section: "general",
         key: AUTOSTART,
@@ -73,6 +74,7 @@ pub const ROWS: [RowSpec; 10] = [
     },
     RowSpec { section: "help", key: ENV_TEST, name: "环境测试", description: "", control: Control::Button("开始") },
     RowSpec { section: "help", key: EXPORT_LOGS, name: "导出日志", description: "", control: Control::Button("导出") },
+    RowSpec { section: "help", key: EXPORT_DATA, name: "导出数据", description: "黑名单、嘉宾和组合，存到桌面", control: Control::Button("导出") },
     RowSpec { section: "about", key: UPDATE, name: "检查更新", description: "当前版本", control: Control::Button("检查更新") },
     RowSpec { section: "about", key: DISCLAIMER, name: "使用声明", description: "免费自制工具，和官方无关", control: Control::Button("查看") },
     RowSpec { section: "about", key: RESET, name: "清空数据", description: "删除黑名单、嘉宾、记录和全部设置", control: Control::Danger("清空") },

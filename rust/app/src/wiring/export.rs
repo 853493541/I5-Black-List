@@ -2,6 +2,7 @@
 //! every log, in one text file on the Desktop with the account's name hidden.
 
 use data::diag::{self, Machine, Screen};
+use data::export::FullExport;
 use data::logs::export::{export_logs, Account};
 use std::path::{Path, PathBuf};
 
@@ -63,6 +64,25 @@ pub fn export_into(root: &Path, store: &data::store::Store, version: &str, repor
     export_logs(root, &summary, folder, report, &diag::export_stamp(now), account)
 }
 
+/// 导出数据: the store's 黑名单, 嘉宾 and 组合 as one JSON file in `folder`, named for this minute.
+pub fn export_data_into(store: &data::store::Store, version: &str, folder: &Path) -> std::io::Result<PathBuf> {
+    let now = chrono::Local::now();
+    let exported_at = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+    FullExport::from_store(store, version, &exported_at).write_into(folder, &diag::export_stamp(now.naive_local()))
+}
+
+/// An Explorer window with the file selected (Windows only).
+pub fn show_in_explorer(path: &Path) {
+    // explorer reads `/select,"<path>"` itself: as one quoted argument it ignored it and opened Documents.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,5 +102,28 @@ mod tests {
         assert!(text.starts_with("==== 电脑和设置 ====\n模仿者小工具 v9.9.9\n"));
         assert!(text.contains("==== app.log ====\nchecked at ~/x"));
         assert!(!text.contains("xiaolu"));
+    }
+
+    #[test]
+    fn the_data_export_holds_what_the_lists_hold_and_reads_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("blacklist.json"), r#"{"entries": [{"name": "示例坏人", "reason": "开局就退", "tags": ["挂机"]}]}"#).unwrap();
+        std::fs::write(
+            root.join("likes.json"),
+            r#"{"likes": [{"name": "心动小鹿", "nickname": "小鹿", "reason": ""}, {"name": "心动星星", "nickname": "", "reason": ""}],
+                "combos": [{"names": ["心动小鹿", "心动星星"], "scenes": ["lace"], "random": false}]}"#,
+        )
+        .unwrap();
+        let store = data::store::Store::open(Some(root.clone()), data::store::Clock::default());
+        let path = export_data_into(&store, "v9.9.9", &dir.path().join("desk")).unwrap();
+        let back = FullExport::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.app_version, "v9.9.9");
+        assert_eq!(back.blacklist.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["示例坏人"]);
+        assert_eq!(back.blacklist[0].tags, ["挂机"]);
+        assert_eq!(back.guests.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["心动小鹿", "心动星星"]);
+        assert_eq!(back.combos[0].names, ["心动小鹿", "心动星星"]);
+        assert_eq!(back.combos[0].scenes.keys, ["lace"]);
     }
 }

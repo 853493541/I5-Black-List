@@ -101,6 +101,7 @@ fn actions_from_choices_and_buttons() {
     assert_eq!(action("appearance", Some("紫色")), None);
     assert_eq!(action("env_test", None), Some(Action::RunEnvironmentTest));
     assert_eq!(action("export_logs", None), Some(Action::ExportLogs));
+    assert_eq!(action("export_data", None), Some(Action::ExportData));
     assert_eq!(action("update", None), Some(Action::CheckUpdates));
     assert_eq!(action("disclaimer", None), Some(Action::ShowDisclaimer));
     assert_eq!(action("reset", None), Some(Action::AskReset));
