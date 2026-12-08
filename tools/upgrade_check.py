@@ -328,6 +328,60 @@ def start_and_measure(root: Path, env: dict, budget: float = 180, idle: float = 
             "runtime_dlls": runtime_dlls_loaded(procs, root)}
 
 
+def app_log(data: Path) -> Path:
+    return data / "logs" / "app.log"
+
+
+def bench(root: Path, data: Path, env: dict, budget: float = 240) -> dict:
+    """环境测试 as a player's first open after an update runs it (env_checked cleared first), timed from the click on the
+    launcher: seconds until the window shows, until the test's report is in the log, the report itself (where a check's
+    time goes: 手动检查 and 自动检查 step by step, the three timed hotkey checks), and memory once it is done."""
+    settings = data / "settings.json"
+    saved = json.loads(settings.read_text(encoding="utf-8")) if settings.is_file() else {}
+    saved["env_checked"] = ""
+    settings.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+    log = app_log(data)
+    offset = log.stat().st_size if log.is_file() else 0
+    started = time.monotonic()
+    subprocess.Popen([str(root / LAUNCHER)], cwd=root, env=env)
+    shown = report = None
+    while time.monotonic() - started < budget:
+        if shown is None:
+            pids = {p.pid for p in app_procs(root)}
+            if any(w >= 400 and h >= 300 for w, h in windows_of(pids)):
+                shown = time.monotonic() - started
+        if log.is_file():
+            with log.open("rb") as handle:
+                handle.seek(offset)
+                tail = handle.read().decode("utf-8", "replace")
+            at = tail.find("环境测试：")
+            if at >= 0 and ("\n" in tail[at:] and (tail.find("每次手动检查", at) >= 0 or "没完成" in tail[at:at + 200])):
+                report = time.monotonic() - started
+                time.sleep(1)
+                with log.open("rb") as handle:
+                    handle.seek(offset)
+                    tail = handle.read().decode("utf-8", "replace")
+                break
+        time.sleep(0.25)
+    out = {"shown_s": round(shown, 2) if shown else None, "env_test_done_s": round(report, 2) if report else None}
+    if report is not None:
+        lines = tail[tail.find("环境测试"):].splitlines()
+        out["report"] = [line.strip() for line in lines[:8]]
+    rss = private = 0.0
+    for proc in app_procs(root):
+        for one in (proc, *proc.children(recursive=True)):
+            try:
+                info = one.memory_info()
+                rss += info.rss
+                private += getattr(info, "private", info.rss)
+            except psutil.NoSuchProcess:
+                pass
+    out["working_set_mb_after_test"] = round(rss / 2**20, 1)
+    out["private_mb_after_test"] = round(private / 2**20, 1)
+    stop_app(root)
+    return out
+
+
 RUNTIME_DLLS = ("onnxruntime.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 
 
@@ -444,6 +498,7 @@ def update_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, checks
     checks["v1_reads_the_filled_data"] = report["data"]["entries"] == 300 and report["data"]["likes"] == 25 and not before["warning"]
     report["v1_start"] = start_and_measure(root, env)
     stop_app(root)
+    report["v1_bench"] = bench(root, data, env)
     feed = Feed(kit)
     try:
         updated = v1.run("update", str(root), str(work / "downloads"), env=env, root=root)
@@ -463,6 +518,7 @@ def update_scenario(work: Path, kit: Path, v1: "V1Runtime", report: dict, checks
     report.setdefault("sizes_bytes", {})["v2_installed"] = size_of(root)
     report["v2_start"] = start_and_measure(root, env)
     stop_app(root)
+    report["v2_bench"] = bench(root, data, env)
     checks["v2_takes_the_runtime_it_ships"] = takes_its_own_runtime(report["v2_start"])
     report["v2_reads_names"] = reads_names(root, env)
     checks["v2_reads_names_after_update"] = report["v2_reads_names"]["exit"] == 0 and report["v2_reads_names"]["seats"] > 0
@@ -491,6 +547,7 @@ def extreme_scenario(work: Path, kit: Path, v1: "V1Runtime", extreme: Path, repo
     checks["extreme_v1_imports_every_name"] = len(before["entries"]) == want and not before["warning"]
     report["extreme"]["v1_start"] = start_and_measure(root, env)
     stop_app(root)
+    report["extreme"]["v1_bench"] = bench(root, data, env)
     feed = Feed(kit)
     try:
         updated = v1.run("update", str(root), str(work / "downloads-extreme"), env=env, root=root)
@@ -503,6 +560,7 @@ def extreme_scenario(work: Path, kit: Path, v1: "V1Runtime", extreme: Path, repo
     stop_app(root)
     report["extreme"]["v2_start"] = start_and_measure(root, env)
     stop_app(root)
+    report["extreme"]["v2_bench"] = bench(root, data, env)
     after = v1.run("dump", str(data), env=env)
     after_files = tree(data)
     keys = ("entries", "likes", "combos", "scans", "settings")
@@ -542,6 +600,15 @@ def write_report(out: Path, report: dict, checks: dict) -> list[str]:
     print("\n".join(lines))
     print(json.dumps({k: v for k, v in report.items() if k not in ("update_step", "damaged_download")}, ensure_ascii=False, indent=1)[:20000])
     bad_checks = [name for name, ok in checks.items() if not ok]
+    # The speed comparison, last, so the end of the output always carries it.
+    extreme = report.get("extreme", {})
+    speed = {"small_v1": report.get("v1_bench"), "small_v2": report.get("v2_bench"), "big_v1": extreme.get("v1_bench"),
+             "big_v2": extreme.get("v2_bench"), "v1_import": extreme.get("pasted"),
+             "start": {k: (report.get(k) or {}).get("shown_s") for k in ("v1_start", "v2_start")},
+             "start_big": {k: (extreme.get(k) or {}).get("shown_s") for k in ("v1_start", "v2_start")},
+             "memory_mb": {k: (report.get(k) or {}).get("working_set_mb") for k in ("v1_start", "v2_start")},
+             "memory_big_mb": {k: (extreme.get(k) or {}).get("working_set_mb") for k in ("v1_start", "v2_start")}}
+    print("SPEED " + json.dumps(speed, ensure_ascii=False))
     print("FAILED: " + ", ".join(bad_checks) if bad_checks else "All checks hold.")
     return bad_checks
 

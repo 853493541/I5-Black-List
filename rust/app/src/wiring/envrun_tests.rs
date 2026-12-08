@@ -84,3 +84,30 @@ fn a_failed_step_waits_with_why() {
     run.dismissed();
     assert!(run.take_guide());
 }
+
+#[test]
+fn a_test_whose_thread_died_fails_so_start_works_again() {
+    let (sender, answer) = channel();
+    let mut run = EnvRun::default();
+    run.begin(answer, true);
+    sender.send(Message::News(EnvNews::Step(1, Step::Run, String::new()))).unwrap();
+    drop(sender);
+    let pumped = run.pump(1000);
+    assert!(!run.running(), "设置 › 环境测试 › 开始 can start a new test");
+    assert_eq!(pumped.done.map(|test| test.error), Some(LOST.to_string()));
+    assert_eq!(run.card.state, State::Failed);
+    assert_eq!(run.card.steps[1].0, Step::Fail, "the step it was on is the one that failed");
+}
+
+#[test]
+fn start_pressed_while_the_first_open_test_runs_ends_in_the_report() {
+    let (sender, answer) = channel();
+    let mut run = EnvRun::default();
+    run.begin(answer, false);
+    run.force_report();
+    for message in passing() {
+        sender.send(message).unwrap();
+    }
+    run.pump(1000);
+    assert!(run.take_report().is_some(), "the report shows, as for a run started from 设置");
+}

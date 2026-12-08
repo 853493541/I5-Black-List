@@ -84,6 +84,15 @@ impl Keys for SystemKeys {
     }
 }
 
+/// Why 环境测试 did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnvRefused {
+    NoChecker,
+    Running,
+    NoSample,
+    NoThread,
+}
+
 pub struct Runner {
     pub flow: Flow,
     /// A newer release the last look found, for 发现新版本 to offer.
@@ -279,7 +288,7 @@ impl Runner {
         if let Some(test) = tested.done {
             let report = test.text();
             if test.error.is_empty() {
-                self.log.info(&format!("环境测试:\n{report}"));
+                self.log.info(&format!("环境测试 took {:.2} s in all:\n{report}", tested.seconds));
             } else {
                 self.log.warn(&format!("环境测试 failed: {}", test.error));
             }
@@ -415,23 +424,44 @@ impl Runner {
         if force {
             self.log.info("环境测试 started from 设置.");
         }
-        self.launch_env_test(force)
+        self.launch_env_test(force).is_ok()
+    }
+
+    /// 设置 › 环境测试 › 开始: the test from the start, ending in the report. None when it started (its card shows);
+    /// else the words for 设置's toast, so the button never does nothing.
+    pub fn press_env_test(&mut self) -> Option<&'static str> {
+        self.log.info("环境测试 started from 设置.");
+        match self.launch_env_test(true) {
+            Ok(()) => None,
+            Err(EnvRefused::Running) => {
+                // The first open's test still runs: it goes on and ends in the report.
+                self.env.force_report();
+                Some("环境测试正在进行，测完会显示结果")
+            }
+            Err(EnvRefused::NoChecker) => Some("环境测试没开始：识别功能没准备好"),
+            Err(EnvRefused::NoSample) => Some("环境测试没开始：缺少示例图，请重新下载完整版"),
+            Err(EnvRefused::NoThread) => Some("环境测试没开始，再试一次"),
+        }
     }
 
     /// The card's 重试: the test again, ending as the first try would.
     pub fn retry_env_test(&mut self) -> bool {
         let forced = self.env.forced();
-        self.launch_env_test(forced)
+        self.launch_env_test(forced).is_ok()
     }
 
-    fn launch_env_test(&mut self, forced: bool) -> bool {
-        let Some((make, assets)) = &self.tester else { return false };
+    fn launch_env_test(&mut self, forced: bool) -> Result<(), EnvRefused> {
+        let refused = |log: &AppLog, why: EnvRefused| {
+            log.warn(&format!("环境测试: not started: {why:?}."));
+            Err(why)
+        };
+        let Some((make, assets)) = &self.tester else { return refused(&self.log, EnvRefused::NoChecker) };
         if self.env.running() {
-            return false;
+            return refused(&self.log, EnvRefused::Running);
         }
         let Some(lobby) = super::envtest::sample(assets) else {
-            self.log.warn("环境测试: no sample lobby in the assets.");
-            return false;
+            self.log.warn(&format!("环境测试: no sample lobby in {}.", assets.display()));
+            return Err(EnvRefused::NoSample);
         };
         let mut checker = make();
         let (sender, answer) = std::sync::mpsc::channel();
@@ -439,15 +469,22 @@ impl Runner {
             use super::envrun::Message;
             let news = sender.clone();
             let mut say = move |said| drop(news.send(Message::News(said)));
-            let test = super::envtest::run(&mut checker, &mut super::worker::RealScreen, &lobby, 3, &mut say);
+            // A panic inside (OpenCV, the models) fails the test with why, instead of leaving it running forever.
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                super::envtest::run(&mut checker, &mut super::worker::RealScreen, &lobby, 3, &mut say)
+            }));
+            let test = ran.unwrap_or_else(|panic| {
+                let why = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
+                data::diag::FlowTest { error: format!("环境测试出错：{}", why.unwrap_or_default()), ..Default::default() }
+            });
             let _ = sender.send(Message::Done(test));
         });
         if started.is_err() {
-            return false;
+            return refused(&self.log, EnvRefused::NoThread);
         }
         self.env.begin(answer, forced);
         self.log.info("环境测试: started.");
-        true
+        Ok(())
     }
 
     /// 全局声音: 静音 stops what plays now.

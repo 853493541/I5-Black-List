@@ -47,8 +47,12 @@ pub fn assemble(store: &Rc<RefCell<Store>>, install: Option<&Path>, log: &AppLog
     let dirs = pipeline::ModelDirs::find(&model_roots(install));
     log.info(&format!("OCR: runtime {}, models {}", library.display(), if dirs.is_some() { "found" } else { "missing" }));
     let tester: super::runner::MakeChecker = {
-        let (library, dirs) = (library.clone(), dirs.clone());
-        Box::new(move || PipelineChecker::new(library.clone(), dirs.clone(), common::paths::ocr_threads(), SharedLists::default()))
+        let (library, dirs, roots) = (library.clone(), dirs.clone(), model_roots(install));
+        // The models are looked for again at each test: on a first start they are unpacked after this point.
+        Box::new(move || {
+            let dirs = dirs.clone().or_else(|| pipeline::ModelDirs::find(&roots));
+            PipelineChecker::new(library.clone(), dirs, common::paths::ocr_threads(), SharedLists::default())
+        })
     };
     let unzip = dirs.is_none() && super::startup::unzip_first(install);
     let mut checker = PipelineChecker::new(library, dirs, common::paths::ocr_threads(), lists);
