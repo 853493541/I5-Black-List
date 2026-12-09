@@ -166,3 +166,18 @@ fn needs_full_compares_with_the_base() {
     let wanted = Release { base: "v0.4.0".into(), ..release(b"x") };
     assert!(wanted.needs_full("v0.3.0") && !wanted.needs_full("v0.4.0"));
 }
+
+#[test]
+fn an_update_packed_with_lzma_unpacks() {
+    // build/make_rust_release.py packs the update with LZMA while its base is below 2 (the 2.0.0 zip is 107 MB as
+    // deflate, over the 100 MB limit), the model weights with lc=0 lp=2 pb=2. This zip is that script's own output.
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/update/lzma-update.zip");
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("app");
+    std::fs::create_dir(&root).unwrap();
+    let staged = stage::stage(&golden, &root, "v9.0.0").unwrap();
+    assert_eq!(std::fs::read_to_string(staged.join("blacklist_detect/__init__.py")).unwrap(), "__version__ = \"v9.0.0\"\n");
+    let weights = std::fs::read(staged.join("blacklist_detect/ocr/rec/inference.onnx")).unwrap();
+    assert_eq!(update::sha256_hex(&weights), "a4c77b84930b0eae854d7fa0c22260781ac335f909ccff1618a310699eef8150", "the weights come out whole");
+    assert_eq!(std::fs::read_to_string(staged.join("使用说明.txt")).unwrap(), "新的说明");
+}

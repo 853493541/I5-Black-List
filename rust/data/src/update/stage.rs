@@ -77,7 +77,10 @@ fn unpack(zip_path: &Path, partial: &Path, version: &str) -> Result<(), UpdateEr
     let file = std::fs::File::open(zip_path).map_err(|_| UpdateError::Broken)?;
     let mut bundle = zip::ZipArchive::new(file).map_err(|_| UpdateError::Broken)?;
     for index in 0..bundle.len() {
-        let mut item = bundle.by_index(index).map_err(|_| UpdateError::Broken)?;
+        // The raw entry first: zip's own LZMA reader fails on every LZMA entry, which the release packs while its base is
+        // below 2 (make_rust_release.py update_method).
+        let lzma = bundle.by_index_raw(index).map_err(|_| UpdateError::Broken)?.compression() == zip::CompressionMethod::Lzma;
+        let mut item = if lzma { bundle.by_index_raw(index) } else { bundle.by_index(index) }.map_err(|_| UpdateError::Broken)?;
         // zipfile on Windows reads \ as /, and ends a name at a NUL.
         let name = item.name().split('\0').next().unwrap_or_default().replace('\\', "/");
         if name.ends_with('/') {
@@ -95,12 +98,35 @@ fn unpack(zip_path: &Path, partial: &Path, version: &str) -> Result<(), UpdateEr
             std::fs::create_dir_all(parent).map_err(|_| UpdateError::Broken)?;
         }
         let mut out = std::fs::File::create(&target).map_err(|_| UpdateError::Broken)?;
-        std::io::copy(&mut item, &mut out).map_err(|_| UpdateError::Broken)?;
+        if lzma {
+            let size = item.size();
+            unlzma(&mut item, size, &mut out)?;
+        } else {
+            std::io::copy(&mut item, &mut out).map_err(|_| UpdateError::Broken)?;
+        }
     }
     if !partial.join(ALLOWED_DIR).join("__init__.py").is_file() {
         return Err(UpdateError::Incomplete);
     }
     std::fs::write(partial.join(VERSION_FILE), version).map_err(|_| UpdateError::Broken)
+}
+
+/// One LZMA entry (APPNOTE 5.8.8): a 4-byte header (version, then the length of the properties), the properties (lc, lp,
+/// pb and the dictionary size) and the raw stream, made into the .lzma form lzma-rs reads: properties, the unpacked size,
+/// stream. The size is the entry's own, so an end marker after it is never read.
+fn unlzma(raw: &mut impl std::io::Read, size: u64, out: &mut std::fs::File) -> Result<(), UpdateError> {
+    let mut head = [0u8; 4];
+    raw.read_exact(&mut head).map_err(|_| UpdateError::Broken)?;
+    let mut props = vec![0u8; usize::from(u16::from_le_bytes([head[2], head[3]]))];
+    raw.read_exact(&mut props).map_err(|_| UpdateError::Broken)?;
+    if props.len() != 5 {
+        return Err(UpdateError::Broken);
+    }
+    let header = [props.as_slice(), &size.to_le_bytes()].concat();
+    let mut stream = std::io::BufReader::new(std::io::Read::chain(header.as_slice(), raw));
+    let mut writer = std::io::BufWriter::new(out);
+    lzma_rs::lzma_decompress(&mut stream, &mut writer).map_err(|_| UpdateError::Broken)?;
+    std::io::Write::flush(&mut writer).map_err(|_| UpdateError::Broken)
 }
 
 /// The version waiting in update.new, or "".

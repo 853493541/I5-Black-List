@@ -29,7 +29,11 @@ pub fn atomic_write(path: &Path, payload: &Value) -> io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let temporary = with_suffix(path, ".tmp");
-    std::fs::write(&temporary, dumps(payload))?;
+    // On disk before the rename: after a power cut NTFS can keep the rename and lose the data, an empty list.
+    let mut file = std::fs::File::create(&temporary)?;
+    std::io::Write::write_all(&mut file, dumps(payload).as_bytes())?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&temporary, path)
 }
 

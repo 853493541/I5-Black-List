@@ -16,7 +16,9 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"
 unicode-general-category = "1.1.0"
 ureq = { version = "2", default-features = false, features = ["tls"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "2", default-features = false, features = ["deflate", "lzma"] }
+# zip 2.6's own LZMA reader takes the entry for a .lzma file and fails on every one; stage.rs reads them with this.
+lzma-rs = "0.3"
 
 [dev-dependencies]
 proptest = "1.12.0"
