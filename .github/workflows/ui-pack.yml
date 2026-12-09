@@ -1,0 +1,246 @@
+name: ui-pack
+
+# A picture of every screen, menu and dialog of the 2.0 test line, as one zip for the player to look through (not a
+# check: nothing here fails on a picture). Two halves, both on Windows at 150 %:
+#   live      the preview's exe (with UIAutomation) from a rust-input run, driven by real clicks
+#             (rust/app/input_test/every_ui.py): first open, every page, panel, menu, dropdown, dialog and question,
+#             dark pages, and checks over the sample lobby (corner card, marks, a 嘉宾's scene, 直播画面)
+#   rendered  each area's own picture tests (Slint's software renderer, the same .slint files) for the states a click
+#             cannot reach on a runner: update windows, every corner card, 环境测试 failing, a song's 选择片段
+# Then the zip (artifact ui-pack) and the same pictures on the branch ci-ui-pack, so they can be read with git where
+# the run's artifacts cannot be downloaded. Made-up names only; silent; no release.
+on:
+  push:
+    branches: ["claude/project-thread-n6pydx"]
+    paths: [".github/workflows/ui-pack.yml", "rust/app/input_test/every_ui.py"]
+  workflow_dispatch:
+    inputs:
+      exe_run:
+        description: "The rust-input run whose app-a11y-preview, ocr-models and v1-shots are used"
+        required: false
+        default: "48217385843"
+
+concurrency:
+  group: ui-pack-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXE_RUN: ${{ github.event.inputs.exe_run || '48217385843' }}
+
+jobs:
+  live:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Driver's Python packages
+        run: python -m pip install -q uiautomation==2.0.20 pillow onnxruntime==1.32.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-a11y-preview
+          run-id: ${{ env.EXE_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: ocr-models
+          run-id: ${{ env.EXE_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/models
+      - uses: actions/download-artifact@v4
+        with:
+          name: v1-shots
+          run-id: ${{ env.EXE_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/v1-shots
+      - name: The app's folder (exe, ONNX Runtime, models, assets)
+        run: |
+          ort=$(python -c "import onnxruntime, os; print(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'onnxruntime.dll'))")
+          out="$RUNNER_TEMP/app"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/exe/blacklist-detect.exe" "$out/"
+          cp "$ort" "$out/onnxruntime.dll"
+          cp -r "$RUNNER_TEMP/models" "$out/models"
+          cp -r blacklist_detect/assets "$out/assets"
+          ls "$out" "$RUNNER_TEMP/v1-shots/data"
+      - name: Screen 1920x1080
+        shell: pwsh
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Every screen and dialog, by real clicks
+        run: |
+          python -I rust/app/input_test/every_ui.py "$RUNNER_TEMP/app" blacklist-detect "$RUNNER_TEMP/v1-shots/data" \
+            "$RUNNER_TEMP/work" "$RUNNER_TEMP/live"
+          echo "### Not taken" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/live/missed.txt" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-pack-live
+          path: ${{ runner.temp }}/live
+          retention-days: 3
+
+  rendered:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      OPENCV_VERSION: "4.10.0"
+      OPENCV_CLANG_ARGS: -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # OpenCV as rust-input.yml builds it (windows-2022's MSVC), under the same key.
+      - name: Cache OpenCV
+        id: opencv-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\opencv-static
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-vs2022-v1
+      - name: Build OpenCV static
+        if: steps.opencv-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          python -m pip install -q ninja || exit /b 1
+          curl -sSfL -o opencv.tar.gz "https://github.com/opencv/opencv/archive/refs/tags/%OPENCV_VERSION%.tar.gz" || exit /b 1
+          tar xzf opencv.tar.gz || exit /b 1
+          cmake -S "opencv-%OPENCV_VERSION%" -B cvbuild -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_INSTALL_PREFIX=C:/opencv-static -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=ON ^
+            -DBUILD_LIST=core,imgproc,imgcodecs -DWITH_IPP=OFF -DBUILD_IPP_IW=OFF ^
+            -DWITH_ITT=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF -DWITH_LAPACK=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF ^
+            -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF ^
+            -DWITH_FFMPEG=OFF -DWITH_DSHOW=OFF -DWITH_MSMF=OFF -DWITH_DIRECTX=OFF -DWITH_WIN32UI=OFF ^
+            -DBUILD_PNG=ON -DBUILD_JPEG=ON -DBUILD_ZLIB=ON ^
+            -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF ^
+            -DBUILD_JAVA=OFF -DBUILD_opencv_python3=OFF -DBUILD_opencv_python2=OFF > cmake.log || (type cmake.log & exit /b 1)
+          cmake --build cvbuild --target install || exit /b 1
+      - uses: actions/cache/save@v4
+        if: steps.opencv-cache.outputs.cache-hit != 'true'
+        with:
+          path: C:\opencv-static
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-vs2022-v1
+      - name: Point the opencv crate at it
+        run: |
+          libdir=$(dirname "$(find /c/opencv-static -name 'opencv_core*.lib' | head -1)")
+          libs=$(ls "$libdir" | sed -n 's/\.lib$//p' | paste -sd, -)
+          {
+            echo "OPENCV_LINK_LIBS=$libs"
+            echo "OPENCV_LINK_PATHS=$(cygpath -w "$libdir")"
+            echo 'OPENCV_INCLUDE_PATHS=C:\opencv-static\include'
+            echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin'
+            echo 'RUSTFLAGS=-C target-feature=+crt-static'
+          } | tee -a "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ui-pack-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ui-pack-
+            rust-input-
+            rust-preview-
+      - name: Each area's pictures (their render tests, at 150 %)
+        continue-on-error: true
+        run: |
+          out="$RUNNER_TEMP/rendered"
+          mkdir -p "$out"/{dialogs,notices,settings,list,guestedit,stream,single}
+          export DIALOG_SHOTS="$(cygpath -w "$out/dialogs")" NOTICES_SHOTS="$(cygpath -w "$out/notices")" \
+            SETTINGS_SHOTS="$(cygpath -w "$out/settings")" LIST_SHOTS="$(cygpath -w "$out/list")" \
+            GUESTEDIT_SHOTS="$(cygpath -w "$out/guestedit")" STREAM_SHOTS_DIR="$(cygpath -w "$out/stream")" \
+            BLACKLIST_SHOTS="$(cygpath -w "$out")" \
+            SETUP_FAIL_SHOT="$(cygpath -w "$out/single/setup-failed.png")" \
+            UPDATE_BUTTON_SHOT="$(cygpath -w "$out/single/update-button-waiting.png")" \
+            HOTKEY_NOTE_SHOT="$(cygpath -w "$out/single/hotkey-note.png")" \
+            SCENE_NOTE_SHOT="$(cygpath -w "$out/single/scene-note.png")" \
+            HISTORY_SHOT="$(cygpath -w "$out/single/history.png")"
+          cargo test -p app --bin blacklist-detect -- dialogs notices settings list guestedit stream history shell guests ui_app_tests 2>&1 | tail -40
+          find "$out" -name '*.png' | sort
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-pack-rendered
+          path: ${{ runner.temp }}/rendered
+          retention-days: 3
+
+  publish:
+    needs: [live, rendered]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: ui-pack-live
+          path: pack/1-实机截图
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: ui-pack-rendered
+          path: pack/2-渲染图
+      - name: The list and the zip
+        run: |
+          cd pack
+          {
+            echo "# 模仿者小工具 2.0 测试版：每个界面的截图"
+            echo
+            echo "From $GITHUB_SHA ($GITHUB_REF_NAME), run $GITHUB_RUN_ID; the app from rust-input run $EXE_RUN."
+            echo "1-实机截图: the real app on Windows at 150 %, opened by real clicks. 2-渲染图: the same windows drawn by"
+            echo "the app's own picture tests, for states a click cannot reach here (update windows, every corner card)."
+            echo
+            echo "## 1-实机截图"
+            ls 1-实机截图 2>/dev/null | grep '\.png$' | sed 's/^/- /'
+            echo
+            echo "Not taken:"
+            sed 's/^/- /' 1-实机截图/missed.txt 2>/dev/null || true
+            echo
+            echo "## 2-渲染图"
+            (cd 2-渲染图 2>/dev/null && find . -name '*.png' | sort | sed 's|^\./|- |')
+          } > README.md
+          cat README.md
+          cd ..
+          (cd pack && zip -qr ../ui-pack.zip .)
+          ls -la ui-pack.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-pack
+          path: ui-pack.zip
+          retention-days: 30
+      - name: Push the pictures to ci-ui-pack
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd pack
+          git init -q -b ci-ui-pack
+          git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -q -m "Every screen and dialog from $GITHUB_SHA (run $GITHUB_RUN_ID)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-ui-pack
