@@ -76,7 +76,7 @@ fn opened_at<C: ComponentHandle + 'static>(ui: C, about: About, natural: Option<
     // the gray growing from the middle, and the dialog then showed a second time as it jumped into place.
     crate::modal::dim(&ui, behind());
     out_of_sight(ui.window());
-    ui.show()?;
+    show_or_reveal(&ui)?;
     place_at(ui.window(), natural);
     into_sight(&ui, natural);
     let weak = ui.as_weak();
@@ -115,7 +115,7 @@ pub fn behind() -> Option<slint::Image> {
 pub fn show_laid<C: ComponentHandle + 'static>(ui: &C) -> Result<(), PlatformError> {
     crate::modal::dim(ui, behind());
     out_of_sight(ui.window());
-    ui.show()?;
+    show_or_reveal(&ui)?;
     place(ui.window());
     into_sight(ui, None);
     Ok(())
@@ -181,6 +181,20 @@ const MAIN_TITLE: &str = "模仿者小工具 ";
 
 #[cfg(not(windows))]
 fn out_of_sight(_dialog: &slint::Window) {}
+
+/// Shows a dialog kept out of sight; when it cannot be shown, every window kept out of sight for it is shown again and
+/// the hook that hides new windows is taken off, so no later window of the app comes up hidden.
+fn show_or_reveal<C: ComponentHandle + 'static>(ui: &C) -> Result<(), PlatformError> {
+    ui.show().inspect_err(|_| reveal_everything())
+}
+
+#[cfg(windows)]
+fn reveal_everything() {
+    win::float::reveal_all();
+}
+
+#[cfg(not(windows))]
+fn reveal_everything() {}
 
 /// Brings the dialog into sight in one step once it lies over the main window and has been drawn there: a frame (16 ms)
 /// after its window exists it is laid again, in case it was laid before its window was made, redrawn, and two frames

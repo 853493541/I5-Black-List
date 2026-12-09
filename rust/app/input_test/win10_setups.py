@@ -5,6 +5,8 @@ pinyin typed with the system's Microsoft Pinyin into the app's text boxes, and e
 
 Run inside the Windows 10 virtual machine after the screen is set to 1920x1080 at 150 %, in a Windows account whose name
 is Chinese. Steps, each a row in report.md (failures also in failures.txt):
+  welcome        欢迎使用, which follows 使用声明 on a new PC, belongs to the main window and stays over it when the main
+                 window is raised (ui_kit.Modal(parent)), and 开始使用 closes it, as a player would before using the app
   scale          the system's DPI (144 at 150 %), the screen and its work area, and the main window's DPI and rect
   dialogs fit    each page dialog opened from its button: inside the work area, with its foot's buttons in view;
                  in 场景管理 the preview's picture, then 竖琴清风 clicked and played in it (scenes-lyre-playing.png)
@@ -38,10 +40,14 @@ from drive import (  # noqa: E402
     send,
     user32,
     window_info,
+    window_title,
+    z_order,
 )
 from PIL import ImageChops, ImageGrab  # noqa: E402
 
 user32.MonitorFromWindow.restype = wintypes.HANDLE
+user32.GetTopWindow.restype = wintypes.HWND
+GW_HWNDNEXT, GW_OWNER = 2, 4
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.GetKeyboardLayout.restype = ctypes.c_void_p
 
@@ -193,6 +199,57 @@ def pinyin_into(app: App, name: str, edit, out: Path) -> None:
         return
 
 
+def over_main(app: App, hwnd: int) -> bool:
+    """Whether `hwnd` lies above the main window in the z-order (higher in the list of top-level windows)."""
+    seen, top = 0, user32.GetTopWindow(None)
+    while top and seen < 2000:
+        if top == hwnd:
+            return True
+        if top == app.hwnd:
+            return False
+        top, seen = user32.GetWindow(top, GW_HWNDNEXT), seen + 1
+    return False
+
+
+def lying_over(app: App) -> str:
+    """The app's windows by title and the first windows from the top: what a click on the main window may land on."""
+    titles = [window_title(h) for h in own_windows(app.proc.pid)]
+    return f"the app's windows {titles}; from the top: {z_order(4)}"
+
+
+def welcome(app: App) -> None:
+    """A new PC: 欢迎使用 opens after 使用声明. It belongs to the main window (GW_OWNER), so raising the main window, as
+    the checks do, leaves it in front of it; 开始使用 closes it. With 欢迎使用 still up, a click on the main window's
+    tabs lands on its dimming (the first checks of 2.0's one-step dialogs failed there: 添加嘉宾 fits, run 48061597513)."""
+    end, guide = time.time() + 10, 0
+    while time.time() < end and not guide:
+        guide = next((h for h in own_windows(app.proc.pid) if window_title(h).startswith("欢迎使用")), 0)
+        time.sleep(0.3)
+    if not guide:
+        record("欢迎使用 follows 使用声明", False, f"no 欢迎使用 within 10 s; {lying_over(app)}")
+        return
+    time.sleep(1)
+    owner = user32.GetWindow(guide, GW_OWNER) or 0
+    app.front()
+    time.sleep(0.5)
+    over = over_main(app, guide)
+    record("欢迎使用 belongs to the main window and stays over it when it is raised", owner == app.hwnd and over,
+           f"owner {owner:#x}, main window {app.hwnd:#x}; over the main window after it was raised: {over}; "
+           f"{window_info(guide)}")
+    button = auto.ControlFromHandle(guide).ButtonControl(Name="开始使用", searchDepth=30)
+    if not button.Exists(3, 0.3):
+        record("开始使用 closes 欢迎使用", False, f"UIAutomation does not see 开始使用; {lying_over(app)}")
+        user32.PostMessageW(guide, 0x0010, 0, 0)
+        time.sleep(1)
+        return
+    click(*center(button))
+    end, gone = time.time() + 5, False
+    while time.time() < end and not gone:
+        gone = not user32.IsWindowVisible(guide)
+        time.sleep(0.3)
+    record("开始使用 closes 欢迎使用", gone, f"欢迎使用 hidden {gone}; {lying_over(app)}")
+
+
 def scale(app: App) -> None:
     hdc = user32.GetDC(0)
     system_dpi = gdi32.GetDeviceCaps(hdc, 88)  # LOGPIXELSX
@@ -213,11 +270,11 @@ def dialogs_fit(app: App, out: Path) -> None:
             ImageGrab.grab(bbox=rect_of(app.hwnd), all_screens=True).save(out / f"page-{tab}.png")
     for tab, opener in DIALOGS:
         if not open_tab(app, tab):
-            record(f"{opener} fits", False, f"tab {tab} not reachable")
+            record(f"{opener} fits", False, f"tab {tab} not reachable; {lying_over(app)}")
             continue
         button = app.main.ButtonControl(Name=opener, searchDepth=30)
         if not button.Exists(2, 0.3):
-            record(f"{opener} fits", False, "UIAutomation does not see the button")
+            record(f"{opener} fits", False, f"UIAutomation does not see the button; {lying_over(app)}")
             continue
         before = set(own_windows(app.proc.pid))
         click(*center(button))
@@ -226,7 +283,7 @@ def dialogs_fit(app: App, out: Path) -> None:
             opened = [h for h in own_windows(app.proc.pid) if h not in before]
             time.sleep(0.3)
         if not opened:
-            record(f"{opener} fits", False, "no dialog within 5 s")
+            record(f"{opener} fits", False, f"no dialog within 5 s; {lying_over(app)}")
             continue
         dialog = opened[0]
         time.sleep(0.8)
@@ -343,6 +400,7 @@ def main() -> int:
         record("main window shows", True, window_info(app.hwnd))
         time.sleep(3)
         agree(app)
+        guarded(welcome, app)
         app.front()
         app.snapshot("start-150")
         guarded(scale, app)

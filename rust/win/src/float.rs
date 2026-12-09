@@ -35,10 +35,14 @@ pub fn owned_by(hwnd: isize, owner: isize) -> bool {
             SetWindowLongPtrW(window, GWLP_HWNDPARENT, owner);
             // A new owner pulls the shown dialog down to just above it, behind any other app's window over the main
             // window (CI run 47608021752: the Explorer window 导出日志 opened hid the 使用声明 of the next start), so
-            // it is raised again: to the top with its owner, and given the keys as a just-shown window has them.
+            // it is raised again: to the top with its owner, and given the keys as a just-shown window has them. Only
+            // while this app is in front: a dialog owned a frame after it opened (ui_dialogs::into_sight) took the
+            // front from the game, and from the window the player had just raised over it.
             if IsWindowVisible(window).as_bool() {
-                let _ = SetWindowPos(window, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                let _ = SetForegroundWindow(window);
+                let _ = SetWindowPos(window, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                if ours_in_front() {
+                    let _ = SetForegroundWindow(window);
+                }
             }
         }
         GetWindowLongPtrW(window, GWLP_HWNDPARENT) == owner
@@ -224,18 +228,27 @@ pub fn reveal_all() {
 /// cloaked window as it does a plain one (likely why, on Windows 10, the first click on the main window's tabs after the
 /// dialog closed went nowhere: CI run 48055269185). Only while this app is in front: it never takes the front from the game.
 fn take_the_front(hwnd: HWND) {
-    use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible, SetForegroundWindow};
     // SAFETY: reads and sets the front window; hwnd is a window of this thread.
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() {
             return;
         }
-        let front = GetForegroundWindow();
-        let ours = front.0.is_null() || GetWindowThreadProcessId(front, None) == GetCurrentThreadId();
-        if ours && front != hwnd {
+        if ours_in_front() && GetForegroundWindow() != hwnd {
             let _ = SetForegroundWindow(hwnd);
         }
+    }
+}
+
+/// Whether the window in front is one of this thread's (the app's windows), or none is: then a dialog of the app may take
+/// the front, and never from the game or another app.
+fn ours_in_front() -> bool {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: reads which window is in front and the thread that made it.
+    unsafe {
+        let front = GetForegroundWindow();
+        front.0.is_null() || GetWindowThreadProcessId(front, None) == GetCurrentThreadId()
     }
 }
 
@@ -314,5 +327,31 @@ mod tests {
         // A window already up stays up.
         assert!(bring_back(hwnd.0 as isize));
         let _ = unsafe { DestroyWindow(hwnd) };
+    }
+
+    /// A dialog given the main window as its owner a frame after it opened: owned, and the window in front stays in front
+    /// when it is not one of the app's (the game), instead of the dialog taking it.
+    #[test]
+    fn an_owned_dialog_never_takes_the_front_from_another_app() {
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindow, GW_OWNER, SW_SHOWNOACTIVATE};
+        let make = |title| {
+            // SAFETY: a plain window of the system's STATIC class, made here and destroyed below.
+            unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), title, WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None) }
+                .expect("a window")
+        };
+        let (main, dialog) = (make(w!("main")), make(w!("dialog")));
+        // SAFETY: shows the windows made above without activating them.
+        unsafe {
+            let _ = ShowWindow(main, SW_SHOWNOACTIVATE);
+            let _ = ShowWindow(dialog, SW_SHOWNOACTIVATE);
+        }
+        let (front, theirs) = (unsafe { GetForegroundWindow() }, !ours_in_front());
+        assert!(owned_by(dialog.0 as isize, main.0 as isize), "not owned");
+        assert_eq!(unsafe { GetWindow(dialog, GW_OWNER) }.ok(), Some(main));
+        if theirs {
+            assert_eq!(unsafe { GetForegroundWindow() }, front, "the dialog took the front from another app's window");
+        }
+        let _ = unsafe { DestroyWindow(dialog) };
+        let _ = unsafe { DestroyWindow(main) };
     }
 }
