@@ -327,16 +327,17 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
             root.pump(0.5)
 
 
-def on_the_desktop(way: str | None, exe: Path, work: Path, report: Path, root: Lobby, notepad) -> tuple[re.Match | None, int, bool]:
+def on_the_desktop(way: str, exe: Path, work: Path, report: Path, root: Lobby, notepad) -> tuple[re.Match | None, int, bool]:
     """基础模式 (nothing of the app's own on the screen), the game windowed, Check 1 with 示例坏人 on 黑名单: the last
     capture line of 直播画面, the red seen on the screen round the game's window, and whether the check showed. `way`
-    is BLACKLIST_DETECT_STREAM_HIDE ("none": 直播画面 left as it was, the control), None for the app's own way, or "off"
-    for 直播模式 off (no 直播画面 at all: what else is red there). A picture of the screen goes to the report."""
+    is "app" (直播画面 as the app leaves it), "shown" (the test then gives the layered window full opacity, as a 直播画面
+    drawn on the screen would be: the control that proves the look sees one), or "off" (直播模式 off, no 直播画面 at
+    all: what else is red there). A picture of the screen goes to the report."""
     import os
 
-    name = way or "app"
-    if way not in (None, "off"):
-        os.environ["BLACKLIST_DETECT_STREAM_HIDE"] = way
+    name = way
+    if way != "off":
+        os.environ["BLACKLIST_DETECT_STREAM_HIDE"] = "none"
     lobby = Windowed(root)
     root.tk.withdraw()
     app = streaming_app(exe, work / f"desktop-{name}", basic=True, stream=way != "off")
@@ -351,6 +352,8 @@ def on_the_desktop(way: str | None, exe: Path, work: Path, report: Path, root: L
         for other in windows_of(app.proc.pid):
             if other != hwnd:
                 user32.ShowWindow(other, 6)
+        if way == "shown":
+            print(f"  desktop shown: full opacity set: {bool(user32.SetLayeredWindowAttributes(hwnd, 0, 255, 2))}")
         lobby.tk.attributes("-topmost", True)
         root.pump(1.0)
         if hwnd:
@@ -380,17 +383,17 @@ def on_the_desktop(way: str | None, exe: Path, work: Path, report: Path, root: L
 def desktop(exe: Path, work: Path, report: Path, root: Lobby, notepad) -> None:
     """Windows 10: 直播画面 sits on the game's screen behind every window, so it must not be seen where the desktop is
     bare, while the capture still has the marks. Red with 直播模式 off is what else is there (the baseline); the control
-    (直播画面 left as it was) proves the look can see 直播画面."""
+    (直播画面 at full opacity) proves the look would see it."""
     _, baseline, _ = on_the_desktop("off", exe, work, report, root, notepad)
     time.sleep(1)
-    _, control, _ = on_the_desktop("none", exe, work, report, root, notepad)
-    record("desktop: the look sees 直播画面's marks on a bare desktop when it is left as it was", control >= baseline + 2000,
-           f"red round the game, 直播画面 not hidden: {control}; with 直播模式 off: {baseline}")
+    _, control, _ = on_the_desktop("shown", exe, work, report, root, notepad)
+    record("desktop: the look sees 直播画面's marks on a bare desktop when it is drawn on the screen", control >= baseline + 2000,
+           f"red round the game, 直播画面 at full opacity: {control}; with 直播模式 off: {baseline}")
     time.sleep(1)
-    last, seen, shown = on_the_desktop(None, exe, work, report, root, notepad)
+    last, seen, shown = on_the_desktop("app", exe, work, report, root, notepad)
     record("desktop: check 1 shown (基础模式)", shown, "")
     record("desktop: 直播画面's marks are not seen on the desktop round the game", seen <= baseline + 300,
-           f"red round the game: {seen}; with 直播模式 off: {baseline}; left as it was: {control}")
+           f"red round the game: {seen}; with 直播模式 off: {baseline}; at full opacity: {control}")
     red = int(last.group(5)) if last else 0
     opaque = int(last.group(7) or 0) if last else -1
     record("desktop: the capture still shows the marks on a clear background", red > 1000 and 0 <= opaque < 200_000,
