@@ -346,13 +346,13 @@ def on_the_desktop(way: str, exe: Path, work: Path, report: Path, root: Lobby, n
     capture line of 直播画面, the red seen on the screen round the game's window, the red on the whole screen the
     moment the game's window is made see-through (the marks then lie on the bare desktop where the game was, before
     a glance can take them down), and whether the check showed. `way`
-    is "app" (直播画面 as the app leaves it), "shown" (the test then gives the layered window full opacity, as a 直播画面
-    drawn on the screen would be: the control that proves the look sees one), or "off" (直播模式 off, no 直播画面 at
-    all: what else is red there). A picture of the screen goes to the report."""
+    is "app" (直播画面 as the app leaves it), "none" (BLACKLIST_DETECT_STREAM_HIDE=none: 直播画面 left as it was before
+    it was kept from the screen, the control that proves the look sees its marks), or "off" (直播模式 off, no 直播画面
+    at all: what else is red there). A picture of the screen goes to the report."""
     import os
 
     name = way
-    if way != "off":
+    if way == "none":
         os.environ["BLACKLIST_DETECT_STREAM_HIDE"] = "none"
     lobby = Windowed(root)
     root.tk.withdraw()
@@ -368,9 +368,6 @@ def on_the_desktop(way: str, exe: Path, work: Path, report: Path, root: Lobby, n
         for other in windows_of(app.proc.pid):
             if other != hwnd:
                 user32.ShowWindow(other, 6)
-        if way == "shown":
-            print(f"  desktop shown: full opacity set: {bool(user32.SetLayeredWindowAttributes(hwnd, 0, 255, 2))}")
-            user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100 | 0x0400)  # invalidate, all children, now, frame
         lobby.tk.attributes("-topmost", True)
         root.pump(1.0)
         if hwnd:
@@ -385,8 +382,6 @@ def on_the_desktop(way: str, exe: Path, work: Path, report: Path, root: Lobby, n
         for window in hidden:
             user32.ShowWindow(window, 6)  # SW_MINIMIZE
         time.sleep(0.6)
-        if way == "shown":
-            user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100 | 0x0400)
         lobby.tk.attributes("-alpha", 0.0)
         lobby.tk.update()
         bare, bare_box = red_on_screen((0, 0, 0, 0), report / f"desktop-{name}-bare.png", looks=1)
@@ -414,20 +409,20 @@ def desktop(exe: Path, work: Path, report: Path, root: Lobby, notepad) -> None:
     """Windows 10: 直播画面 sits on the game's screen behind every window, so its marks must not be seen on the screen,
     while the capture still has them. The marks lie over the game, so the look is also made the moment the game's
     window turns see-through, when they would lie on the bare desktop. Red with 直播模式 off is what else is there (the
-    baseline); the control (直播画面 at full opacity) proves the look would see a 直播画面 drawn on the screen."""
+    baseline); the control (直播画面 left as it was) proves the look sees its marks on the desktop."""
     _, baseline, bare_baseline, _ = on_the_desktop("off", exe, work, report, root, notepad)
     time.sleep(1)
-    _, control, bare_control, _ = on_the_desktop("shown", exe, work, report, root, notepad)
-    record("desktop: the look sees 直播画面's marks on a bare desktop when it is drawn on the screen",
+    _, control, bare_control, _ = on_the_desktop("none", exe, work, report, root, notepad)
+    record("desktop: the look sees 直播画面's marks on a bare desktop when it is left as it was",
            bare_control >= bare_baseline + 2000 or control >= baseline + 2000,
-           f"red with the game see-through, 直播画面 at full opacity: {bare_control}; with 直播模式 off: {bare_baseline}; "
+           f"red with the game see-through, 直播画面 left as it was: {bare_control}; with 直播模式 off: {bare_baseline}; "
            f"round the game: {control} vs {baseline}")
     time.sleep(1)
     last, seen, bare, shown = on_the_desktop("app", exe, work, report, root, notepad)
     record("desktop: check 1 shown (基础模式)", shown, "")
     record("desktop: 直播画面's marks are not seen on the screen", seen <= baseline + 300 and bare <= bare_baseline + 300,
-           f"red with the game see-through: {bare} (直播模式 off {bare_baseline}, full opacity {bare_control}); "
-           f"round the game: {seen} (off {baseline}, full opacity {control})")
+           f"red with the game see-through: {bare} (直播模式 off {bare_baseline}, left as it was {bare_control}); "
+           f"round the game: {seen} (off {baseline}, left as it was {control})")
     red = int(last.group(5)) if last else 0
     opaque = int(last.group(7) or 0) if last else -1
     record("desktop: the capture still shows the marks on a clear background", red > 1000 and 0 <= opaque < 200_000,
