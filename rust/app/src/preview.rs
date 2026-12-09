@@ -101,6 +101,11 @@ pub fn copy_old_data(new: &Path, old: &Path) -> io::Result<Copied> {
     if new.join(COPIED_MARK).exists() {
         return Ok(Copied { skipped: Some("copied before"), ..Copied::default() });
     }
+    // A copy stopped halfway (a file that would not read, a full disk) left only its own folder, never half the lists.
+    let staging = new.join(STAGING);
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging)?;
+    }
     let own = std::fs::read_dir(new).map(|items| items.flatten().any(|item| !skipped(&item.file_name().to_string_lossy(), true)));
     if own.unwrap_or(false) {
         return Ok(Copied { skipped: Some("the preview has data of its own"), ..Copied::default() });
@@ -110,13 +115,25 @@ pub fn copy_old_data(new: &Path, old: &Path) -> io::Result<Copied> {
     }
     let mut files = Vec::new();
     if old.is_dir() {
-        copy_tree(old, new, "", &mut files)?;
+        if let Err(error) = copy_tree(old, &staging, "", &mut files) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error);
+        }
     }
     std::fs::create_dir_all(new)?;
+    if staging.is_dir() {
+        for item in std::fs::read_dir(&staging)?.flatten() {
+            std::fs::rename(item.path(), new.join(item.file_name()))?;
+        }
+        std::fs::remove_dir_all(&staging)?;
+    }
     let note = format!("Copied once from {}:\n{}\n", old.display(), files.join("\n"));
     std::fs::write(new.join(COPIED_MARK), note)?;
     Ok(Copied { files, skipped: None })
 }
+
+/// Where the first-run copy is made before it is moved into the data folder whole.
+const STAGING: &str = ".copying";
 
 fn same_folder(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {

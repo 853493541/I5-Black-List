@@ -110,6 +110,22 @@ fn a_second_run_copies_nothing() {
 }
 
 #[test]
+fn a_copy_stopped_halfway_is_made_again_whole() {
+    // A first run cut off mid-copy (a file that would not read, a full disk, the PC turned off) leaves only the copy's
+    // own folder; the next run neither takes that for the preview's own data nor keeps half of it.
+    let dir = tempfile::tempdir().unwrap();
+    let old = old_folder_with_data(dir.path());
+    let new = dir.path().join(FOLDER);
+    std::fs::create_dir_all(new.join(".copying/backups")).unwrap();
+    std::fs::write(new.join(".copying/backups/x.json"), b"half").unwrap();
+    let copied = copy_old_data(&new, &old).unwrap();
+    assert_eq!(copied.skipped, None);
+    assert!(copied.files.iter().any(|f| f == "blacklist.json"));
+    assert_eq!(std::fs::read(new.join("blacklist.json")).unwrap(), std::fs::read(old.join("blacklist.json")).unwrap());
+    assert!(!new.join(".copying").exists() && !new.join("backups/x.json").exists());
+}
+
+#[test]
 fn a_preview_folder_with_data_of_its_own_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let old = old_folder_with_data(dir.path());
