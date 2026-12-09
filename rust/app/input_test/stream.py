@@ -222,6 +222,19 @@ def z_order(hwnd: int) -> str:
     return " > ".join(names[-6:])
 
 
+def consoles() -> list[int]:
+    """The test's own console windows on the screen (they sit over the middle of the desktop, where the marks lie)."""
+    found = []
+    window = user32.GetTopWindow(None)
+    while window:
+        buffer = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(window, buffer, 64)
+        if user32.IsWindowVisible(window) and not user32.IsIconic(window) and buffer.value == "ConsoleWindowClass":
+            found.append(window)
+        window = user32.GetWindow(window, 2)  # GW_HWNDNEXT
+    return found
+
+
 def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, windowed: bool) -> None:
     lobby = Windowed(root) if windowed else root
     if windowed:
@@ -357,6 +370,7 @@ def on_the_desktop(way: str, exe: Path, work: Path, report: Path, root: Lobby, n
                 user32.ShowWindow(other, 6)
         if way == "shown":
             print(f"  desktop shown: full opacity set: {bool(user32.SetLayeredWindowAttributes(hwnd, 0, 255, 2))}")
+            user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100 | 0x0400)  # invalidate, all children, now, frame
         lobby.tk.attributes("-topmost", True)
         root.pump(1.0)
         if hwnd:
@@ -367,10 +381,18 @@ def on_the_desktop(way: str, exe: Path, work: Path, report: Path, root: Lobby, n
         root.pump(2.5)
         frame = rect_of(user32.GetAncestor(lobby.tk.winfo_id(), 2))
         seen, box = red_on_screen(frame, report / f"desktop-{name}.png")
+        hidden = consoles()
+        for window in hidden:
+            user32.ShowWindow(window, 6)  # SW_MINIMIZE
+        time.sleep(0.6)
+        if way == "shown":
+            user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100 | 0x0400)
         lobby.tk.attributes("-alpha", 0.0)
         lobby.tk.update()
         bare, bare_box = red_on_screen((0, 0, 0, 0), report / f"desktop-{name}-bare.png", looks=1)
         lobby.tk.attributes("-alpha", 1.0)
+        for window in hidden:
+            user32.ShowWindow(window, 9)  # SW_RESTORE
         kept = app.wait(r"kept from the screen[^\n]*", 1, root)
         print(f"  desktop {name}: {kept.group(0) if kept else 'not hidden'}; {layered(hwnd) if hwnd else 'no 直播画面'}; "
               f"capture {watch.lines[-1:] if watch else '-'}; red on the desktop {seen} in {box} (game's window {frame}); "
