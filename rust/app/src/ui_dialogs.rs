@@ -115,7 +115,7 @@ pub fn behind() -> Option<slint::Image> {
 pub fn show_laid<C: ComponentHandle + 'static>(ui: &C) -> Result<(), PlatformError> {
     crate::modal::dim(ui, behind());
     out_of_sight(ui.window());
-    show_or_reveal(&ui)?;
+    show_or_reveal(ui)?;
     place(ui.window());
     into_sight(ui, None);
     Ok(())
