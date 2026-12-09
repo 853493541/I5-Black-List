@@ -71,9 +71,14 @@ fn opened_natural<C: ComponentHandle + 'static>(ui: C, about: About, natural: (f
 fn opened_at<C: ComponentHandle + 'static>(ui: C, about: About, natural: Option<(f32, f32)>) -> Result<Opened, PlatformError> {
     // After show: placing first made the native window before `no-frame` applied, so it kept its caption and border
     // (CI run 44490460111, style 0x16cf0000).
-    ui.show()?;
+    // The dimmed main window is set before the first frame, and the dialog stays out of sight until it lies over the
+    // main window and is drawn there (`out_of_sight`): Windows played its open animation on the unplaced first frame,
+    // the gray growing from the middle, and the dialog then showed a second time as it jumped into place.
     crate::modal::dim(&ui, behind());
+    out_of_sight(ui.window());
+    ui.show()?;
     place_at(ui.window(), natural);
+    into_sight(&ui, natural);
     let weak = ui.as_weak();
     let close = Box::new(move || {
         if let Some(ui) = weak.upgrade() {
@@ -105,10 +110,15 @@ pub fn behind() -> Option<slint::Image> {
     main.window().take_snapshot().ok().map(slint::Image::from_rgba8)
 }
 
-/// A dialog just shown: laid over the main window (`place`), with the window dimmed behind its card.
-pub fn lay<C: ComponentHandle + 'static>(ui: &C) {
+/// Shows a dialog laid over the main window (`place`), with the window dimmed behind its card, kept out of sight until
+/// it lies there drawn, as `opened` does.
+pub fn show_laid<C: ComponentHandle + 'static>(ui: &C) -> Result<(), PlatformError> {
     crate::modal::dim(ui, behind());
+    out_of_sight(ui.window());
+    ui.show()?;
     place(ui.window());
+    into_sight(ui, None);
+    Ok(())
 }
 
 /// Notes where the main window's client area is now, for the dialogs opened next.
@@ -147,6 +157,86 @@ fn place_at(dialog: &slint::Window, natural: Option<(f32, f32)>) {
         dialog.set_position(slint::PhysicalPosition::new(left, top));
         dialog.set_size(slint::PhysicalSize::new(w, h));
     }
+}
+
+thread_local! {
+    /// The steps that bring the dialog being opened into sight; one dialog opens at a time.
+    static REVEAL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+}
+
+/// Keeps the dialog about to be shown out of sight (cloaked, no open animation): its window when it is made already, or
+/// the next one made.
+#[cfg(windows)]
+fn out_of_sight(dialog: &slint::Window) {
+    win::float::reveal_all();
+    match hwnd_of(dialog) {
+        Some(hwnd) => win::float::hide(hwnd),
+        None => win::float::hide_next_window(MAIN_TITLE),
+    }
+}
+
+/// The start of the main window's title ("模仿者小工具 " and its version; 环境测试's card has no space), whose window is never hidden with a dialog (`win::float::hide_next_window`).
+#[cfg(windows)]
+const MAIN_TITLE: &str = "模仿者小工具 ";
+
+#[cfg(not(windows))]
+fn out_of_sight(_dialog: &slint::Window) {}
+
+/// Brings the dialog into sight in one step once it lies over the main window and has been drawn there: a frame (16 ms)
+/// after its window exists it is laid again, in case it was laid before its window was made, redrawn, and two frames
+/// later shown. After a second without a window it is shown as it is, so a dialog is never left hidden.
+#[cfg(windows)]
+fn into_sight<C: ComponentHandle + 'static>(ui: &C, natural: Option<(f32, f32)>) {
+    let timer = slint::Timer::default();
+    let (ticks, made) = (std::cell::Cell::new(0u32), std::cell::Cell::new(None::<u32>));
+    let weak = ui.as_weak();
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
+        let tick = ticks.get() + 1;
+        ticks.set(tick);
+        let Some(ui) = weak.upgrade() else {
+            win::float::reveal_all();
+            return stop();
+        };
+        let window = ui.window();
+        let hwnd = hwnd_of(window);
+        match (hwnd, made.get()) {
+            (Some(_), None) => {
+                made.set(Some(tick));
+                place_at(window, natural);
+                window.request_redraw();
+            }
+            (Some(hwnd), Some(at)) if tick >= at + 2 => {
+                win::float::reveal(hwnd);
+                stop();
+            }
+            (None, _) if tick > 60 => {
+                win::float::reveal_all();
+                stop();
+            }
+            _ => {}
+        }
+    });
+    REVEAL.with(|kept| *kept.borrow_mut() = Some(timer));
+}
+
+#[cfg(not(windows))]
+fn into_sight<C: ComponentHandle + 'static>(_ui: &C, _natural: Option<(f32, f32)>) {}
+
+/// Ends the steps of `into_sight`.
+fn stop() {
+    REVEAL.with(|kept| {
+        if let Some(timer) = kept.borrow().as_ref() {
+            timer.stop();
+        }
+    });
+}
+
+#[cfg(windows)]
+fn hwnd_of(window: &slint::Window) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = window.window_handle();
+    let RawWindowHandle::Win32(raw) = handle.window_handle().ok()?.as_raw() else { return None };
+    Some(raw.hwnd.get())
 }
 
 /// A natural size in logical pixels as physical ones at `scale`, rounded up so the card is never a pixel short.

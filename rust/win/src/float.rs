@@ -164,6 +164,131 @@ pub fn hide_from_screen(hwnd: isize, way: &str) -> bool {
     }
 }
 
+/// A dialog stays out of sight until it is laid over the main window and drawn there. Windows played its open
+/// animation (the gray growing from the middle) on the dialog's first, unplaced frame, then the dialog jumped into place
+/// and showed a second time. `hide_next_window` arms a hook on this thread: every top-level window made on it until
+/// `reveal` is cloaked (DWM keeps it off the screen while it is shown, moved and drawn) with no open animation. Not only
+/// the next one: other windows can be made in the same step, and every one is shown again with the dialog. A window whose
+/// title starts with `spared` (the main window, made at the first start in the same step as its first dialog) is never
+/// cloaked: hidden only until the dialog came, Windows 10 still let clicks on its tabs go nowhere (CI runs 48033293763,
+/// 48045193718).
+pub fn hide_next_window(spared: &str) {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_CBT};
+    SPARED.with(|kept| *kept.borrow_mut() = spared.encode_utf16().collect());
+    if HOOK.with(|kept| kept.get()) != 0 {
+        return;
+    }
+    // SAFETY: a thread-local CBT hook on this thread's own windows (no module), removed by `unhook`.
+    if let Ok(hook) = unsafe { SetWindowsHookExW(WH_CBT, Some(on_create), None, GetCurrentThreadId()) } {
+        HOOK.with(|kept| kept.set(hook.0 as isize));
+    }
+}
+
+fn unhook() {
+    use windows::Win32::UI::WindowsAndMessaging::{UnhookWindowsHookEx, HHOOK};
+    let hook = HOOK.with(|kept| kept.replace(0));
+    if hook != 0 {
+        // SAFETY: removes the hook this thread set.
+        let _ = unsafe { UnhookWindowsHookEx(HHOOK(hook as *mut core::ffi::c_void)) };
+    }
+}
+
+/// Cloaks the window `hwnd` (already made) and turns its open animation off, as `hide_next_window` does for a new one.
+pub fn hide(hwnd: isize) {
+    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), true, true);
+    CLOAKED.with(|kept| kept.borrow_mut().push(hwnd));
+}
+
+/// Shows the cloaked dialog `hwnd` as it is now, at once, with no animation, and every other window cloaked while it
+/// was readied, with its animations back.
+pub fn reveal(hwnd: isize) {
+    unhook();
+    let cloaked = CLOAKED.with(|kept| std::mem::take(&mut *kept.borrow_mut()));
+    keep_out_of_sight(HWND(hwnd as *mut core::ffi::c_void), false, true);
+    if hwnd != 0 {
+        take_the_front(HWND(hwnd as *mut core::ffi::c_void));
+    }
+    for other in cloaked.into_iter().filter(|&other| other != hwnd) {
+        keep_out_of_sight(HWND(other as *mut core::ffi::c_void), false, false);
+    }
+}
+
+/// Shows every window cloaked by `hide` or `hide_next_window` as it is, with its animations back: a dialog whose window
+/// never came, or one still being readied when the next opens, is never left hidden.
+pub fn reveal_all() {
+    reveal(0);
+}
+
+/// Makes the dialog just shown the active window, as showing it uncloaked would have. Windows does not seem to activate a
+/// cloaked window as it does a plain one (likely why, on Windows 10, the first click on the main window's tabs after the
+/// dialog closed went nowhere: CI run 48055269185). Only while this app is in front: it never takes the front from the game.
+fn take_the_front(hwnd: HWND) {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow};
+    // SAFETY: reads and sets the front window; hwnd is a window of this thread.
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return;
+        }
+        let front = GetForegroundWindow();
+        let ours = front.0.is_null() || GetWindowThreadProcessId(front, None) == GetCurrentThreadId();
+        if ours && front != hwnd {
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+thread_local! {
+    static HOOK: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static CLOAKED: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SPARED: std::cell::RefCell<Vec<u16>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn keep_out_of_sight(hwnd: HWND, hidden: bool, still: bool) {
+    use windows::core::BOOL;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED};
+    let size = std::mem::size_of::<BOOL>() as u32;
+    // SAFETY: each call reads one BOOL from a local, for a window handle of this app (a closed one only fails).
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, (&BOOL(still.into()) as *const BOOL).cast(), size);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&BOOL(hidden.into()) as *const BOOL).cast(), size);
+    }
+}
+
+unsafe extern "system" fn on_create(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, CBT_CREATEWNDW, HCBT_CREATEWND, WS_CHILD};
+    if code >= 0 && code as u32 == HCBT_CREATEWND {
+        // SAFETY: for HCBT_CREATEWND, lparam is a CBT_CREATEWNDW whose lpcs points at the window's CREATESTRUCTW.
+        // SAFETY: as above; lpszName is a NUL-terminated string when it is not a resource number (below 0x10000).
+        let (child, spared) = unsafe {
+            let made = &*(lparam.0 as *const CBT_CREATEWNDW);
+            if made.lpcs.is_null() {
+                (false, false)
+            } else {
+                let create = &*made.lpcs;
+                let name = create.lpszName.0;
+                let spared = name as usize > 0xFFFF
+                    && SPARED.with(|kept| {
+                        let kept = kept.borrow();
+                        !kept.is_empty() && (0..kept.len()).all(|i| *name.add(i) == kept[i])
+                    });
+                ((create.style as u32) & WS_CHILD.0 != 0, spared)
+            }
+        };
+        if !child && !spared {
+            keep_out_of_sight(HWND(wparam.0 as *mut core::ffi::c_void), true, true);
+            CLOAKED.with(|kept| {
+                if let Ok(mut kept) = kept.try_borrow_mut() {
+                    kept.push(wparam.0 as isize);
+                }
+            });
+        }
+    }
+    // SAFETY: passes the event on, as every hook must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

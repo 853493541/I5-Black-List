@@ -33,6 +33,46 @@ pub const EX_STYLE: WINDOW_EX_STYLE =
     WINDOW_EX_STYLE(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0);
 const CLASS: PCWSTR = w!("BlacklistDetectMarks");
 
+const INFO_CLASS: PCWSTR = w!("BlacklistDetectInfo");
+
+thread_local! {
+    /// The ⓘ shown (name, x, y, w, h in the info window's pixels) and the names whose ⓘ was clicked since last asked.
+    static SPOTS: std::cell::RefCell<Vec<(String, [i32; 4])>> = const { std::cell::RefCell::new(Vec::new()) };
+    static CLICKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The names whose ⓘ on the 黑名单 card were clicked since the last call, oldest first (the app opens their 原因).
+pub fn take_info_clicks() -> Vec<String> {
+    CLICKED.with(|clicked| std::mem::take(&mut *clicked.borrow_mut()))
+}
+
+/// The ⓘ under the point (x, y) of the info window, if any.
+pub fn spot_at(spots: &[(String, [i32; 4])], x: i32, y: i32) -> Option<&str> {
+    spots.iter().find(|(_, [sx, sy, w, h])| x >= *sx && y >= *sy && x < sx + w && y < sy + h).map(|(name, _)| name.as_str())
+}
+
+unsafe extern "system" fn info_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{LoadCursorW, SetCursor, IDC_HAND, MA_NOACTIVATE, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_SETCURSOR};
+    match msg {
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_SETCURSOR => {
+            if let Ok(hand) = unsafe { LoadCursorW(None, IDC_HAND) } {
+                unsafe { SetCursor(Some(hand)) };
+            }
+            LRESULT(1)
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = ((lparam.0 & 0xffff) as i16 as i32, ((lparam.0 >> 16) & 0xffff) as i16 as i32);
+            let name = SPOTS.with(|spots| spot_at(&spots.borrow(), x, y).map(str::to_string));
+            if let Some(name) = name {
+                CLICKED.with(|clicked| clicked.borrow_mut().push(name));
+            }
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
@@ -68,6 +108,30 @@ pub struct LayeredWindow {
 }
 
 impl LayeredWindow {
+    /// The window for the ⓘ on the 黑名单 card: like the marks', but it takes the clicks that land on what it draws
+    /// (a layered window lets clicks through where its pixels are fully clear), so a click on an ⓘ reaches the app and
+    /// any other click goes on to the game. Never activated: the game keeps the keys.
+    pub fn clickable() -> Result<LayeredWindow> {
+        static CLASS_ONCE: Once = Once::new();
+        let _dpi = DeviceDpi::new();
+        unsafe {
+            let instance = GetModuleHandleW(None)?;
+            CLASS_ONCE.call_once(|| {
+                let class = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(info_proc),
+                    hInstance: instance.into(),
+                    lpszClassName: INFO_CLASS,
+                    ..Default::default()
+                };
+                RegisterClassExW(&class);
+            });
+            let style = WINDOW_EX_STYLE(WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0);
+            let hwnd = CreateWindowExW(style, INFO_CLASS, w!("黑名单检测"), WS_POPUP, -32000, -32000, 1, 1, None, None, Some(instance.into()), None)?;
+            Ok(LayeredWindow { hwnd })
+        }
+    }
+
     pub fn new() -> Result<LayeredWindow> {
         static CLASS_ONCE: Once = Once::new();
         // Device pixels on every monitor: the marks are drawn at each monitor's own scale, never stretched.
@@ -210,6 +274,8 @@ pub struct Overlay {
     pixmap: Option<Pixmap>,
     /// Marks that move (the 检查中 glint, a scene's moving ring, badge and card), drawn again while they show.
     moving: Option<Moving>,
+    /// The window that takes the clicks on the 黑名单 card's ⓘ, made the first time one shows.
+    info: Option<LayeredWindow>,
 }
 
 /// What marks that move were shown for, so they can be drawn again at a later moment.
@@ -226,7 +292,7 @@ struct Moving {
 
 impl Overlay {
     pub fn new() -> Result<Overlay> {
-        Ok(Overlay { window: LayeredWindow::new()?, face: Face::system(), shown: None, pixmap: None, moving: None })
+        Ok(Overlay { window: LayeredWindow::new()?, face: Face::system(), shown: None, pixmap: None, moving: None, info: None })
     }
 
     pub fn window(&self) -> &LayeredWindow {
@@ -259,6 +325,7 @@ impl Overlay {
             return Ok(false);
         };
         self.window.update(frame.x, frame.y, &frame.pixmap, opacity)?;
+        self.show_info([frame.x, frame.y], &frame);
         self.shown = Some(([frame.x, frame.y], game_rect));
         self.pixmap = Some(frame.pixmap);
         if crate::layout::moves(result, extras, look) {
@@ -285,6 +352,7 @@ impl Overlay {
         let (dx, dy) = (now[0] - moving.game_rect[0], now[1] - moving.game_rect[1]);
         let at = [frame.x + dx, frame.y + dy];
         self.window.update(at[0], at[1], &frame.pixmap, moving.opacity)?;
+        self.show_info(at, &frame);
         self.shown = Some((at, now));
         self.pixmap = Some(frame.pixmap);
         Ok(())
@@ -307,6 +375,9 @@ impl Overlay {
             let (dx, dy) = (game_rect[0] - old[0], game_rect[1] - old[1]);
             if dx != 0 || dy != 0 {
                 self.window.move_to(x + dx, y + dy)?;
+                if let Some(info) = self.info.as_ref().filter(|_| SPOTS.with(|spots| !spots.borrow().is_empty())) {
+                    info.move_to(x + dx, y + dy)?;
+                }
                 self.shown = Some(([x + dx, y + dy], game_rect));
             }
         }
@@ -315,6 +386,7 @@ impl Overlay {
 
     pub fn hide(&mut self) {
         self.window.hide();
+        self.hide_info();
         self.shown = None;
         self.pixmap = None;
         self.moving = None;
@@ -322,6 +394,40 @@ impl Overlay {
 
     pub fn is_shown(&self) -> bool {
         self.shown.is_some()
+    }
+
+    /// The window over the marks at `at` that takes the clicks on the 黑名单 card's ⓘ: as big as the marks' picture,
+    /// clear but for a nearly invisible patch on each ⓘ (the marks' own picture draws the ⓘ). Hidden when the card
+    /// shows none.
+    fn show_info(&mut self, at: [i32; 2], frame: &crate::Frame) {
+        if frame.spots.is_empty() {
+            return self.hide_info();
+        }
+        if self.info.is_none() {
+            self.info = LayeredWindow::clickable().ok();
+        }
+        let Some(info) = self.info.as_ref() else { return };
+        let Some(mut patches) = Pixmap::new(frame.pixmap.width(), frame.pixmap.height()) else { return };
+        let touch = tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 0, 1).unwrap_or(tiny_skia::PremultipliedColorU8::TRANSPARENT);
+        let (width, height) = (patches.width() as i32, patches.height() as i32);
+        let pixels = patches.pixels_mut();
+        for (_, [x, y, w, h]) in &frame.spots {
+            for row in (*y).max(0)..(y + h).min(height) {
+                for column in (*x).max(0)..(x + w).min(width) {
+                    pixels[(row * width + column) as usize] = touch;
+                }
+            }
+        }
+        if info.update(at[0], at[1], &patches, 255).is_ok() {
+            SPOTS.with(|spots| *spots.borrow_mut() = frame.spots.clone());
+        }
+    }
+
+    fn hide_info(&mut self) {
+        if let Some(info) = self.info.as_ref() {
+            info.hide();
+        }
+        SPOTS.with(|spots| spots.borrow_mut().clear());
     }
 }
 

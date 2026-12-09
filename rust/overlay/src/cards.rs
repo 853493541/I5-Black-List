@@ -6,7 +6,7 @@ use tiny_skia::{Color, Shader};
 
 use crate::canvas::Canvas;
 use crate::look::Look;
-use crate::paint::{flower, hex, knot, linear, py_round, rrect, RectF};
+use crate::paint::{circle, flower, hex, knot, linear, py_round, rrect, RectF};
 use crate::text::Face;
 
 /// The cover's height round 准备案件还原 on a full-screen 1080 px game (FULL_COVER), and the smallest card text.
@@ -201,6 +201,56 @@ pub fn hit_card(face: &Face, people: &[Person], cover_height: i32, ratio: f32) -
         fade(&mut canvas, layout.pad[0], layout.pad[1] + layout.visible, layout.content_w, dress.colors.1);
     }
     canvas
+}
+
+/// The 黑名单 card with an ⓘ at the end of each row shown, and where each ⓘ is on the card (logical pixels: x, y, w, h,
+/// a little bigger than the ⓘ so it is easy to hit), with the name it is for. A click on an ⓘ opens that player's 原因
+/// in the app. `hit_card` stays as v1.0.1 drew it.
+pub fn hit_card_info(face: &Face, people: &[Person], cover_height: i32, ratio: f32) -> (Canvas, Vec<(String, [i32; 4])>) {
+    let mut layout = Layout::new(face, people, point_for(cover_height), [12, 8, 12, 8], 0);
+    let size = layout.pill_h;
+    layout.content_w += 8 + size;
+    let (w, h) = (layout.width(), layout.body_height());
+    let mut canvas = Canvas::new(w, h, ratio);
+    let dress = Dress {
+        colors: (hex("#7a1620", 1.0), hex("#4e0c13", 1.0)),
+        edge: Color::from_rgba8(228, 196, 126, 220),
+        radius: 8.0,
+        ink: hex("#fff3e0", 1.0),
+        look: None,
+    };
+    card_face(&mut canvas, RectF::new(0.0, 0.0, w as f32, h as f32), &dress);
+    paint_rows(&mut canvas, face, &layout, people, &dress, (layout.pad[0], layout.pad[1]), layout.visible);
+    let mut spots = Vec::new();
+    let (x, mut y) = (layout.pad[0] + layout.content_w - size, layout.pad[1]);
+    for (row, person) in layout.rows.iter().zip(people) {
+        if y - layout.pad[1] >= layout.visible {
+            break;
+        }
+        // As big as a tag, or as the name on a row without tags; at the column's right edge.
+        let d = size.min(row.height);
+        let (left, top) = (x + size - d, y + (row.height - d) / 2);
+        info(&mut canvas, face, RectF::new(left as f32, top as f32, d as f32, d as f32));
+        spots.push((person.name.clone(), [left - 2, top - 2, d + 4, d + 4]));
+        y += row.height + layout.spacing;
+    }
+    if layout.full > layout.visible {
+        fade(&mut canvas, layout.pad[0], layout.pad[1] + layout.visible, layout.content_w, dress.colors.1);
+    }
+    (canvas, spots)
+}
+
+/// An ⓘ in `body`: a round button in the tags' colors, its "i" in the middle.
+fn info(canvas: &mut Canvas, face: &Face, body: RectF) {
+    let (cx, cy) = body.center();
+    let r = body.w / 2.0;
+    if let Some(dot) = circle(cx, cy, r - 0.5, r - 0.5) {
+        canvas.fill(&dot, Shader::SolidColor(hex("#2a0a0e", 1.0)));
+        canvas.stroke(&dot, Shader::SolidColor(hex("#ffcf9e", 0.85)), 1.0);
+    }
+    let small = px(SMALL_PT);
+    let baseline = cy - face.height(small) as f32 / 2.0 + face.ascent(small) as f32;
+    face.draw(canvas, "i", cx - face.advance("i", small) as f32 / 2.0, baseline.floor(), small, hex("#ffcf9e", 1.0));
 }
 
 /// Room above the 嘉宾 card for its knot, or the scene's ornament (LikeCard.top).

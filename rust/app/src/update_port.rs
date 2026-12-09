@@ -94,9 +94,8 @@ impl UpdatePort {
         let mut dialog = UpdateDialog::new(&release, app::wiring::startup::VERSION, from_source);
         let first = dialog.start(None);
         window.set_dark(self.dark);
-        let _ = window.show();
         // Over the main window, as every dialog (ui_kit.Modal), not a window of its own somewhere else.
-        crate::ui_dialogs::lay(&window);
+        let _ = crate::ui_dialogs::show_laid(&window);
         self.open = Some((dialog, window));
         self.carry(runner, first);
         self.fill();

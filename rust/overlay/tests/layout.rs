@@ -255,3 +255,29 @@ fn the_glint_crosses_the_gold_block_and_a_moving_ring_changes() {
     let pulse = pulse();
     assert_ne!(draw(&guest, Extras::default(), &pulse, 0.0), draw(&guest, Extras::default(), &pulse, 1.0));
 }
+
+#[test]
+fn every_shown_row_of_the_hit_card_has_an_info_spot_inside_the_picture() {
+    let Some(face) = face() else { return };
+    let look = look_for("lace");
+    let style = Style { look: &look, face: Some(&face), at: Moment::default(), ratio: 1.5 };
+    let r = result(vec![bad("示例坏人"), bad("心动星星"), bad("路过的猫"), bad("第四个人")], BUTTON);
+    let frame = render(&r, Extras::default(), [0, 0, 2880, 1560], &style).unwrap();
+    let names: Vec<&str> = frame.spots.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["示例坏人", "心动星星", "路过的猫"], "only the three rows the card shows");
+    let (w, h) = (frame.pixmap.width() as i32, frame.pixmap.height() as i32);
+    for (name, [x, y, sw, sh]) in &frame.spots {
+        assert!(*x >= 0 && *y >= 0 && x + sw <= w && y + sh <= h, "{name}'s ⓘ at {x},{y} {sw}x{sh} in {w}x{h}");
+        // The ⓘ is drawn where its spot is: its middle is not clear.
+        let middle = frame.pixmap.pixel((x + sw / 2) as u32, (y + sh / 2) as u32).unwrap();
+        assert!(middle.alpha() > 200, "{name}'s ⓘ is drawn");
+    }
+    let rows: Vec<i32> = frame.spots.iter().map(|(_, [_, y, _, _])| *y).collect();
+    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]), "one ⓘ per row, top to bottom: {rows:?}");
+    // 直播画面 leaves the card out, and so its ⓘ.
+    let stream = render_without(&r, Extras::default(), [0, 0, 2880, 1560], &style, &["hit_card"]).unwrap();
+    assert!(stream.spots.is_empty());
+    // A lobby with no 黑名单 player has none.
+    let clear = render(&result(vec![seat("心动小鹿", SeatKind::Guest)], BUTTON), Extras::default(), [0, 0, 2880, 1560], &style).unwrap();
+    assert!(clear.spots.is_empty());
+}

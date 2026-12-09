@@ -517,6 +517,16 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         if let Some(words) = pages.show_problem(pumped.borrow().flow.problem.as_ref(), warming) {
             pumped.borrow().log.info(&format!("Header: {words}"));
         }
+        // An ⓘ clicked on the 黑名单 card over the game: the window in front, at that player's 原因.
+        for name in info_clicks() {
+            if let Some(window) = shown.upgrade() {
+                let _ = window.show();
+                let back = bring_back(&window);
+                let found = pages.open_reason(&name);
+                pumped.borrow().log.info(&format!("ⓘ on the card: 原因 opened {found} ({back})."));
+                pumped.borrow_mut().window_returned();
+            }
+        }
         for ask in asks {
             match ask {
                 Do::ShowWindow | Do::ShowSettings => {
@@ -613,6 +623,17 @@ fn window_place(window: &MainWindow) -> Option<win::placement::Native> {
 #[cfg(not(windows))]
 fn window_place(_window: &MainWindow) -> Option<win::placement::Native> {
     None
+}
+
+/// The names whose ⓘ on the 黑名单 card over the game were clicked since last asked.
+#[cfg(windows)]
+fn info_clicks() -> Vec<String> {
+    overlay::window::take_info_clicks()
+}
+
+#[cfg(not(windows))]
+fn info_clicks() -> Vec<String> {
+    Vec::new()
 }
 
 /// The main window restored when minimised and in front (win::float::bring_back); says what it found.
