@@ -92,7 +92,13 @@ pub fn place(area: Rect, spot: Spot, screens: &[Rect]) -> Rect {
         Spot::Edge => (rightmost.right(), rightmost.y),
         Spot::On => (home.x, home.y),
     };
-    Rect::new(x, y, home.width, round_half_even(f64::from(home.width) * 9.0 / 16.0) as i32)
+    // On the screen (Windows 10) it has to fit the screen too: Windows 10 keeps only the part of a window on a screen up
+    // to date in a capture, and on a 21:9 screen a 16:9 window as wide as it ran a quarter below it.
+    let width = match spot {
+        Spot::On => home.width.min(round_half_even(f64::from(home.height) * 16.0 / 9.0) as i32),
+        Spot::Off | Spot::Edge => home.width,
+    };
+    Rect::new(x, y, width, round_half_even(f64::from(width) * 9.0 / 16.0) as i32)
 }
 
 /// Python's round(): halves to even.

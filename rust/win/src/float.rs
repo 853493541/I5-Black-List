@@ -129,6 +129,15 @@ pub fn no_taskbar_button(hwnd: isize) -> bool {
     }
 }
 
+/// A window put back behind every other window, without taking the focus (a window set always-on-bottom once comes to
+/// the front when it is clicked or switched to, and Windows never sends it back).
+pub fn to_bottom(hwnd: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::HWND_BOTTOM;
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: moves a window handle the caller owns in the z-order only.
+    unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).is_ok() }
+}
+
 /// 直播画面 on Windows 10, kept from the streamer's eyes while 直播姬 still captures it (Windows 10 keeps a capture up
 /// to date only for a window on a screen): `way` is "alpha" (one step above see-through), "cloak" (DWM's cloak) or
 /// "region" (an empty window region). True when Windows took it.

@@ -400,6 +400,10 @@ impl WithStream {
         // 直播姬's layout read again now and then: a capture moved or added there is followed at once.
         let refollowed = self.followed.is_none_or(|at| at.elapsed().as_millis() >= FOLLOW_MS) && {
             self.followed = Some(Instant::now());
+            // Behind every window again: clicked on its taskbar button or switched to, it came to the front.
+            if let Some(window) = self.window.as_ref() {
+                send_behind(window);
+            }
             let follows = self.follows();
             std::mem::replace(&mut self.follows, follows) != self.follows
         };
@@ -472,6 +476,22 @@ fn hide_from_screen(window: &StreamMirrorWindow, log: &AppLog) {
 
 #[cfg(not(windows))]
 fn hide_from_screen(_window: &StreamMirrorWindow, _log: &AppLog) {}
+
+/// 直播画面 behind every window on Windows 10, where it sits on the game's screen.
+#[cfg(windows)]
+fn send_behind(window: &StreamMirrorWindow) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if !windows_10() {
+        return;
+    }
+    let handle = window.window().window_handle();
+    if let Ok(RawWindowHandle::Win32(raw)) = handle.window_handle().map(|h| h.as_raw()) {
+        win::float::to_bottom(raw.hwnd.get());
+    }
+}
+
+#[cfg(not(windows))]
+fn send_behind(_window: &StreamMirrorWindow) {}
 
 /// The 嘉宾 scene's frame as it is on the screen.
 fn border_from(shot: &SceneShot) -> Drawn {
@@ -633,6 +653,16 @@ mod tests {
         assert_eq!(spot_for(HER_GAME, &[HER_SCREEN, right], true), MirrorRect::new(0, 0, 1920, 1080));
         let on_right = MirrorRect::new(2100, 100, 1600, 900);
         assert_eq!(spot_for(on_right, &[HER_SCREEN, right], true), MirrorRect::new(1920, 0, 2560, 1440));
+        // A 21:9 screen: 16:9 inside it, not as wide as it and a quarter below it.
+        let wide = MirrorRect::new(0, 0, 2560, 1080);
+        assert_eq!(spot_for(MirrorRect::new(320, 0, 1920, 1080), &[wide], true), MirrorRect::new(0, 0, 1920, 1080));
+        let wider = MirrorRect::new(0, 0, 3440, 1440);
+        assert_eq!(spot_for(MirrorRect::new(0, 0, 3440, 1440), &[wider], true), MirrorRect::new(0, 0, 2560, 1440));
+        // A 16:10 screen keeps the full width: 1920x1080 fits in 1920x1200.
+        let tall = MirrorRect::new(0, 0, 1920, 1200);
+        assert_eq!(spot_for(MirrorRect::new(0, 0, 1920, 1200), &[tall], true), MirrorRect::new(0, 0, 1920, 1080));
+        // On Windows 11, off the screen, it stays as wide as the game's screen.
+        assert_eq!(spot_for(MirrorRect::new(320, 0, 1920, 1080), &[wide], false).width, 2560);
     }
 
     #[test]
