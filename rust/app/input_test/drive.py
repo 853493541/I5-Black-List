@@ -427,33 +427,34 @@ def stays_over(app: App, hwnd: int, name: str) -> None:
            f"{window_info(hwnd)}")
 
 
-def first_start(app: App, budget: float = 40) -> None:
-    """A new PC after 使用声明, answered as a player answers it: 环境测试's card, then 欢迎使用. Each lies over the main
-    window and belongs to it, so raising the main window leaves it in front, and a click on the main window lands on it
-    until it is answered (since 2.0's dialogs open in one step they really are the main window's: before, every check
+def first_start(app: App, budget: float = 40, guide: bool = True) -> None:
+    """A new PC after 使用声明 (or the first start after an update, `guide` False: no 欢迎使用 then), answered as a player
+    answers it: 环境测试's card, then 欢迎使用. Each lies over the main window and belongs to it, so raising the main window
+    leaves it in front, and a click on the main window lands on it until it is answered (since 2.0's dialogs open in one step they really are the main window's: before, every check
     after this one missed, run 48370540822). The card fades by itself when the test passes and waits for 关闭 when it
     fails (wiring/envrun.rs); 开始使用 closes 欢迎使用."""
-    end, card_seen, guide_seen = time.time() + budget, False, False
+    start, card_seen, guide_seen = time.time(), False, False
+    end = start + budget
     while time.time() < end:
         others = [h for h in own_windows(app.proc.pid) if h != app.hwnd]
         card = next((h for h in others if window_title(h) == "模仿者小工具"), 0)
-        guide = next((h for h in others if window_title(h).startswith("欢迎使用")), 0)
-        if guide:
+        welcome = next((h for h in others if window_title(h).startswith("欢迎使用")), 0)
+        if welcome:
             time.sleep(0.6)
             if not guide_seen:
                 guide_seen = True
-                stays_over(app, guide, "欢迎使用")
-            button = auto.ControlFromHandle(guide).ButtonControl(Name="开始使用", searchDepth=30)
+                stays_over(app, welcome, "欢迎使用")
+            button = auto.ControlFromHandle(welcome).ButtonControl(Name="开始使用", searchDepth=30)
             if not button.Exists(3, 0.3):
                 record("开始使用 closes 欢迎使用", False, f"UIAutomation does not see 开始使用; {lying_over(app)}")
-                user32.PostMessageW(guide, 0x0010, 0, 0)
+                user32.PostMessageW(welcome, 0x0010, 0, 0)
                 time.sleep(1)
                 return
             click(*center(button))
             gone_by = time.time() + 5
-            while time.time() < gone_by and user32.IsWindowVisible(guide):
+            while time.time() < gone_by and user32.IsWindowVisible(welcome):
                 time.sleep(0.3)
-            gone = not user32.IsWindowVisible(guide)
+            gone = not user32.IsWindowVisible(welcome)
             record("开始使用 closes 欢迎使用", gone, f"欢迎使用 hidden {gone}; {lying_over(app)}")
             return
         if card:
@@ -466,9 +467,14 @@ def first_start(app: App, budget: float = 40) -> None:
                 click(*center(button))
                 time.sleep(1)
                 notes.append(f"环境测试's first-start card: 关闭 clicked; card shown {bool(user32.IsWindowVisible(card))}")
+        elif not guide and (card_seen or time.time() > start + 10):
+            return
         time.sleep(0.3)
-    record("欢迎使用 follows 使用声明 and 环境测试", False,
-           f"no 欢迎使用 within {budget:.0f} s; 环境测试's card seen {card_seen}; {lying_over(app)}")
+    if guide:
+        record("欢迎使用 follows 使用声明 and 环境测试", False,
+               f"no 欢迎使用 within {budget:.0f} s; 环境测试's card seen {card_seen}; {lying_over(app)}")
+    else:
+        record("环境测试's card goes after the first start", False, f"still shown after {budget:.0f} s; {lying_over(app)}")
 
 
 # The windows a choice opens on its way, as in v1.0.1: 完整模式 asks first (开启完整模式 says yes), and 直播模式's first
