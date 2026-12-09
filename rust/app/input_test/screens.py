@@ -161,6 +161,7 @@ def main() -> int:
         time.sleep(3)
         if not copied:
             drive.agree(app)  # a new data folder: 使用声明 asks first
+            drive.first_start(app)  # then 环境测试's card and 欢迎使用, over the main window until answered
         app.front()
         for step in (pages, panel, page_dialogs, menu_dialogs):
             try:

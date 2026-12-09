@@ -48,7 +48,7 @@ PLAY = ("播放", "预览", "试听", "play", "preview")
 # Clicks that do nothing by design (v1.0.1 the same): a 记录 seat on neither list.
 NO_EFFECT = {"标签", "原因", "20:30"}  # columns that do not sort; 记录's newest check, already the one shown
 SEGMENTS = {"基础模式", "完整模式", "自动", "手动", "关闭", "开启"}
-GW_HWNDNEXT, GA_ROOT = 2, 2
+GW_HWNDNEXT, GA_ROOT, GW_OWNER = 2, 2, 4
 WS_EX = {0x8: "TOPMOST", 0x20: "TRANSPARENT", 0x80: "TOOLWINDOW", 0x80000: "LAYERED", 0x8000000: "NOACTIVATE",
          0x200000: "NOREDIRECTIONBITMAP"}
 
@@ -395,6 +395,80 @@ def agree(app: App) -> None:
     record("使用声明 opens at the first start and 同意并继续 is saved", agreed is True,
            f"disclaimer_accepted={agreed!r}; under the button at first: {where_before}; after raising it: {where}; "
            f"log: {app.log_text()[start:].strip()[-200:]!r}")
+
+
+def over_main(app: App, hwnd: int) -> bool:
+    """Whether `hwnd` lies above the main window in the z-order (higher in the list of top-level windows)."""
+    seen, top = 0, user32.GetTopWindow(None)
+    while top and seen < 2000:
+        if top == hwnd:
+            return True
+        if top == app.hwnd:
+            return False
+        top, seen = user32.GetWindow(top, GW_HWNDNEXT), seen + 1
+    return False
+
+
+def lying_over(app: App) -> str:
+    """The app's windows by title and the first windows from the top: what a click on the main window may land on."""
+    titles = [window_title(h) for h in own_windows(app.proc.pid)]
+    return f"the app's windows {titles}; from the top: {z_order(4)}"
+
+
+def stays_over(app: App, hwnd: int, name: str) -> None:
+    """A first-start window belongs to the main window (its owner) and stays in front of it when the main window is
+    raised, as ui_kit.Modal(parent) did in v1.0.1."""
+    owner = user32.GetWindow(hwnd, GW_OWNER) or 0
+    app.front()
+    time.sleep(0.4)
+    over = over_main(app, hwnd)
+    record(f"{name} belongs to the main window and stays over it when it is raised", owner == app.hwnd and over,
+           f"owner {owner:#x}, main window {app.hwnd:#x}; over the main window after it was raised: {over}; "
+           f"{window_info(hwnd)}")
+
+
+def first_start(app: App, budget: float = 40) -> None:
+    """A new PC after 使用声明, answered as a player answers it: 环境测试's card, then 欢迎使用. Each lies over the main
+    window and belongs to it, so raising the main window leaves it in front, and a click on the main window lands on it
+    until it is answered (since 2.0's dialogs open in one step they really are the main window's: before, every check
+    after this one missed, run 48370540822). The card fades by itself when the test passes and waits for 关闭 when it
+    fails (wiring/envrun.rs); 开始使用 closes 欢迎使用."""
+    end, card_seen, guide_seen = time.time() + budget, False, False
+    while time.time() < end:
+        others = [h for h in own_windows(app.proc.pid) if h != app.hwnd]
+        card = next((h for h in others if window_title(h) == "模仿者小工具"), 0)
+        guide = next((h for h in others if window_title(h).startswith("欢迎使用")), 0)
+        if guide:
+            time.sleep(0.6)
+            if not guide_seen:
+                guide_seen = True
+                stays_over(app, guide, "欢迎使用")
+            button = auto.ControlFromHandle(guide).ButtonControl(Name="开始使用", searchDepth=30)
+            if not button.Exists(3, 0.3):
+                record("开始使用 closes 欢迎使用", False, f"UIAutomation does not see 开始使用; {lying_over(app)}")
+                user32.PostMessageW(guide, 0x0010, 0, 0)
+                time.sleep(1)
+                return
+            click(*center(button))
+            gone_by = time.time() + 5
+            while time.time() < gone_by and user32.IsWindowVisible(guide):
+                time.sleep(0.3)
+            gone = not user32.IsWindowVisible(guide)
+            record("开始使用 closes 欢迎使用", gone, f"欢迎使用 hidden {gone}; {lying_over(app)}")
+            return
+        if card:
+            if not card_seen:
+                card_seen = True
+                time.sleep(0.6)
+                stays_over(app, card, "环境测试's first-start card")
+            button = auto.ControlFromHandle(card).ButtonControl(Name="关闭", searchDepth=30)
+            if button.Exists(0.5, 0.2):
+                click(*center(button))
+                time.sleep(1)
+                notes.append(f"环境测试's first-start card: 关闭 clicked; card shown {bool(user32.IsWindowVisible(card))}")
+        time.sleep(0.3)
+    record("欢迎使用 follows 使用声明 and 环境测试", False,
+           f"no 欢迎使用 within {budget:.0f} s; 环境测试's card seen {card_seen}; {lying_over(app)}")
 
 
 # The windows a choice opens on its way, as in v1.0.1: 完整模式 asks first (开启完整模式 says yes), and 直播模式's first
@@ -1072,6 +1146,7 @@ def main() -> int:
         record("main window shows", True, window_info(app.hwnd))
         time.sleep(3)  # start-up work on the window's thread settles
         agree(app)
+        guarded(first_start, app)
         user32.SetForegroundWindow(app.hwnd)
         app.snapshot("start")
         evidence(app, "after start")
