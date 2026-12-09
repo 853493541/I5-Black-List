@@ -11,7 +11,7 @@ pub const ON: bool = cfg!(feature = "preview");
 /// This build's number, the one value each preview build sets (the user's rule, 2026-11-19: every build sent gets a
 /// number of its own, never reused; v3.0 was run 44448592563, v3.1 run 44457389024). The workflow reads it from this
 /// line to name the exe, the folder, the artifact and 使用说明.
-macro_rules! build_label { () => { "11月 v3.2" }; }
+macro_rules! build_label { () => { "12月 2.0 测试1" }; }
 /// The build number alone ("11月 v3.2").
 pub const BUILD: &str = build_label!();
 /// The preview's name: window title, tray, log, folder and artifact. The data folder and key stay the same for every
