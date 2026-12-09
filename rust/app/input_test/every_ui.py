@@ -2,7 +2,8 @@ r"""A picture of every screen and dialog of the app as the player sees it, for t
 
     python -I every_ui.py <folder with the exe, onnxruntime.dll, models, assets> <exe name> <v1 data folder> <work> <out>
 
-On a Windows runner at 1920x1080, the exe at 150 % (SLINT_SCALE_FACTOR), each part in an APPDATA of its own:
+On a Windows runner at 1920x1080, the exe at 150 % (SLINT_SCALE_FACTOR; the checks at the screen's own 100 %),
+each part in an APPDATA of its own:
   1 first open      a new PC: 使用声明 to agree to, 环境测试's card, 欢迎使用, then the empty pages
   2 no models       the exe alone (not unzipped whole): 环境测试 failing and the header's warning
   3 the app         v1.0.1's made-up folder (tools/ui_shots.py's, copied by the preview at its first start): every page
@@ -241,6 +242,7 @@ def main_window(app: App, budget: float = 60) -> bool:
                 continue
             if named:
                 app.main, app.hwnd = control, hwnd
+                user32.SetWindowPos(hwnd, 0, 40, 20, 0, 0, 0x0001 | 0x0004)  # SWP_NOSIZE | SWP_NOZORDER: above the taskbar
                 return True
         time.sleep(0.5)
     return False
@@ -268,7 +270,7 @@ def first_windows(app: App, budget: float, agree: bool = True) -> None:
                 # 环境测试's card: as it runs, and as it ends (passed, or failed with 重试 / 关闭).
                 card_shots += 1
                 ended = button(root, "重试", 0.2) is not None or button(root, "关闭", 0.2) is not None
-                shoot(hwnd, "环境测试-" + ("结果" if ended else "进行中"), 0.3)
+                shoot(hwnd, "环境测试-" + ("结果" if ended else f"进行中{card_shots}"), 0.3)
                 if ended:
                     card_shots = 3
                 time.sleep(2)
@@ -322,8 +324,6 @@ def no_models(exe: Path, work: Path) -> None:
         time.sleep(2)
         app.front()
         shoot(app.hwnd, "主窗口-顶部提示")
-        for hwnd in dialogs_of(app):
-            shoot(hwnd, title(hwnd) or "窗口")
     finally:
         stop(app)
 
@@ -407,7 +407,7 @@ def stream_mode(app: App) -> None:
     if mirror is None:
         miss("直播画面", "no window titled " + MIRROR)
     else:
-        path = OUT / f"{len(taken) + 1:03d}_{part}_直播画面-没有检查时.png"
+        path = OUT / f"{len(taken) + 1:03d}_{part}_直播画面-没有检查时-空白.png"
         drawn(mirror, path)
         taken.append(path.stem)
     off = app.segment("", "关闭")
@@ -607,7 +607,8 @@ def history_page(app: App) -> None:
         click(*center(more))
         time.sleep(0.8)
         shoot(app.hwnd, "记录-更多菜单")
-        hwnd = open_by(app, button(app.main, "清空记录"), "清空记录-询问", keep=True)
+        entry = next((c for c, _ in auto.WalkControl(app.main, maxDepth=30) if c.Name == "清空记录"), None)
+        hwnd = open_by(app, entry, "清空记录-询问", keep=True)
         if hwnd:
             answer(hwnd, "取消")
         escape()
@@ -650,7 +651,7 @@ def settings_page(app: App) -> None:
         card = new_window(app, before, 8)
         if card:
             shoot(card, "环境测试-从设置运行-进行中", 0.2)
-        end, report = time.time() + 120, None
+        end, report = time.time() + 45, None
         while time.time() < end and report is None:
             for hwnd in dialogs_of(app):
                 if button(auto.ControlFromHandle(hwnd), "导出日志", 0.2) is not None:
@@ -660,7 +661,8 @@ def settings_page(app: App) -> None:
             shoot(report, "环境测试-报告")
             answer(report, "知道了")
         else:
-            miss("环境测试-报告", "no report within 120 s")
+            miss("环境测试-报告", "the report comes only after a passed test, whose 自动检查 needs a game screen; "
+                                    "drawn in 2-渲染图/dialogs/flow.png")
         close_all(app)
 
 
@@ -751,6 +753,8 @@ def checks(folder: Path, exe: Path, work: Path) -> None:
     """Alt+1 over the sample lobby full-screen, as marks.py does it: what the player and 直播姬 see."""
     global part
     part = "5检查"
+    # The game's real scale on this 100 % screen: at a forced 150 % the corner card runs off the bottom.
+    os.environ.pop("SLINT_SCALE_FACTOR", None)
     from check_visible import App as Checker
     from check_visible import Lobby, press
     from stream import drawn
@@ -783,8 +787,8 @@ def checks(folder: Path, exe: Path, work: Path) -> None:
     cases = (
         ("基础模式", {"safe_mode": True}, True, (0.3, 1.5, 4.0)),
         ("完整模式", {"safe_mode": False}, True, (0.3, 1.5, 4.0, 8.0)),
-        ("没有黑名单", {"safe_mode": True}, False, (1.5,)),
-        ("直播模式", {"safe_mode": False, "stream_mode": "on", "stream_guided": True}, True, (1.5,)),
+        ("没有黑名单", {"safe_mode": True}, False, (0.3, 2.0)),
+        ("直播模式", {"safe_mode": False, "stream_mode": "on", "stream_guided": True}, True, (0.3, 2.0)),
     )
     try:
         for case, settings, listed, after in cases:
@@ -798,7 +802,9 @@ def checks(folder: Path, exe: Path, work: Path) -> None:
                     miss(case, "hotkeys not registered within 40 s")
                     continue
                 lobby.pump(2.0)
-                app.minimise()
+                for hwnd in drive.own_windows(app.proc.pid):  # the main window only: 直播画面 stays for 直播姬
+                    if title(hwnd).startswith("模仿者小工具 "):
+                        user32.ShowWindow(hwnd, 6)
                 lobby.tk.attributes("-topmost", True)
                 lobby.pump(1.0)
                 begun = press(app, lobby, notepad)
@@ -819,18 +825,10 @@ def checks(folder: Path, exe: Path, work: Path) -> None:
                     if mirror is None:
                         miss("直播画面", "no window titled " + MIRROR)
                     else:
+                        user32.ShowWindow(mirror, 4)  # SW_SHOWNOACTIVATE, in case it was minimised
                         path = OUT / f"{len(taken) + 1:03d}_{part}_直播画面-直播姬看到的.png"
                         drawn(mirror, path)
                         taken.append(path.stem)
-                if case == "完整模式":
-                    # The main window after the check: 记录 with the new check.
-                    for hwnd in drive.own_windows(app.proc.pid):
-                        if title(hwnd).startswith("模仿者小工具 "):
-                            user32.ShowWindow(hwnd, 9)
-                            lobby.tk.attributes("-topmost", False)
-                            lobby.pump(1.5)
-                            save(client(hwnd), "检查后的主窗口")
-                            lobby.tk.attributes("-topmost", True)
             finally:
                 app.stop()
                 lobby.pump(1.0)
