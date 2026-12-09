@@ -12,7 +12,7 @@ name: ui-pack
 on:
   push:
     branches: ["claude/project-thread-n6pydx"]
-    paths: [".github/workflows/ui-pack.yml", "rust/app/input_test/every_ui.py"]
+    paths: [".github/workflows/ui-pack.yml", "rust/app/input_test/every_ui.py", "rust/app/input_test/yahei_as_noto.py"]
   workflow_dispatch:
     inputs:
       exe_run:
@@ -164,6 +164,13 @@ jobs:
             ui-pack-
             rust-input-
             rust-preview-
+      # The test-only windows ask for Noto Sans CJK SC, which Windows lacks; its fallback dropped simplified characters.
+      # The app shows these pages in Microsoft YaHei, so the pictures get YaHei under that name (yahei_as_noto.py).
+      - name: Microsoft YaHei as Noto Sans CJK SC
+        run: |
+          python -m pip install -q fonttools
+          python app/input_test/yahei_as_noto.py "$RUNNER_TEMP/fonts"
+          echo "SLINT_FONT_PATH=$(cygpath -w "$RUNNER_TEMP/fonts")" >> "$GITHUB_ENV"
       - name: Each area's pictures (their render tests, at 150 %)
         continue-on-error: true
         run: |
