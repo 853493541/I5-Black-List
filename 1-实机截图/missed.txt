@@ -1,0 +1,1 @@
+3主程序 环境测试-报告: the report comes only after a passed test, whose 自动检查 needs a game screen; drawn in 2-渲染图/dialogs/flow.png
