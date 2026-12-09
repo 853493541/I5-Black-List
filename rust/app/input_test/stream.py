@@ -311,6 +311,12 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
 
         watch = Watch(exe, hwnd, 40)
         root.pump(3.0)
+        # The watcher is the app's exe started again: on a cold Windows 10 its first line came after the 3 s, with frames
+        # flowing from its start (win10-check 48221675956: t=5.6 frames=59). Up to 7 s more for it, no longer.
+        for _ in range(14):
+            if watch.last() is not None or watch.error():
+                break
+            root.pump(0.5)
         before = watch.last()
         frames = before is not None and int(before.group(2)) > 0 and not watch.error()
         if not frames and not control_frames(exe, notepad):
