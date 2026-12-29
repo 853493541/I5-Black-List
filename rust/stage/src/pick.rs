@@ -1,6 +1,6 @@
-//! Which scene plays: love_scenes.SCENES and choose, and LoveBorder's pick / draw_again / heard.
+//! Which scene plays: the choice, and the scene picked for a lobby, drawn again or heard.
 //!
-//! The choice itself comes from 嘉宾 settings (guests.lobby_choice in the data / lobby crates): a key,
+//! The choice itself comes from the 嘉宾 settings: a key,
 //! keys to pick one of, any ("random"), or none ("off").
 
 use scenes::pyrand::PyRandom;
@@ -38,7 +38,7 @@ pub fn shown(choice: &str) -> &str {
         .map_or(choice, |&(_, new)| new)
 }
 
-/// A 嘉宾场景 choice: Python's str (a key, "random" or "off") or tuple of keys.
+/// A 嘉宾场景 choice: one word (a key, "random" or "off") or several keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     One(String),
@@ -51,7 +51,7 @@ impl Choice {
     }
 }
 
-/// love_scenes.choose: the scene to play for a choice ("" for none). Picked from several, it is never
+/// The scene to play for a choice ("" for none). Picked from several, it is never
 /// the last one again when another is there; a key this version does not have plays 经典 alone and is
 /// left out among others.
 pub fn choose(choice: &Choice, last: &str, rng: &mut PyRandom) -> String {
@@ -81,7 +81,7 @@ pub fn choose(choice: &Choice, last: &str, rng: &mut PyRandom) -> String {
     rng.choice(&pool).to_string()
 }
 
-/// LoveBorder's pick state: the scene settled for this lobby's play and the one played last.
+/// What is picked: the scene settled for this lobby's play and the one played last.
 pub struct Picker {
     /// 嘉宾场景's choice for this lobby.
     pub choice: Choice,

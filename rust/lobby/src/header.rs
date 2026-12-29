@@ -1,15 +1,15 @@
-//! The lobby's header lines: 推演成功, 模仿者狂欢（12人狂欢）, 倒计时 N 秒 and 准备就绪 N/12, as
-//! `blacklist_detect/layout.py` finds them among the lines read.
+//! The lobby's header lines: 推演成功, 模仿者狂欢（12人狂欢）, 倒计时 N 秒 and 准备就绪 N/12, found
+//! among the lines read.
 
 use crate::model::{OcrLine, Rect};
 use crate::text::{digit_run, digits_value, drop_space, find_all, is_space, is_word, nfkc};
 
-/// `_norm`: NFKC, whitespace dropped.
+/// NFKC, whitespace dropped.
 pub fn norm(text: &str) -> String {
     drop_space(&nfkc(text))
 }
 
-/// `_plain`: a piece of text as `norm` gives it, without symbols: letters, digits, Chinese and colons stay.
+/// A piece of text as `norm` gives it, without symbols: letters, digits, Chinese and colons stay.
 pub fn plain(text: &str) -> String {
     norm(text)
         .chars()

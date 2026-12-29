@@ -1,4 +1,4 @@
-//! Copy the desktop once (capture.py): one GDI BitBlt of the whole virtual screen. No capture window, no
+//! Copy the desktop once: one GDI BitBlt of the whole virtual screen. No capture window, no
 //! display-mode change, no game window looked up, no input sent. Plus the foreground helpers it carries.
 
 use crate::frame::{Frame, VirtualScreen, TITLE_BAND_FRACTION};

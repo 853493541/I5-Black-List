@@ -1,4 +1,4 @@
-//! Where the last lobby was (pipeline.LobbySpot), so the next check skips the search when the title looks as it did.
+//! Where the last lobby was, so the next check skips the search when the title looks as it did.
 
 use lobby::{countdown_in, ready_in, Anchor, OcrLine, Rect};
 use opencv::core::Mat;
@@ -28,7 +28,7 @@ pub(crate) fn frame_thumb(rgb: &Mat, bbox: &Rect) -> Result<Vec<f32>> {
     Ok(thumb(&px, bbox, SPOT_THUMB))
 }
 
-/// _remember: the spot of a lobby found by searching, None without a title.
+/// The spot of a lobby found by searching, None without a title.
 pub fn remember(frame: &Mat, anchor: &Anchor, lines: &[OcrLine]) -> Result<Option<LobbySpot>> {
     let Some(title) = anchor.title_box else { return Ok(None) };
     let ready = lines.iter().find(|line| ready_in(&line.text).is_some()).map(|line| line.bbox);
@@ -44,7 +44,7 @@ fn missing() -> Anchor {
     Anchor { reason: crate::check::NO_LOBBY.to_string(), ..Anchor::default() }
 }
 
-/// _at_spot: the lobby where it was last time, when its title looks as it did; only the countdown and 准备就绪 are
+/// The lobby where it was last time, when its title looks as it did; only the countdown and 准备就绪 are
 /// read again.
 pub fn at_spot(engine: &mut Engine, rgb: &Mat, spot: &LobbySpot) -> Result<Anchor> {
     let Some(title) = spot.anchor.title_box else { return Ok(missing()) };

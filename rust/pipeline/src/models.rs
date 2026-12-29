@@ -1,4 +1,4 @@
-//! Finding the model folders, as ocr_engine.model_dirs and bundled_model do: BLACKLIST_DETECT_MODEL_DIR, then `models`
+//! Finding the model folders: BLACKLIST_DETECT_MODEL_DIR, then `models`
 //! beside the app, then `models` in the working folder.
 
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ pub fn search_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// model_dirs: the detection and recognition folders of the first root that has both.
+/// The detection and recognition folders of the first root that has both.
 pub fn model_dirs(roots: &[PathBuf]) -> Option<(PathBuf, PathBuf)> {
     roots
         .iter()
@@ -52,7 +52,7 @@ pub fn model_dirs(roots: &[PathBuf]) -> Option<(PathBuf, PathBuf)> {
         .find_map(|root| Some((find_model_dir(root, "det")?, find_model_dir(root, "rec")?)))
 }
 
-/// bundled_model: a folder of this name under the first root that has it.
+/// A folder of this name under the first root that has it.
 pub fn bundled_model(roots: &[PathBuf], name: &str) -> Option<PathBuf> {
     roots.iter().map(|root| root.join(name)).find(|candidate| candidate.is_dir())
 }
@@ -61,7 +61,7 @@ fn label(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// _find_model_dir: the root itself when it is a model of this kind, else its first child (by name) with the kind
+/// The root itself when it is a model of this kind, else its first child (by name) with the kind
 /// in its name and a model's files, or any files at all.
 pub fn find_model_dir(root: &Path, kind: &str) -> Option<PathBuf> {
     if MARKERS.iter().any(|name| root.join(name).exists()) && label(root).contains(kind) {

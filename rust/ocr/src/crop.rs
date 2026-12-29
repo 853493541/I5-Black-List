@@ -1,4 +1,4 @@
-//! The OCR pipeline's SortQuadBoxes and CropByPolys of onnx_ocr.py.
+//! PaddleOCR's SortQuadBoxes and CropByPolys: the boxes put in reading order, and each one cut out straightened.
 
 use opencv::core::{Mat, Point, Point2f, Scalar, Size, Vector, BORDER_REPLICATE, DECOMP_LU, ROTATE_90_COUNTERCLOCKWISE};
 use opencv::imgproc;

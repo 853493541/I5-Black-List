@@ -1,6 +1,6 @@
 //! What 直播模式 hides from viewers: a page or a mark that may be on stream never shows a 黑名单 name.
 //!
-//! The API for the overlay and the UI (ui_widgets.masked_name, MainWindow._names_hidden and ui_stream._marks):
+//! The API for the overlay and the UI:
 //! - [`masked_name`]: how a 黑名单 name is shown masked: its first character, then a star for each after it.
 //! - [`names_hidden`]: whether 黑名单's names are masked on the pages (黑名单, 记录, toasts, questions): by the eye in
 //!   黑名单's header, or always while 直播模式 is on. In 直播模式 the eye is locked ([`eye_locked`]).
@@ -50,7 +50,7 @@ pub fn mirrored(mark: Mark) -> bool {
     mark != Mark::BlacklistCard
 }
 
-/// The panel's mode, as ui_stream reads it: "liked", "hit", "both" show the ring; "liked" also the clear mark.
+/// The panel's mode: "liked", "hit", "both" show the ring; "liked" also the clear mark.
 pub fn ring_shown(panel_mode: &str) -> bool {
     matches!(panel_mode, "liked" | "hit" | "both")
 }

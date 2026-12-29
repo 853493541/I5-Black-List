@@ -1,11 +1,10 @@
-//! Why Windows will not capture 直播画面: facts and experiments for the log (wgc_diagnose.py).
+//! Why Windows will not capture 直播画面: facts and experiments for the log.
 //!
 //! Facts (Windows' build, the window's styles and state, its DPI mode, who runs as administrator), controls (the
 //! game window 直播姬 captures, the taskbar), then plain windows made here, each asked about from one more process
 //! (as 直播姬 asks from its own) and from here. Lines start with "fact: ", "test: ", "verdict: " or "fix: ", worded
-//! as the Python report. The Python app also made windows with Qt; there is no Qt here, so the report says
-//! "fact: Qt windows could not be made here", as the Python report does without Qt, and the pythonw.exe control
-//! has no counterpart.
+//! as the old Python app's report, so logs from both read the same. The old app also made windows with Qt; there is no
+//! Qt here, so the report says "fact: Qt windows could not be made here", and its pythonw.exe control has no counterpart.
 
 use std::ffi::c_void;
 use std::path::Path;

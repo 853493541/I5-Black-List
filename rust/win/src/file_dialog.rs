@@ -1,4 +1,4 @@
-//! The system's open-file dialog (QFileDialog.getOpenFileName): 场景管理's 上传 picks a sound or video with it.
+//! The system's open-file dialog: 场景管理's 上传 picks a sound or video with it.
 #![allow(unsafe_code)]
 
 use std::path::PathBuf;

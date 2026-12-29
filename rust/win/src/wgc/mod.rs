@@ -1,4 +1,4 @@
-//! Windows Graphics Capture of one window (wgc.py), and why Windows would not capture 直播画面 (wgc_diagnose.py).
+//! Windows Graphics Capture of one window, and why Windows would not capture 直播画面.
 //!
 //! 直播姬 (and OBS) capture a window with Windows.Graphics.Capture: IGraphicsCaptureItemInterop's CreateForWindow.
 //! On a friend's Windows 10 that call refused 直播模式's window every time with E_INVALIDARG (0x80070057), the
@@ -6,8 +6,8 @@
 //! captured; the app asks it from a process of its own, as 直播姬 asks it (`<app>.exe --wgc <hwnd> ...` prints
 //! each HRESULT on a line, see [`answer_lines`]).
 //!
-//! How the app captures: the lobby is always read from a GDI copy of the whole desktop (capture.rs, as
-//! capture.py does); WGC is used only for 直播模式's window, to ask whether 直播姬 can capture it and, here, to
+//! How the app captures: the lobby is always read from a GDI copy of the whole desktop
+//! (capture.rs); WGC is used only for 直播模式's window, to ask whether 直播姬 can capture it and, here, to
 //! take one frame of a single window ([`capture::grab`]).
 //!
 //! This file is platform-free (the answers, the verdict and the report's wording); [`capture`] and [`diagnose`]
@@ -22,7 +22,8 @@ pub const ACCEPTED: u32 = 0;
 /// What Windows answers for a window it will not capture (and for a hidden one).
 pub const REFUSED: u32 = 0x8007_0057;
 
-/// The answer printed by the asking process: an HRESULT, or None (Python's `int(text, 16)`).
+/// The answer printed by the asking process: an HRESULT, or None. Read as hex, with or without a sign, "0x"
+/// and "_".
 pub fn read(output: &str) -> Option<u32> {
     let text = output.trim();
     let (negative, digits) = match text.strip_prefix('-') {
@@ -49,7 +50,7 @@ pub fn answer_line(result: Option<u32>) -> String {
     result.map_or_else(|| "none".into(), |code| format!("0x{code:08X}"))
 }
 
-/// The asking process's output for these windows, one line each (wgc.py's `__main__`), with `answer` being
+/// The asking process's output for these windows, one line each, with `answer` being
 /// [`capture::answer`] on Windows.
 pub fn answer_lines(arguments: &[String], answer: &dyn Fn(isize) -> Option<u32>) -> Vec<String> {
     arguments.iter().map(|argument| answer_line(argument.parse().ok().and_then(answer))).collect()
@@ -84,7 +85,7 @@ pub const WIN32: [(&str, u32, u32, &str, bool); 10] = [
     ("styled like 直播画面 (no-activate + layered + transparent, per pixel)", 0x8000_0000, 0x0808_0020, "half", false),
 ];
 
-/// Windows like 直播画面, each without one of its properties (made with Qt by the Python app).
+/// Windows like 直播画面, each without one of its properties (the old Python app made them with Qt).
 pub const QT: [(&str, &[&str]); 10] = [
     ("Qt, like 直播画面", &[]),
     ("Qt, like 直播画面, nothing drawn", &["drawn"]),

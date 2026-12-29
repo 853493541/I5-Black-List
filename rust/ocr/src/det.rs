@@ -1,4 +1,4 @@
-//! TextDetector: the session, DetResizeForTest and NormalizeImage of onnx_ocr.py, then the DB post-process.
+//! Line detection: the session, PaddleOCR's DetResizeForTest and NormalizeImage, then the DB post-process.
 
 use std::path::Path;
 
@@ -79,7 +79,7 @@ fn with_its_folder(library: &Path) {
 #[cfg(not(windows))]
 fn with_its_folder(_library: &Path) {}
 
-/// paths.ocr_threads: one thread per core, 2 to 8.
+/// One thread per core, 2 to 8.
 pub use common::paths::ocr_threads_for as ocr_threads;
 
 pub struct TextDetector {
@@ -96,7 +96,7 @@ impl TextDetector {
             .with_log_level(ort::logging::LogLevel::Error)?
             .with_intra_threads(threads)?
             .with_inter_threads(1)?
-            // Between reads the threads sleep instead of spinning; denormals flushed, as onnx_ocr.session() sets.
+            // Between reads the threads sleep instead of spinning; denormals are flushed to zero.
             .with_config_entry("session.intra_op.allow_spinning", "0")?
             .with_config_entry("session.set_denormal_as_zero", "1")?
             .commit_from_file(model_dir.join("inference.onnx"))?;
@@ -202,7 +202,7 @@ fn read_normalize(yml: &Path) -> Result<([f64; 3], [f64; 3])> {
     Ok((std::array::from_fn(|i| scale / std[i]), std::array::from_fn(|i| -mean[i] / std[i])))
 }
 
-/// "1./255." as Python evaluates it.
+/// The scale in inference.yml, a number or a division such as "1./255.".
 fn eval_ratio(text: &str) -> Result<f64> {
     let number = |part: &str| part.trim().parse::<f64>().map_err(|_| Error::Config(format!("scale {text:?}")));
     match text.split_once('/') {

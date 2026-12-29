@@ -1,4 +1,4 @@
-//! Hotkey text as the settings store it ("Ctrl+Shift+F8"), parsed the way hotkey.py parses it.
+//! Hotkey text as the settings store it ("Ctrl+Shift+F8"), parsed.
 
 pub const MOD_ALT: u32 = 0x0001;
 pub const MOD_CONTROL: u32 = 0x0002;
@@ -161,7 +161,7 @@ pub fn two_keys(text: &str) -> String {
     }
 }
 
-/// A key pressed in the hotkey box (MainWindow._take_hotkey): the hotkey it makes, as 设置 spells it, or the note that
+/// A key pressed in the hotkey box: the hotkey it makes, as 设置 spells it, or the note that
 /// says what is wrong with it. `key` is A-Z, 0-9 or F1-F12 (anything else: None); `other` is the 场景 hotkey, which
 /// 检查 never shares.
 pub fn take_key(key: Option<&str>, modifiers: &[Modifier], other: &str) -> Result<String, &'static str> {

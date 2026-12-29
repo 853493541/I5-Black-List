@@ -1,5 +1,5 @@
-//! The windows behind 直播姬's captures, on the desktop (the Windows half of livehime.py and livehime_layout.py),
-//! and the state the header panel shows beside 直播模式.
+//! The windows behind 直播姬's captures, on the desktop (the part that asks Windows), and the state the
+//! header panel shows beside 直播模式.
 
 use std::ffi::c_void;
 
@@ -100,7 +100,7 @@ pub fn window_over(capture: &Capture, point: (i32, i32)) -> bool {
     rect.left <= point.0 && point.0 < rect.right && rect.top <= point.1 && point.1 < rect.bottom
 }
 
-/// The state beside 直播模式 in the header (MainWindow's stream check): 直播姬 running, its current scene, and
+/// The state beside 直播模式 in the header: 直播姬 running, its current scene, and
 /// whether the game's capture is over 直播画面 at the game's button `point`. None while it is not known yet.
 pub fn header_status(title: &str, watch: &mut SceneWatch, point: Option<(i32, i32)>) -> Option<Status> {
     let running = crate::process::running(PROCESS);

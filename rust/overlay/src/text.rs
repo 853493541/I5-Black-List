@@ -1,4 +1,4 @@
-//! The names on the cards: a Chinese face (Microsoft YaHei on Windows, as ui_theme.chinese_family picks),
+//! The names on the cards: a Chinese face (Microsoft YaHei on Windows),
 //! measured as QFontMetrics measures it and drawn with ab_glyph's coverage rasterizer.
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};

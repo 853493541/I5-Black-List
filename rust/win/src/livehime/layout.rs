@@ -1,4 +1,4 @@
-//! Where 直播姬 puts each window capture on its canvas, and what its log says of the canvas (livehime_layout.py).
+//! Where 直播姬 puts each window capture on its canvas, and what its log says of the canvas.
 //!
 //! 直播姬 is built on OBS. Its scene collection (%LOCALAPPDATA%\bililive\User Data\<account>\Scene
 //! Collection\*.json) keeps every scene's sources with OBS's pos, scale, crop and bounds, and for a 窗口捕获 the
@@ -85,7 +85,7 @@ impl Placement {
     }
 }
 
-/// Python's min(a, b): the first unless the second is smaller.
+/// The smaller of two: the first unless the second is smaller.
 fn py_min(a: f64, b: f64) -> f64 {
     if b < a {
         b
@@ -146,7 +146,7 @@ fn number(value: Option<&Value>, default: f64) -> f64 {
     }
 }
 
-/// Python's `int(x or 0)` on a JSON value (floats are cut toward zero).
+/// A JSON value as a whole number: floats are cut toward zero, `default` when missing, 0 when it is not a number.
 fn integer(value: Option<&Value>, default: i64) -> i64 {
     match value {
         None => default,
@@ -161,7 +161,7 @@ fn pair(item: &Map<String, Value>, key: &str, default: f64) -> (f64, f64) {
     (number(pair.get("x"), default), number(pair.get("y"), default))
 }
 
-/// A dictionary key as Python sees `source.get("uuid")`: None for missing or null.
+/// A source's uuid or name, to look it up by: None for missing or null.
 fn key(value: Option<&Value>) -> Option<String> {
     match value {
         None | Some(Value::Null) => None,

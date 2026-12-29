@@ -1,4 +1,4 @@
-//! LoveBorder's lifecycle without a window: play, the 33 ms tick, the scene's clock, stop.
+//! A scene's play, start to end, without a window: play, the 33 ms tick, the scene's clock, stop.
 //!
 //! Time is given in seconds by the caller (a monotonic clock in the app, made-up times in tests), and
 //! the window follows what each call returns: show on Started, draw the frame at t, hide on Stopped
@@ -13,10 +13,10 @@ pub const TICK_MS: u64 = 33;
 /// How long play waits for pictures made already (or nearly): this soon, it starts at once.
 pub const READY_S: f64 = 0.02;
 
-/// Scenes whose pictures are made before their first frame (paint.warm in Python).
+/// Scenes whose pictures are made before their first frame.
 pub const WARMED: [&str; 2] = ["claw", "lyre"];
 
-/// The scene's length in seconds (each module's DURATION).
+/// The scene's length in seconds.
 pub fn duration(scene: &str) -> f64 {
     match scene {
         "classic" => 4.4,
@@ -140,8 +140,7 @@ impl Player {
         }
     }
 
-    /// Stop now. True when it was stopped while its pictures were being made, before it ever showed
-    /// (LoveBorder.dropped).
+    /// Stop now. True when it was stopped while its pictures were being made, before it ever showed.
     pub fn stop(&mut self) -> bool {
         let never_shown = self.waiting();
         self.state = State::Idle;

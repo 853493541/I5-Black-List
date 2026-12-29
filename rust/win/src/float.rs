@@ -1,4 +1,4 @@
-//! Small windows that float over the game (ui_notice's cards): topmost, never taking the focus, out of the
+//! Small windows that float over the game (the notice cards): topmost, never taking the focus, out of the
 //! taskbar, and the screen's free area to place them in.
 #![allow(unsafe_code)]
 
@@ -12,8 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_SYSMENU, WS_THICKFRAME,
 };
 
-/// ui_kit.Modal's window: no caption, border or resize frame (Qt.FramelessWindowHint), at (x, y) and `width` x `height`
-/// desktop pixels. The frame change is applied with SWP_FRAMECHANGED, so the client area is the whole window.
+/// A dialog's window: no caption, border or resize frame, at (x, y) and `width` x `height` desktop pixels.
+/// The frame change is applied with SWP_FRAMECHANGED, so the client area is the whole window.
 pub fn frameless_at(hwnd: isize, x: i32, y: i32, width: i32, height: i32) -> bool {
     let hwnd = HWND(hwnd as *mut core::ffi::c_void);
     let frame = (WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX).0 as isize;
@@ -25,7 +25,7 @@ pub fn frameless_at(hwnd: isize, x: i32, y: i32, width: i32, height: i32) -> boo
     }
 }
 
-/// ui_kit.Modal(parent): the dialog `hwnd` belongs to the app's window `owner`, so it stays in front of it, goes with
+/// The dialog `hwnd` belongs to the app's window `owner`, so it stays in front of it, goes with
 /// it when it is minimised, and has no taskbar button of its own. True when `hwnd` is owned by `owner` afterwards.
 pub fn owned_by(hwnd: isize, owner: isize) -> bool {
     let window = HWND(hwnd as *mut core::ffi::c_void);
@@ -70,7 +70,7 @@ pub fn bring_back(hwnd: isize) -> bool {
     // SAFETY: shows and raises a window handle the caller owns.
     unsafe {
         let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
-        // In front even from the background, as a second launch asks (ui.py _show_from_tray's bring_to_front):
+        // In front even from the background, as a second launch asks:
         // a plain SetForegroundWindow only flashes the taskbar button then.
         crate::capture::bring_to_front(hwnd);
         IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool()
@@ -112,7 +112,7 @@ pub fn work_area() -> Option<(i32, i32, i32, i32)> {
     Some((logical(rect.left), logical(rect.top), logical(rect.right - rect.left), logical(rect.bottom - rect.top)))
 }
 
-/// 直播画面 on Windows 11 (ui_stream: WindowDoesNotAcceptFocus there): never activated, so it has no taskbar button, as
+/// 直播画面 on Windows 11: never activated, so it has no taskbar button, as
 /// in v1.0.1, while 直播姬 still lists and captures it (no tool window: streaming apps leave those out of their list).
 /// Hidden and shown again without activating, so a button the taskbar already made goes. True when the style holds.
 pub fn no_taskbar_button(hwnd: isize) -> bool {

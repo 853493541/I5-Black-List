@@ -1,4 +1,4 @@
-//! The Windows half of game_area.py: which window draws under the lobby's button, asked of user32 and dwmapi only.
+//! The Windows half of `game_area`: which window draws under the lobby's button, asked of user32 and dwmapi only.
 #![allow(unsafe_code)]
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
@@ -137,7 +137,7 @@ pub fn monitor_at(x: i32, y: i32) -> Option<ScreenRect> {
     (found.as_bool() && r.right > r.left && r.bottom > r.top).then_some([r.left as i64, r.top as i64, r.right as i64, r.bottom as i64])
 }
 
-/// Where the pointer is, in desktop pixels (QCursor.pos()).
+/// Where the pointer is, in desktop pixels.
 pub fn cursor_pos() -> Option<(i32, i32)> {
     let mut point = POINT::default();
     // SAFETY: fills a local point.

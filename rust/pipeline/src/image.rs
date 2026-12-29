@@ -1,5 +1,5 @@
-//! The picture work of pipeline.py, ocr_engine.py and layout.snap_button_box on an RGB frame (an 8-bit,
-//! 3-channel OpenCV Mat in RGB order, as the Python app holds its numpy frames).
+//! A check's picture work (scaling, cutting out names and lines) on an RGB frame: an 8-bit, 3-channel OpenCV Mat in
+//! RGB order.
 
 use lobby::{OcrLine, PxBox};
 use opencv::core::{Mat, Rect, Size};
@@ -8,7 +8,7 @@ use opencv::prelude::*;
 
 use crate::Result;
 
-/// Python's round(): halves to even.
+/// Rounds to a whole number, halves to even.
 pub fn py_round(value: f64) -> i64 {
     value.round_ties_even() as i64
 }
@@ -44,7 +44,7 @@ pub fn to_bgr(rgb: &Mat) -> Result<Mat> {
     Ok(out)
 }
 
-/// downscale_rgb: at most `max_width` wide (INTER_AREA), and the factor that maps its boxes back.
+/// The frame at most `max_width` wide (INTER_AREA), and the factor that maps its boxes back.
 pub fn downscale(rgb: &Mat, max_width: i32) -> Result<(Mat, f64)> {
     let (width, height) = (rgb.cols(), rgb.rows());
     if width <= max_width {
@@ -66,7 +66,7 @@ pub fn scale_lines(lines: Vec<OcrLine>, factor: f64) -> Vec<OcrLine> {
     lines.into_iter().map(|line| OcrLine::new(line.text, line.confidence, line.bbox.map(|v| v * factor))).collect()
 }
 
-/// A name strip cut for reading (_crop), in RGB.
+/// A name strip cut for reading, in RGB.
 pub fn name_crop(rgb: &Mat, bbox: &PxBox, scale: f64) -> Result<Mat> {
     let [left, top, right, bottom] = *bbox;
     let pad_x = py_round(14.0 * scale).max(4);
@@ -78,7 +78,7 @@ pub fn name_crop(rgb: &Mat, bbox: &PxBox, scale: f64) -> Result<Mat> {
     slice(rgb, l, t, r, b)
 }
 
-/// A text line cut out with a little room round it (_cut), as BGR.
+/// A text line cut out with a little room round it, as BGR.
 pub fn line_cut(rgb: &Mat, bbox: &[f64; 4]) -> Result<Mat> {
     let [left, top, right, bottom] = *bbox;
     let pad = 0.15 * (bottom - top);

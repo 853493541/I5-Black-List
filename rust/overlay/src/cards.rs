@@ -1,6 +1,6 @@
-//! The cards beside the cover: who on the 黑名单 is here, crimson edged in gold with their tags (HitCard), and the
-//! 嘉宾 here, in the look of their scene with a flower before each name and a knot on top (LikeCard). Laid out
-//! as Qt's layouts lay out the Python widgets; three names show and the rest wait under a fade.
+//! The cards beside the cover: who on the 黑名单 is here, crimson edged in gold with their tags (the 黑名单 card), and the
+//! 嘉宾 here, in the look of their scene with a flower before each name and a knot on top (the 嘉宾 card). Laid out
+//! by the rules of Qt's layouts, so the sizes stay those players know; three names show and the rest wait under a fade.
 
 use tiny_skia::{Color, Shader};
 
@@ -172,7 +172,7 @@ fn card_face(canvas: &mut Canvas, body: RectF, dress: &Dress) {
     }
 }
 
-/// The bottom of a card with more than three names fades out (_Fade).
+/// The bottom of a card with more than three names fades out.
 fn fade(canvas: &mut Canvas, x: i32, bottom: i32, width: i32, color: Color) {
     let top = (bottom - 16) as f32;
     let (mut clear, mut deep) = (color, color);
@@ -253,7 +253,7 @@ fn info(canvas: &mut Canvas, face: &Face, body: RectF) {
     face.draw(canvas, "i", cx - face.advance("i", small) as f32 / 2.0, baseline.floor(), small, hex("#ffcf9e", 1.0));
 }
 
-/// Room above the 嘉宾 card for its knot, or the scene's ornament (LikeCard.top).
+/// Room above the 嘉宾 card for its knot, or the scene's ornament.
 pub fn like_top(look: &Look) -> i32 {
     look.hook().and_then(|h| h.card_top()).unwrap_or(12)
 }
@@ -295,7 +295,7 @@ pub fn like_card(face: &Face, look: &Look, people: &[Person], cover_height: i32,
         fade(&mut canvas, layout.pad[0], y + shown, layout.content_w, dress.colors.1);
     }
     if !drawn {
-        // The knot of flowers on the card's top edge (_CardKnot, 40 x 28, centered).
+        // The knot of flowers on the card's top edge (40 x 28, centered).
         let x = ((w - 40) / 2) as f32;
         knot(&mut canvas, x + 20.0, 12.0, 10.0, 1.3, look);
     }

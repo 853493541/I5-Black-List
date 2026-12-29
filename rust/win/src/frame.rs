@@ -1,4 +1,4 @@
-//! Frame geometry and pixels for the desktop copy (capture.py), pure so it is tested everywhere.
+//! Frame geometry and pixels for the desktop copy, pure so it is tested everywhere.
 
 /// The match-found title sits in the upper part of the lobby; the watch copies only that band.
 pub const TITLE_BAND_FRACTION: f64 = 0.40;
@@ -13,7 +13,7 @@ pub struct VirtualScreen {
 }
 
 impl VirtualScreen {
-    /// The rows a copy of `fraction` of the desktop takes, as capture.py rounds them; None for an empty screen.
+    /// The rows a copy of `fraction` of the desktop takes, rounded half to even; None for an empty screen.
     pub fn band_height(&self, fraction: f64) -> Option<i32> {
         if self.width <= 0 || self.height <= 0 {
             return None;
@@ -29,7 +29,7 @@ impl VirtualScreen {
     }
 }
 
-/// Python's round(): halves go to the even neighbour.
+/// Rounds to a whole number; halves go to the even neighbour.
 pub fn round_half_even(value: f64) -> f64 {
     let rounded = value.round();
     if (value - value.trunc()).abs() == 0.5 && rounded % 2.0 != 0.0 {
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn rounding_matches_python() {
-        // round(2.5) == 2, round(3.5) == 4, round(0.5) == 0 in Python.
+        // round(2.5) == 2, round(3.5) == 4, round(0.5) == 0.
         assert_eq!((round_half_even(2.5), round_half_even(3.5), round_half_even(0.5), round_half_even(2.4)), (2.0, 4.0, 0.0, 2.0));
         // 1.25 rows of 0.05: round(25 * 0.05) == 1.
         let small = VirtualScreen { left: 0, top: 0, width: 4, height: 25 };

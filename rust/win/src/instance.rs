@@ -1,11 +1,12 @@
-//! The name a copy of the app answers on (paths.instance_key): one per Windows user.
+//! The name a copy of the app answers on: one per Windows user.
 
 use sha1::{Digest, Sha1};
 
-/// Program names the app's runtime has had (names.PROCESSES).
+/// Program names the app's runtime has had.
 pub use common::names::PROCESSES;
 
-/// The user name as Python's getpass.getuser() finds it: the first set of LOGNAME, USER, LNAME, USERNAME.
+/// The user name: the first set of LOGNAME, USER, LNAME, USERNAME that is not
+/// empty, else "user". The old app used the same order, so both make the same key.
 pub fn user_name(var: impl Fn(&str) -> Option<String>) -> String {
     ["LOGNAME", "USER", "LNAME", "USERNAME"]
         .iter()
@@ -153,7 +154,7 @@ mod tests {
 
     #[test]
     fn key_matches_paths_instance_key() {
-        // Values written by blacklist_detect.paths.instance_key (hashlib.sha1 of the user name).
+        // Values recorded from the old Python app: both must answer on the same name.
         assert_eq!(instance_key_for("root"), "BlackListDetect-dc76e9f0c000");
         assert_eq!(instance_key_for("alice"), "BlackListDetect-522b276a356b");
     }

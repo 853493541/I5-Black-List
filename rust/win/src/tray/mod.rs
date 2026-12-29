@@ -1,7 +1,6 @@
-//! The tray icon and its menu, as blacklist_detect/ui.py builds them (MainWindow.__init__, `_on_tray`,
-//! `_show_from_tray`, `closeEvent`).
+//! The tray icon and its menu.
 //!
-//! What the player sees, the same as the Python app (tests/golden/tray.json, written by
+//! What the player sees, the same as in the old Python app (tests/golden/tray.json, recorded from it by
 //! tools/rust_golden_tray.py):
 //! - the icon is blacklist_detect/assets/app.ico; it has no tooltip and shows no balloon notices;
 //! - the menu (right click) is 显示主窗口, 退出, in that order, both always enabled, no check marks, in every
@@ -14,10 +13,10 @@
 //! On Windows, [`Tray::spawn`] puts the icon up on a thread of its own and sends each [`TrayAction`] over the
 //! `std::sync::mpsc::Sender` it is given. The app's loop receives them:
 //!
-//! | `TrayAction` | from | the app does (ui.py) |
+//! | `TrayAction` | from | the app does |
 //! |---|---|---|
-//! | `ShowMainWindow` | 显示主窗口, a left click, a double click | `_show_from_tray`: show, un-minimize, raise, focus |
-//! | `Quit` | 退出 | `close()` not spontaneous: the real quit (stop the check, hotkeys, ...) |
+//! | `ShowMainWindow` | 显示主窗口, a left click, a double click | show, un-minimize, raise, focus |
+//! | `Quit` | 退出 | the real quit (stop the check, hotkeys, ...) |
 //!
 //! `Tray::is_shown` tells the X button (see [`model::x_button`]) whether hiding to the tray is safe. Dropping
 //! the `Tray` removes the icon and ends its thread. When Explorer restarts, the icon is put back by itself
@@ -39,6 +38,6 @@ mod tests;
 pub enum TrayAction {
     /// 显示主窗口, or a left / double click on the icon: bring the main window back, in front.
     ShowMainWindow,
-    /// 退出: close the app for real, as the menu's 退出 does in Python.
+    /// 退出: close the app for real, never to the tray.
     Quit,
 }

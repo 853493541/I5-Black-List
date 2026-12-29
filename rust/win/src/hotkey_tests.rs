@@ -42,7 +42,7 @@ fn keys_in_everyday_use_are_no_hotkey() {
     }
 }
 
-/// tests/golden/hotkeys.tsv is written by blacklist_detect/hotkey.py itself: input, display, vk:modifiers, two_keys.
+/// tests/golden/hotkeys.tsv was recorded from the old Python app's parser: input, display, vk:modifiers, two_keys.
 #[test]
 fn matches_the_python_parser_on_its_own_golden_data() {
     let golden = include_str!("../tests/golden/hotkeys.tsv");

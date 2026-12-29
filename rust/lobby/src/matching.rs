@@ -1,4 +1,4 @@
-//! Names read against the lists: a port of `blacklist_detect/match.py`. Names are not corrected against a dictionary.
+//! Names read against the lists. Names are not corrected against a dictionary.
 
 use std::collections::HashMap;
 

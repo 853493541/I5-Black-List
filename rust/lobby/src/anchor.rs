@@ -1,5 +1,4 @@
-//! Find the match-found header and place the twelve name strips from it: `find_anchor` and the boxes
-//! of `blacklist_detect/layout.py`.
+//! Find the match-found header and place the twelve name strips from it.
 
 use std::sync::LazyLock;
 
@@ -41,7 +40,7 @@ const MEASURED_NAME_BOXES: [Rect; 12] = [
     [0.831, 0.776, 0.928, 0.816],
 ];
 
-/// Python's `round(value, 4)`: the decimal nearest the exact binary value.
+/// Rounded to 4 decimals: the decimal nearest the exact binary value.
 fn round4(value: f64) -> f64 {
     format!("{value:.4}").parse().unwrap_or(value)
 }

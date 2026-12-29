@@ -1,15 +1,15 @@
-//! Python's text rules as the reference code relies on them: NFKC, `str.isspace` (`\s`), `\w`, `\d`,
-//! Unicode categories and `str.casefold`.
+//! The text rules the header and the names are read by: NFKC, whitespace (White_Space plus U+001C to U+001F),
+//! word characters, digits, Unicode categories and case folding.
 
 use unicode_general_category::{get_general_category, GeneralCategory as G};
 pub use common::text::{casefold, drop_space, is_letter_or_number, is_space, nfkc};
 
-/// Python's `\w` in a `str` pattern: `str.isalnum()` or the underscore.
+/// A word character: a letter or number of any script, or the underscore.
 pub fn is_word(ch: char) -> bool {
     ch == '_' || is_letter_or_number(ch)
 }
 
-/// Python's `\d` in a `str` pattern: a decimal digit of any script (category Nd).
+/// A decimal digit of any script (category Nd).
 pub fn is_digit(ch: char) -> bool {
     get_general_category(ch) == G::DecimalNumber
 }

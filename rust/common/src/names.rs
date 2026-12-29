@@ -1,10 +1,10 @@
-//! names.py: what the app's files and processes are called.
+//! What the app's files and processes are called.
 
 use std::path::{Path, PathBuf};
 
-/// names.LAUNCHERS: the launcher's names, newest first.
+/// The launcher's names, newest first.
 pub const LAUNCHERS: [&str; 2] = ["模仿者小工具.exe", "黑名单检测.exe"];
-/// names.PROCESSES: the app's own process in runtime\: pythonw.exe with the app's name and icon.
+/// The app's own process in runtime\, newest name first (in the old Python app, pythonw.exe with this name and the app's icon).
 pub const PROCESSES: [&str; 2] = ["模仿者小工具.exe", "I5黑名单.exe"];
 
 /// The launcher in this folder, under whichever name it has.

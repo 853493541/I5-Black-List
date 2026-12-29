@@ -1,8 +1,8 @@
 //! ocr: part of the Rust rewrite of 模仿者小工具 (see docs/dev/research/rust-plan-2026-11-18.md).
 //!
-//! The detection side of blacklist_detect/onnx_ocr.py, ported step for step: resize, normalise, the DB
-//! post-process with its unclip, the reading-order sort and the straightened crops. Parity is proven on golden
-//! data the Python code writes (tools/rust_golden_det.py, tests/det_golden.rs).
+//! PaddleOCR's pipeline on ONNX Runtime. Detection step for step: resize, normalise, the DB post-process with
+//! its unclip, the reading-order sort and the straightened crops; then recognition ([`rec`]). Tests compare with
+//! golden data recorded from the old Python app (tools/rust_golden_det.py, tests/det_golden.rs).
 #![deny(unsafe_code)]
 
 mod clip;

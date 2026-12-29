@@ -11,7 +11,7 @@ use crate::tunes::Clip;
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
 
-/// The app is running for the player: its sounds are heard from now on (ui_music.allow_sound).
+/// The app is running for the player: its sounds are heard from now on.
 pub fn allow_sound() {
     ALLOWED.store(true, Ordering::SeqCst);
 }
@@ -40,7 +40,7 @@ impl Output for Recorder {
     }
 }
 
-/// Passes sound on only while it is allowed (ui_music.play_tune's AUDIBLE): a stop as much as a start.
+/// Passes sound on only while it is allowed: a stop as much as a start.
 struct Gate(Box<dyn Output + Send>);
 
 impl Output for Gate {
@@ -51,7 +51,7 @@ impl Output for Gate {
     }
 }
 
-/// An alert the app may sound. The Python app sounds none: its alert (ui_alert.AlertGlow) is light only.
+/// An alert the app may sound. None makes a sound: an alert is light only (the red glow).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alert {
     /// A 黑名单 player found.
@@ -87,7 +87,7 @@ impl Player {
         self.music.preview(scene, 0.0)
     }
 
-    /// The Python app plays no alert sound, so neither does this: false, nothing played.
+    /// Alerts have no sound: false, nothing played.
     pub fn play_alert(&mut self, _kind: Alert) -> bool {
         false
     }

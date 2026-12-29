@@ -1,6 +1,6 @@
-//! OnnxOcr.predict of blacklist_detect/onnx_ocr.py: every line of a frame, found, sorted, straightened, read narrowest
-//! first in batches of LINE_BATCH, and given back in reading order with their boxes. rust/pyocr exposes it to Python, and
-//! tools/rust_golden_ocr_parity.py proves it reads every line as the Python reader does.
+//! Every line of a frame, found, sorted, straightened, read narrowest first in batches of LINE_BATCH, and given back in
+//! reading order with their boxes. rust/pyocr exposes it to Python, and tools/rust_golden_ocr_parity.py proves it reads
+//! every line as the old Python reader does.
 
 use std::path::Path;
 
@@ -13,7 +13,7 @@ use crate::db::Quad;
 use crate::det::{TextDetector, DET_PARAMS};
 use crate::rec::{Read, Recognizer, Result};
 
-/// The pipeline's recognition batch (onnx_ocr.LINE_BATCH).
+/// How many lines are recognized at once.
 pub const LINE_BATCH: usize = 16;
 /// REC_SCORE_THRESH: every read is kept.
 pub const REC_SCORE_THRESH: f64 = 0.0;
@@ -74,7 +74,7 @@ pub fn narrowest_first(shapes: &[(i32, i32)]) -> Vec<usize> {
     order
 }
 
-/// rec_boxes: the poly's [min x, min y, max x, max y].
+/// The poly's bounds: [min x, min y, max x, max y].
 pub fn bbox(poly: &Quad) -> [i32; 4] {
     let xs = poly.iter().map(|p| p[0] as i32);
     let ys = poly.iter().map(|p| p[1] as i32);

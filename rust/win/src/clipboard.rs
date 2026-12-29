@@ -1,4 +1,4 @@
-//! The Windows clipboard as text (ui._copy_text's QApplication.clipboard): 复制名字 and 复制名单.
+//! The Windows clipboard as text: 复制名字 and 复制名单.
 #![allow(unsafe_code)]
 
 use windows::Win32::Foundation::{HANDLE, HGLOBAL};

@@ -1,5 +1,5 @@
-//! win: Windows capture, hotkeys, single instance and autostart, ported from blacklist_detect/capture.py,
-//! hotkey.py, single.py and autostart.py (docs/dev/research/rust-plan-2026-11-18.md).
+//! win: Windows capture, hotkeys, single instance, autostart, the tray and 直播姬
+//! (docs/dev/research/rust-plan-2026-11-18.md).
 //!
 //! The pure parts (hotkey text, frame geometry, the instance key, the start-up decision) build and are
 //! tested on every system. The Windows calls are compiled on Windows only; each `unsafe` block sits in a

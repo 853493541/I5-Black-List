@@ -1,5 +1,5 @@
-//! The cover on 准备案件还原 (ui_overlay.LobbyPanel) and the badge beside it (ClearMark), each drawn into a
-//! canvas the size of its Qt window: the mark and GLOW around it for the glow.
+//! The cover on 准备案件还原 and the badge beside it, each drawn into a
+//! canvas the size of its window: the mark and GLOW around it for the glow.
 
 use tiny_skia::{Color, Shader};
 
@@ -11,7 +11,7 @@ use crate::paint::{
 };
 use crate::text::Face;
 
-/// What the cover shows (LobbyPanel.mode).
+/// What the cover shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// A block of antique gold hides the button while a check runs, with 检查中 on it.
@@ -34,9 +34,9 @@ pub struct Moment {
     pub t: f32,
 }
 
-/// How long the glint takes to cross the gold block and rest, before it crosses again (ui_overlay._shine: 1600 ms).
+/// How long the glint takes to cross the gold block and rest, before it crosses again.
 pub const SHINE_MS: f32 = 1600.0;
-/// How often marks that move are drawn again (ui_overlay._MarkClock: 33 ms).
+/// How often marks that move are drawn again.
 pub const MOVE_MS: u128 = 33;
 
 impl Moment {
@@ -62,7 +62,7 @@ pub fn panel(width: i32, height: i32, mode: Mode, text: &str, style: &Style) -> 
     let mut canvas = Canvas::new(w, h, ratio);
     let cover = RectF::new(GLOW as f32, GLOW as f32, width.max(1) as f32, height.max(1) as f32);
     let radius = cover_radius(height.max(1)) as f32;
-    // The window's shape (_mask_pill): the cover while checking, the cover and its glow for a result.
+    // The window's shape: the cover while checking, the cover and its glow for a result.
     let shape = match mode {
         Mode::Checking => rrect(cover, radius),
         Mode::Liked => rrect(RectF::new(0.0, 0.0, w as f32, h as f32), 0.0),
@@ -105,7 +105,7 @@ fn liked(canvas: &mut Canvas, cover: RectF, radius: f32, look: &Look, t: f32) {
     knot(canvas, cover.right() - size * 0.7, cover.bottom() - size * 0.7, size, 1.2, look);
 }
 
-/// Opaque antique gold: the button must not show through while it is being checked (_paint_brass).
+/// Opaque antique gold: the button must not show through while it is being checked.
 fn brass(canvas: &mut Canvas, cover: RectF, radius: f32, text: &str, face: Option<&Face>, phase: f32) {
     let fill = linear(
         (cover.x, cover.y),
@@ -131,7 +131,7 @@ fn brass(canvas: &mut Canvas, cover: RectF, radius: f32, text: &str, face: Optio
             canvas.clip = saved;
         }
     }
-    // The words, dead center on the cover (_paint_words).
+    // The words, dead center on the cover.
     if let (Some(face), false) = (face, text.is_empty()) {
         let px = py_round(cover.h * 0.36).clamp(12, 30) as f32;
         let (x0, y0, x1, y1) = face.ink(text, px);
@@ -140,12 +140,12 @@ fn brass(canvas: &mut Canvas, cover: RectF, radius: f32, text: &str, face: Optio
     }
 }
 
-/// The badge's window for a cover `cover_height` high: its side and GLOW round it (ClearMark.set_size).
+/// The badge's window for a cover `cover_height` high: its side and GLOW round it.
 pub fn badge_side(cover_height: i32) -> i32 {
     py_round(cover_height as f32 * 0.7).max(16) + 2 * GLOW
 }
 
-/// The check beside a clear button, or with 嘉宾 players the heart badge in the look (ClearMark).
+/// The check beside a clear button, or with 嘉宾 players the heart badge in the look.
 pub fn badge(cover_height: i32, heart: bool, look: &Look, t: f32, ratio: f32) -> Canvas {
     let full = badge_side(cover_height);
     let mut canvas = Canvas::new(full, full, ratio);
@@ -170,7 +170,7 @@ pub fn badge(cover_height: i32, heart: bool, look: &Look, t: f32, ratio: f32) ->
     canvas
 }
 
-/// A disc in a fine rim, a heart on it, a glint at its shoulder (_paint_heart), or the scene's own badge.
+/// A disc in a fine rim, a heart on it, a glint at its shoulder, or the scene's own badge.
 fn heart_badge(canvas: &mut Canvas, b: RectF, look: &Look, t: f32) {
     if look.hook().is_some_and(|hook| hook.badge(canvas, b, t)) {
         return;

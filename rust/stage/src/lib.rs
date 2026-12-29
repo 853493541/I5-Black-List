@@ -1,9 +1,9 @@
-//! stage: where and how a 嘉宾 scene plays over the game (blacklist_detect/ui_love.py and
-//! love_scenes.Stage), part of the Rust rewrite (docs/dev/research/rust-plan-2026-11-18.md).
+//! stage: where and how a 嘉宾 scene plays over the game, part of the Rust rewrite
+//! (docs/dev/research/rust-plan-2026-11-18.md).
 //!
 //! - `geom`: the Stage (size, the bare gap round the button, the 嘉宾 badge, the seats) and how
-//!   LoveBorder.play makes it from the game's screen and the button.
-//! - `pick`: which scene plays (love_scenes.choose, LoveBorder.pick / draw_again / heard).
+//!   it is made from the game's screen and the button.
+//! - `pick`: which scene plays: picked for a lobby, drawn again, or heard.
 //! - `clock`: the lifecycle: play, a 33 ms tick, the scene's clock, stop, waiting for a heavy scene's pictures.
 //! - `scene`: the `Scene` trait every scene implements, the adapter for stars.rs's shapes, and `make`,
 //!   every scene by key; `scene_own`: the scenes drawn by a renderer of their own, shown as pixels.

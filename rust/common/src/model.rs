@@ -1,4 +1,4 @@
-//! The records of `blacklist_detect/model.py` that the lobby, the matching and importing use.
+//! The records that the lobby, the matching and importing use.
 
 /// A box as left, top, right, bottom, in pixels of the capture (or fractions of the reference shot).
 pub type Rect = [f64; 4];
@@ -17,7 +17,7 @@ impl OcrLine {
     }
 }
 
-/// model.Scenes: the 场景 a 嘉宾 or a 组合 is greeted with: keys ticked, 随机, or 不放 (neither).
+/// The 场景 a 嘉宾 or a 组合 is greeted with: keys ticked, 随机, or 不放 (neither).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scenes {
     pub keys: Vec<String>,
@@ -25,7 +25,7 @@ pub struct Scenes {
 }
 
 impl Scenes {
-    /// 随机: any scene (model.ANY_SCENE).
+    /// 随机: any scene.
     pub fn any() -> Self {
         Self { keys: Vec::new(), random: true }
     }
@@ -37,13 +37,13 @@ impl Scenes {
 }
 
 impl Default for Scenes {
-    /// model.ANY_SCENE: 随机.
+    /// 随机.
     fn default() -> Self {
         Self::any()
     }
 }
 
-/// model.Entry: one listed player: the name, a written reason, tags, when it was added, and for a 嘉宾 its
+/// One listed player: the name, a written reason, tags, when it was added, and for a 嘉宾 its
 /// nickname and scenes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Entry {
@@ -72,7 +72,7 @@ impl Entry {
     }
 }
 
-/// model.Combo: 嘉宾 who, all in one lobby, are greeted by scenes of their own.
+/// 嘉宾 who, all in one lobby, are greeted by scenes of their own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Combo {
     pub names: Vec<String>,

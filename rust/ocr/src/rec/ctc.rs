@@ -1,4 +1,4 @@
-//! CTCLabelDecode as onnx_ocr.TextRecognizer.decode does it: the best character per step, repeats and blanks dropped,
+//! PaddleOCR's CTCLabelDecode: the best character per step, repeats and blanks dropped,
 //! the score the mean probability of the kept steps (numpy's float32 pairwise sum).
 
 use super::Read;

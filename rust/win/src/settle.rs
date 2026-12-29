@@ -1,4 +1,4 @@
-//! Before this copy opens its window: does another copy answer, and is one stuck? (single.settle)
+//! Before this copy opens its window: does another copy answer, and is one stuck?
 
 use std::time::Duration;
 

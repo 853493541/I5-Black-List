@@ -1,4 +1,4 @@
-//! A Windows global hotkey (hotkey.py's GlobalHotkey): RegisterHotKey on a message-only window of this thread. The
+//! A Windows global hotkey: RegisterHotKey on a message-only window of this thread. The
 //! key is not synthesized into the lobby. Ident tells two apart: 检查's is 1, the 场景 hotkey's 2.
 //!
 //! Not a thread hotkey (no window): its WM_HOTKEY lands in the thread's queue with no window, and the window's event

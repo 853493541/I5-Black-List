@@ -1,4 +1,4 @@
-//! How a player's sound is kept (sound_import.save_clip, save_rest): at most CLIP_S of it, fading in and out, as
+//! How a player's sound is kept: at most CLIP_S of it, fading in and out, as
 //! loud as the built-in tunes (TARGET_RMS_DBFS, peaks no higher than PEAK_DBFS), as a mono 16-bit WAV.
 
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ fn rms(clip: &[f64]) -> f64 {
 /// clip at about TARGET_RMS_DBFS, the moments that would pass PEAK_DBFS turned down on their own.
 pub fn level(mut clip: Vec<f64>) -> Result<Vec<f64>, ImportError> {
     let mut now = rms(&clip);
-    // Python's `rms < floor` is false for NaN (an empty clip), which then fails on; here it is no sound.
+    // An empty clip's rms is NaN, which no comparison catches: it counts as no sound.
     if now.is_nan() || now < db(QUIET) {
         return Err(ImportError::Player("选的这段没有声音"));
     }
@@ -122,7 +122,7 @@ fn centres(blocks: usize, block: usize) -> Vec<f64> {
     (0..blocks).map(|b| (b * block) as f64 + block as f64 / 2.0).collect()
 }
 
-/// clip with no sample past peak (sound_import._limit).
+/// clip with no sample past peak.
 pub fn limit(clip: Vec<f64>, peak: f64) -> Vec<f64> {
     let block = RATE as usize / 100;
     if clip.iter().fold(0.0f64, |m, v| m.max(v.abs())) <= peak {
@@ -164,7 +164,7 @@ fn window_sums(a: &[f64], span: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Per BLOCK of samples, what brings the CLIP_S round it to about TARGET_RMS_DBFS (sound_import._rolling_gain).
+/// Per BLOCK of samples, what brings the CLIP_S round it to about TARGET_RMS_DBFS.
 pub fn rolling_gain(samples: &[i16]) -> Vec<f64> {
     let blocks = samples.len().div_ceil(BLOCK).max(1);
     let squares: Vec<f64> = (0..blocks)
@@ -227,7 +227,7 @@ pub fn rest_samples(decoded: &Decoded, start_s: f64, volume: i32, gains: Option<
         .enumerate()
         .map(|(i, &s)| (f32::from(s) / 32768.0) * interp((begin + i) as f64, &middles, gains) as f32)
         .collect();
-    // Python works a minute at a time; each minute is limited on its own, as here.
+    // A minute at a time, each limited on its own.
     let step = 60 * RATE as usize;
     let mut out = Vec::with_capacity(chunk.len());
     for part in chunk.chunks(step) {
@@ -248,7 +248,7 @@ pub fn rest_samples(decoded: &Decoded, start_s: f64, volume: i32, gains: Option<
     out
 }
 
-/// rest_samples as the WAV at path (sound_import.save_rest).
+/// rest_samples as the WAV at path.
 pub fn save_rest(decoded: &Decoded, start_s: f64, path: &Path, volume: i32, gains: Option<&[f64]>) -> Result<PathBuf, ImportError> {
     let samples = rest_samples(decoded, start_s, volume, gains);
     let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| wav::write(path, 1, RATE, &samples));

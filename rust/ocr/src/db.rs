@@ -1,4 +1,4 @@
-//! DBPostProcess of onnx_ocr.py: quad boxes, fast score, the Clipper unclip.
+//! PaddleOCR's DBPostProcess: quad boxes, fast score, the Clipper unclip.
 
 use opencv::core::{Mat, Point, Point2f, Rect, RotatedRect, Scalar, Vector, CV_32F, CV_8U};
 use opencv::imgproc;
@@ -7,7 +7,7 @@ use opencv::prelude::*;
 use crate::clip::offset_round;
 use crate::Result;
 
-/// A box's four corners, (x, y), as int16 like the Python app's dt_polys.
+/// A box's four corners, (x, y), as int16 like PaddleOCR's dt_polys.
 pub type Quad = [[i16; 2]; 4];
 
 pub const MAX_CANDIDATES: usize = 1000;
@@ -95,7 +95,7 @@ pub fn unclip(points: &[Point2f; 4], unclip_ratio: f64) -> Result<Option<Vector<
     // pyclipper turns each float coordinate into an integer by truncation.
     let path: Vec<[i64; 2]> = points.iter().map(|p| [p.x as i64, p.y as i64]).collect();
     let paths = offset_round(&path, distance);
-    // np.array(paths) keeps every path when they are the same length; ragged, onnx_ocr.py falls back to the first.
+    // As PaddleOCR: every path is kept when they are the same length, only the first when they are not.
     let same = paths.iter().all(|p| p.len() == paths[0].len());
     let kept: Vec<[i64; 2]> = if same { paths.concat() } else { paths[0].clone() };
     if kept.is_empty() {

@@ -1,4 +1,4 @@
-//! check_frames of pipeline.py: find the lobby on one of the frames (where it was last time first), read its twelve
+//! One check: find the lobby on one of the frames (where it was last time first), read its twelve
 //! names, and mark them against the 黑名单 and the 嘉宾.
 
 use std::time::Instant;
@@ -112,7 +112,7 @@ impl CheckResult {
     }
 }
 
-/// storage.describe_entry: tags (built-in first), then the written reason.
+/// A player's note: tags (built-in first), then the written reason.
 pub fn describe_entry(entry: &Entry) -> String {
     let mut tags: Vec<&str> = TAGS.iter().copied().filter(|tag| entry.tags.iter().any(|t| t == tag)).collect();
     for tag in &entry.tags {
@@ -149,7 +149,7 @@ impl Checker {
         Ok(Self { engine: Engine::new(env, dirs, threads)?, spot: None })
     }
 
-    /// check_frames with the 嘉宾 matched as the app does (_likes_in). `on_lobby` hears the button's box as soon as
+    /// One check of the frames, the 嘉宾 matched too. `on_lobby` hears the button's box as soon as
     /// the lobby is found, before the names are read.
     pub fn check(&mut self, frames: &[Mat], blacklist: &[Entry], likes: &[Entry], on_lobby: Option<&mut dyn FnMut(PxBox)>) -> Result<CheckResult> {
         if frames.is_empty() {
@@ -205,7 +205,7 @@ impl Checker {
         Ok(result)
     }
 
-    /// _locate: the title and the few lines under it first, every line on the screen when that does not find it.
+    /// Find the lobby: the title and the few lines under it first, every line on the screen when that does not find it.
     pub fn locate(&mut self, rgb: &Mat) -> Result<(Anchor, Vec<OcrLine>)> {
         let (small, factor) = downscale(rgb, 1280)?;
         let bgr = to_bgr(&small)?;
@@ -227,7 +227,7 @@ impl Checker {
         self.with_ready(rgb, anchor, lines)
     }
 
-    /// _with_ready: a lobby found without 准备就绪 among its lines, read again with it from the full copy.
+    /// A lobby found without 准备就绪 among its lines, read again with it from the full copy.
     fn with_ready(&mut self, rgb: &Mat, anchor: Anchor, lines: Vec<OcrLine>) -> Result<(Anchor, Vec<OcrLine>)> {
         let Some(strip) = ready_strip(&anchor) else { return Ok((anchor, lines)) };
         if lines.iter().any(|line| ready_in(&line.text).is_some()) {
@@ -249,7 +249,7 @@ impl Checker {
         Ok(if sized.found { (sized, lines) } else { (anchor, lines) })
     }
 
-    /// _under_title: the lines around 推演成功, read from the full-size copy.
+    /// The lines around 推演成功, read from the full-size copy.
     fn under_title(&mut self, rgb: &Mat, lines: Vec<OcrLine>) -> Result<Vec<OcrLine>> {
         let Some(title) = lines.iter().find(|line| line.text.replace(' ', "").contains("推演成功")) else { return Ok(lines) };
         let [left, top, right, bottom] = title.bbox;
@@ -266,7 +266,7 @@ impl Checker {
         Ok(offset(found, x0, y0).collect())
     }
 
-    /// _read_names, then the 嘉宾 as the app finds them (ui._likes_in).
+    /// The twelve names read, then the 黑名单 and 嘉宾 players among them.
     fn read_names(&mut self, rgb: &Mat, anchor: &Anchor, blacklist: &[Entry], likes: &[Entry]) -> Result<CheckResult> {
         let crops = anchor.name_boxes.iter().map(|b| name_crop(rgb, b, anchor.scale)).collect::<Result<Vec<_>>>()?;
         let readings = self.engine.read_names(&crops)?;
@@ -301,7 +301,7 @@ impl Checker {
     }
 }
 
-/// The warnings of _read_names and the 嘉宾 of ui._likes_in for seats already read.
+/// The 黑名单 warnings and the 嘉宾 for seats already read.
 pub fn mark_names(names: &[NameSlot], blacklist: &[Entry], likes: &[Entry]) -> (Vec<Hit>, Vec<(usize, usize)>) {
     let mut hits = Vec::new();
     for slot in names {
@@ -327,12 +327,12 @@ pub fn mark_names(names: &[NameSlot], blacklist: &[Entry], likes: &[Entry]) -> (
     (hits, likes)
 }
 
-/// The visible part of a read, as _read_names keeps it for a seat too unclear to show.
+/// The visible part of a read, kept for a seat too unclear to show.
 fn shown_read(raw: &str) -> String {
     strip_noise(&split_ellipsis(raw).0)
 }
 
-/// ui._likes_in: 嘉宾 in the lobby, in seat order, each once; a 黑名单 player's seat is no 嘉宾's.
+/// 嘉宾 in the lobby, in seat order, each once; a 黑名单 player's seat is no 嘉宾's.
 pub fn likes_in(names: &[NameSlot], hits: &[Hit], likes: &[Entry]) -> Vec<(usize, usize)> {
     let mut found: Vec<(usize, usize)> = Vec::new();
     for slot in names.iter().filter(|slot| hits.iter().all(|hit| hit.index != slot.index)) {

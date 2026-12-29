@@ -1,4 +1,4 @@
-//! read_names of blacklist_detect/ocr_engine.py: every name strip read in one pass on its prepared line, and the
+//! Every name strip read in one pass on its prepared line, and the
 //! strips that read blank read again on the plain line, the surer of the two kept.
 
 use opencv::core::Mat;
@@ -7,12 +7,12 @@ use opencv::prelude::*;
 use super::prepare::{prepare_name_line, prepare_name_line_plain};
 use super::{Read, Recognizer, Result};
 
-/// Python's str.split() whitespace: Unicode White_Space plus the separators U+001C to U+001F.
+/// What counts as whitespace: Unicode White_Space plus the separators U+001C to U+001F.
 fn is_py_space(ch: char) -> bool {
     ch.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&ch)
 }
 
-/// _recognition_text for one read: whitespace dropped; an empty text reads as ("", 0.0).
+/// One read tidied: whitespace dropped; an empty text reads as ("", 0.0).
 pub fn clean(read: &Read) -> Read {
     let cleaned: String = read.0.chars().filter(|&ch| !is_py_space(ch)).collect();
     if cleaned.is_empty() || read.1 < 0.0 {
@@ -21,7 +21,7 @@ pub fn clean(read: &Read) -> Read {
     (cleaned, read.1)
 }
 
-/// _letters: casefolded letters, digits and CJK ideographs only.
+/// Lowercased letters, digits and CJK ideographs only.
 fn letters(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
@@ -29,7 +29,7 @@ fn letters(text: &str) -> String {
         .collect()
 }
 
-/// choose_name_read: keep the surer read of the same strip. A small confidence edge does not replace the primary.
+/// Keep the surer read of the same strip. A small confidence edge does not replace the primary.
 pub fn choose_name_read(primary: Read, alternate: Read) -> Read {
     if alternate.0.is_empty() {
         return primary;
@@ -46,18 +46,18 @@ pub fn choose_name_read(primary: Read, alternate: Read) -> Read {
     primary
 }
 
-/// read_names: one read per strip (RGB). Strips smaller than 4 px either way read as ("", 0.0).
+/// One read per strip (RGB). Strips smaller than 4 px either way read as ("", 0.0).
 pub fn read_names(rec: &mut Recognizer, images: &[Mat]) -> Result<Vec<Read>> {
     read_names_with(&mut |lines: &[Mat]| rec.read(lines), images)
 }
 
-/// _predict_batch: a batch that fails, or answers for fewer lines than it was given, is no answer at all.
+/// One batch read: a batch that fails, or answers for fewer lines than it was given, is no answer at all.
 fn batch(read: &mut dyn FnMut(&[Mat]) -> Result<Vec<Read>>, lines: &[Mat]) -> Option<Vec<Read>> {
     read(lines).ok().filter(|reads| reads.len() == lines.len())
 }
 
-/// read_names with the reader passed in. A first pass that fails as a batch is read again one strip at a time
-/// (_predict_one), so one bad strip does not fail the whole check; a failed second pass keeps the first.
+/// `read_names` with the reader passed in. A first pass that fails as a batch is read again one strip at a time,
+/// so one bad strip does not fail the whole check; a failed second pass keeps the first.
 pub fn read_names_with(read: &mut dyn FnMut(&[Mat]) -> Result<Vec<Read>>, images: &[Mat]) -> Result<Vec<Read>> {
     let mut results: Vec<Read> = vec![(String::new(), 0.0); images.len()];
     let mut prepared = Vec::new();

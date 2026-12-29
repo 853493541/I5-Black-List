@@ -1,4 +1,4 @@
-//! The red glow round the game's screen while a lobby with 黑名单 players is shown (ui_alert.py AlertGlow).
+//! The red glow round the game's screen while a lobby with 黑名单 players is shown.
 //!
 //! The glow comes in from every edge, a little over a twentieth of the shorter side deep, and breathes slowly
 //! (opacity 1 to 0.68 and back over 2.8 s) while the result is up. It fades in and out over 260 ms. It is painted

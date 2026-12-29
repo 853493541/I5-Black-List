@@ -1,8 +1,9 @@
-//! The tray menu and clicks as plain data, the same on every system and tested against the Python app.
+//! The tray menu and clicks as plain data, the same on every system and tested against what the old Python app
+//! showed (tests/golden/tray.json).
 
 use super::TrayAction;
 
-/// The tooltip on the icon. Python never sets one (QSystemTrayIcon's toolTip() is empty), so hovering shows none.
+/// The tooltip on the icon: empty, so hovering shows none.
 pub const TOOLTIP: &str = "";
 static TIP: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
@@ -16,7 +17,7 @@ pub fn tooltip() -> &'static str {
     TIP.get().copied().unwrap_or(TOOLTIP)
 }
 
-/// The app state the menu could depend on. In Python it does not: the menu is the same in every state.
+/// The app state the menu could depend on. It does not: the menu is the same in every state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrayState {
     /// 关闭窗口时: 最小化到托盘 (true, the default) or 退出程序.
@@ -49,7 +50,7 @@ impl MenuItem {
     }
 }
 
-/// The menu, top to bottom, as ui.py adds it: 显示主窗口, 退出.
+/// The menu, top to bottom: 显示主窗口, 退出.
 pub fn menu(_state: &TrayState) -> Vec<MenuItem> {
     vec![
         MenuItem::action("显示主窗口", TrayAction::ShowMainWindow),
@@ -95,7 +96,7 @@ impl Click {
     }
 }
 
-/// What a click does: ui.py's `_on_tray` (Trigger and DoubleClick show the window; Context opens the menu).
+/// What a click does: a left click or a double click shows the window, a right click opens the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClickOutcome {
     Send(TrayAction),
@@ -129,7 +130,7 @@ pub fn click_for_event(event: u32) -> Option<Click> {
     }
 }
 
-/// What the main window's X does (ui.py's closeEvent, for a click by the player).
+/// What the main window's X does when the player clicks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseOutcome {
     /// Hide the window and keep checking from the tray.

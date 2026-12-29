@@ -1,4 +1,4 @@
-//! The tray model against tests/golden/tray.json, which tools/rust_golden_tray.py reads from the Python app.
+//! The tray model against tests/golden/tray.json, which tools/rust_golden_tray.py recorded from the old Python app.
 
 use super::icon::{entries, pick, APP_ICO};
 use super::model::*;
@@ -59,7 +59,7 @@ fn clicks_match_python() {
             let py: Vec<&str> = clicks[click.qt_name()].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
             let ours = match on_click(click) {
                 ClickOutcome::Send(action) => does(Some(action)),
-                // Qt opens the context menu itself; _on_tray does nothing for it.
+                // The old app's Qt opened the menu by itself, so its click handler recorded nothing for it.
                 ClickOutcome::OpenMenu | ClickOutcome::Nothing => vec![],
             };
             assert_eq!(ours, py, "{click:?}");

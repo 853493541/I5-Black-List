@@ -1,4 +1,4 @@
-//! WAV in and out, as Python's `wave` reads and writes it: integer PCM only (a float WAV is for the decoder).
+//! WAV in and out: integer PCM only (a float WAV is for the decoder).
 
 use std::fs::File;
 use std::io::BufReader;
@@ -11,7 +11,7 @@ pub struct Pcm {
     pub rate: u32,
     /// Bytes per sample: 1 to 4.
     pub width: u16,
-    /// Frames the header says the file holds (Python's getnframes).
+    /// Frames the header says the file holds.
     pub frames: u64,
     pub samples: Vec<i32>,
 }
@@ -51,7 +51,7 @@ pub fn read(path: &Path, max_frames: Option<u64>) -> Result<Pcm, WavError> {
     Ok(Pcm { channels: spec.channels, rate: spec.sample_rate, width, frames, samples })
 }
 
-/// Write 16-bit samples, interleaved, as Python's `wave` writes them.
+/// Write 16-bit samples, interleaved, as a PCM WAV.
 pub fn write(path: &Path, channels: u16, rate: u32, samples: &[i16]) -> std::io::Result<()> {
     let spec = hound::WavSpec { channels, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let to_io = |e: hound::Error| match e {

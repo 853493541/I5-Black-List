@@ -1,4 +1,4 @@
-//! One copy of the app at a time (single.py): the mutex, finding this folder's other copies, dumping and
+//! One copy of the app at a time: the mutex, finding this folder's other copies, dumping and
 //! ending a stuck one, and exit_now. Only processes whose program is this folder's runtime are ended.
 
 use crate::instance::{mutex_name, PROCESSES};

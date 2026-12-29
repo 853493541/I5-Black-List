@@ -1,4 +1,4 @@
-//! The drawing pieces of ui_overlay.py: rounded boxes, the two-color brush, glows, the heart, the flowers, the
+//! The marks' drawing pieces: rounded boxes, the two-color brush, glows, the heart, the flowers, the
 //! knot, the glint and the result ring, shaded as QPainter shades them.
 
 use tiny_skia::{Color, GradientStop, LinearGradient, Path, PathBuilder, Point, RadialGradient, Rect, Shader, SpreadMode, Transform};
@@ -6,9 +6,9 @@ use tiny_skia::{Color, GradientStop, LinearGradient, Path, PathBuilder, Point, R
 use crate::canvas::Canvas;
 use crate::look::{Flower, Look};
 
-/// Room around a mark, inside its window, for its glow (_GLOW).
+/// Room around a mark, inside its window, for its glow.
 pub const GLOW: i32 = 9;
-/// A result ring, from the outside in: a gold rim, then the color (_RIM, _BAND).
+/// A result ring, from the outside in: a gold rim, then the color.
 pub const RIM: f32 = 2.4;
 pub const BAND: f32 = 4.0;
 pub const GOLD: &str = "#e4c47e";
@@ -45,7 +45,7 @@ impl RectF {
     }
 }
 
-/// Python's round(): halves to even, so sizes match the app's to the pixel.
+/// Rounds to a whole number, halves to even, so sizes stay the same to the pixel.
 pub fn py_round(v: f32) -> i32 {
     let r = v.round();
     if (v - v.trunc()).abs() == 0.5 && (r as i64) % 2 != 0 {
@@ -66,7 +66,7 @@ pub fn rgba(c: (u8, u8, u8, u8)) -> Color {
     Color::from_rgba8(c.0, c.1, c.2, c.3)
 }
 
-/// 准备案件还原 is a rounded rectangle, not a pill (_cover_radius).
+/// 准备案件还原 is a rounded rectangle, not a pill.
 pub fn cover_radius(height: i32) -> i32 {
     py_round(height as f32 * 0.14).max(4)
 }
@@ -115,7 +115,7 @@ pub fn radial(c: (f32, f32), radius: f32, stops: &[(f32, Color)]) -> Shader<'sta
     RadialGradient::new(p, p, radius, list, SpreadMode::Pad, Transform::identity()).unwrap_or(Shader::SolidColor(stops[0].1))
 }
 
-/// One color, or two (left half, right half, blended in the middle), or three (ends and middle) (_across).
+/// One color, or two (left half, right half, blended in the middle), or three (ends and middle).
 pub fn across(b: RectF, colors: &[Color]) -> Shader<'static> {
     let (l, r) = ((b.x, b.y), (b.right(), b.y));
     match colors {
@@ -126,7 +126,7 @@ pub fn across(b: RectF, colors: &[Color]) -> Shader<'static> {
     }
 }
 
-/// A soft light around a box, fading out over GLOW; in two colors, split like the ring (_glow).
+/// A soft light around a box, fading out over GLOW; in two colors, split like the ring.
 pub fn glow(canvas: &mut Canvas, b: RectF, radius: f32, colors: &[Color], round: bool) {
     for step in (1..GLOW).rev() {
         let fade = (1.0 - step as f32 / GLOW as f32).powf(1.6);
@@ -164,7 +164,7 @@ pub fn ring(canvas: &mut Canvas, cover: RectF, colors: &[Color], glows: &[Color]
     }
 }
 
-/// A heart about `size` wide, centered on (cx, cy) (_heart_path).
+/// A heart about `size` wide, centered on (cx, cy).
 pub fn heart_path(cx: f32, cy: f32, size: f32) -> Option<Path> {
     let u = size / 17.0;
     let (x0, y0) = (cx - 8.5 * u, cy - 7.5 * u);
@@ -187,7 +187,7 @@ pub fn heart_path(cx: f32, cy: f32, size: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// Five soft petals, deep at the heart and pale at the tips, in a faint glow of their own (_flower).
+/// Five soft petals, deep at the heart and pale at the tips, in a faint glow of their own.
 pub fn flower(canvas: &mut Canvas, x: f32, y: f32, r: f32, tone: Flower, turn: f32, halo: f32) {
     if r < 0.5 {
         return;
@@ -216,14 +216,14 @@ pub fn flower(canvas: &mut Canvas, x: f32, y: f32, r: f32, tone: Flower, turn: f
     canvas.local = saved;
 }
 
-/// A knot of flowers, overlapping: two of the look's first flower and two of its second (_knot).
+/// A knot of flowers, overlapping: two of the look's first flower and two of its second.
 pub fn knot(canvas: &mut Canvas, x: f32, y: f32, size: f32, halo: f32, look: &Look) {
     for (dx, dy, scale, which, turn) in [(-0.55, 0.15, 0.62, 0, 12.0), (0.5, 0.05, 0.55, 1, 40.0), (0.0, -0.35, 0.75, 0, 64.0), (0.1, 0.55, 0.38, 1, 25.0)] {
         flower(canvas, x + dx * size, y + dy * size, scale * size, look.flowers[which], turn, halo);
     }
 }
 
-/// A four-point glint with a small halo (_sparkle).
+/// A four-point glint with a small halo.
 pub fn sparkle(canvas: &mut Canvas, x: f32, y: f32, r: f32, alpha: f32) {
     if alpha <= 0.01 || r < 0.5 {
         return;

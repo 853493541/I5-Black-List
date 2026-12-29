@@ -1,4 +1,4 @@
-//! Windows Graphics Capture of one window: whether Windows would capture it (wgc.answer), and one frame of it.
+//! Windows Graphics Capture of one window: whether Windows would capture it, and one frame of it.
 //!
 //! Each `unsafe` call is a COM or Win32 call on handles made here, with a SAFETY note.
 

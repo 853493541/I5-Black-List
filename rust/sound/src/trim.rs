@@ -1,5 +1,5 @@
-//! 选择片段's data, for the UI package that draws it (ui_sound_trim.Waveform, SoundTrimDialog's rules) and the
-//! bars that move while a sound plays (ui_soundwave.SoundWave.levels). No drawing here.
+//! 选择片段's data, for the UI package that draws it (the waveform, the rules of the part chosen) and the
+//! bars that move while a sound plays. No drawing here.
 
 /// The longest part a 场景's sound keeps, the shortest the window can be made, and an arrow key's step.
 pub const LIMIT_S: f64 = 5.0;
@@ -60,7 +60,7 @@ pub enum Grip {
     Seek,
 }
 
-/// The window over the part that plays, in seconds, kept within its rules (ui_sound_trim.Waveform).
+/// The window over the part that plays, in seconds, kept within its rules.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trim {
     pub duration: f64,

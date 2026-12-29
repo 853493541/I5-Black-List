@@ -1,4 +1,4 @@
-//! 开机自动启动 (autostart.py): the current user's Run key points at the launcher with --background.
+//! 开机自动启动: the current user's Run key points at the launcher with --background.
 //! Only HKEY_CURRENT_USER is touched; nothing needs administrator rights.
 
 use std::path::Path;
@@ -6,7 +6,7 @@ use std::path::Path;
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const VALUE_NAME: &str = "BlackListDetect";
 pub const BACKGROUND: &str = "--background";
-/// The launcher's names, newest first (names.LAUNCHERS), and the one in a folder.
+/// The launcher's names, newest first, and the one in a folder.
 pub use common::names::{launcher_in, LAUNCHERS};
 
 /// The Run entry's text for a launcher.

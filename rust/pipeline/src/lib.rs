@@ -1,5 +1,5 @@
-//! pipeline: one check, from captured frames to the twelve seats with their marks (blacklist_detect/pipeline.py,
-//! the ONNX Runtime half of ocr_engine.py, the model finding of ocr_engine.model_dirs, and game_area.py).
+//! pipeline: one check, from captured frames to the twelve seats with their marks, finding the
+//! models, and where the game is on screen.
 //!
 //! # For the app, the overlay and the Python bridge
 //!
@@ -38,7 +38,7 @@ pub use spot::LobbySpot;
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// The reader could not be loaded (OcrUnavailable); its text is what the player sees.
+/// The reader could not be loaded; its text is what the player sees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unavailable;
 

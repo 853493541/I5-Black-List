@@ -1,4 +1,4 @@
-//! 哔哩哔哩直播姬 and 直播模式 (livehime.py): is 直播画面 in the stream? Read from 直播姬's own log, nothing else.
+//! 哔哩哔哩直播姬 and 直播模式: is 直播画面 in the stream? Read from 直播姬's own log, nothing else.
 //!
 //! 直播姬 (v8.2) writes `game_and_widnow_info : [...]` to its log (bililive_debug.log) when it starts, on a
 //! scene switch and when a source is added: the current scene's window and game captures, bottom to top, each
@@ -47,7 +47,7 @@ pub enum Status {
 }
 
 impl Status {
-    /// The key the Python app uses ("ok", "missing", ...).
+    /// The state's key ("ok", "missing", ...).
     pub fn key(self) -> &'static str {
         match self {
             Status::Ok => "ok",
@@ -58,7 +58,7 @@ impl Status {
         }
     }
 
-    /// The words on the panel, as livehime.WORDS has them.
+    /// The words on the panel.
     pub fn words(self) -> &'static str {
         match self {
             Status::Ok => "✓ 已连上直播姬",
@@ -96,7 +96,7 @@ pub fn unescape(part: &str) -> String {
     part.replace("#3A", ":").replace("#22", "#")
 }
 
-/// "title:class:exe" split as Python's `[*map(_unescape, parts), "", ""][:3]`.
+/// "title:class:exe" split at the colons and unescaped: "" for a missing part, parts past the third dropped.
 pub fn window_parts(text: &str) -> (String, String, String) {
     let mut parts = text.split(':').map(unescape).chain(std::iter::repeat(String::new()));
     let title = parts.next().unwrap_or_default();
@@ -104,7 +104,7 @@ pub fn window_parts(text: &str) -> (String, String, String) {
     (title, class, parts.next().unwrap_or_default())
 }
 
-/// Python's str() of a JSON value, for the few fields read as text.
+/// A JSON value as text, for the few fields read as text: `missing` when absent, null is "None", true is "True".
 pub(crate) fn py_str(value: Option<&Value>, missing: &str) -> String {
     match value {
         None => missing.to_string(),

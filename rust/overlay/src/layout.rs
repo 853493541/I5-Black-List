@@ -1,5 +1,4 @@
-//! Where the marks go for a check (ui.py _show_result, _show_panel_at, _place_beside, _show_like_card), and
-//! the one picture of all of them that the layered window shows.
+//! Where the marks go for a check, and the one picture of all of them that the layered window shows.
 
 use crate::canvas::Canvas;
 use crate::cards::{hit_card_info, like_card, like_top, Person};
@@ -7,7 +6,7 @@ use crate::marks::{badge, panel, Mode, Style};
 use crate::look::Look;
 use crate::paint::{py_round, GLOW};
 
-/// The 准备案件还原 cover reaches this far past the button on each side (_COVER_OUTSET).
+/// The 准备案件还原 cover reaches this far past the button on each side.
 pub const COVER_OUTSET: f32 = 3.0;
 /// Between the cover and the mark beside it.
 const GAP: i32 = 16;
@@ -166,7 +165,7 @@ fn logical(canvas: &Canvas) -> (i32, i32) {
     (py_round(canvas.pixmap.width() as f32 / r), py_round(canvas.pixmap.height() as f32 / r))
 }
 
-/// Beside the cover, centered on it; a mark with a glow (margin) lines up by what it draws (_place_beside).
+/// Beside the cover, centered on it; a mark with a glow (margin) lines up by what it draws.
 fn beside(cover: Rect, (w, h): (i32, i32), margin: i32, area: Rect) -> Rect {
     let mut x = cover.x + cover.w + GAP - margin;
     let mut y = cover.y + (cover.h - h).div_euclid(2);

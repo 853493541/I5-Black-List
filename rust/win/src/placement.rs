@@ -1,4 +1,4 @@
-//! Where the main window opens and what of its place is saved (ui.py MainWindow restoreGeometry / saveGeometry).
+//! Where the main window opens and what of its place is saved.
 //!
 //! Windows places a window in physical pixels; v1.0.1's record (data::store::geometry) keeps Qt's device-independent
 //! pixels, where each screen keeps its physical corner and its size is divided by its scale. The conversion and the

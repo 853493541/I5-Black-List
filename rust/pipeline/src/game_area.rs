@@ -1,4 +1,4 @@
-//! game_area.py: where the game is drawn on screen, so the border and the glow fit it. `game_rect` is plain
+//! Where the game is drawn on screen, so the border and the glow fit it. `game_rect` is plain
 //! arithmetic; the window questions are asked of Windows only (see `win32`), and elsewhere find nothing.
 
 /// How far a window's top and bottom may be from where the lobby puts the game, in the game's height, for the window
@@ -8,7 +8,7 @@ pub const FIT: f64 = 0.04;
 /// A rectangle in desktop pixels: left, top, right, bottom.
 pub type ScreenRect = [i64; 4];
 
-/// game_rect: the window under the lobby when it fits the lobby, else where the lobby puts it, inside that window.
+/// The window under the lobby when it fits the lobby, else where the lobby puts it, inside that window.
 pub fn game_rect(window: Option<ScreenRect>, estimate: Option<[f64; 4]>) -> Option<ScreenRect> {
     let Some([left, top, right, bottom]) = estimate else { return window };
     let height = bottom - top;
@@ -39,37 +39,37 @@ mod win32;
 #[cfg(windows)]
 pub use win32::{cursor_pos, exclusive_fullscreen, inner_rect_of, monitor_at, window_order, window_rect_at};
 
-/// window_order: the top-level windows, front to back (none off Windows).
+/// The top-level windows, front to back (none off Windows).
 #[cfg(not(windows))]
 pub fn window_order() -> Vec<isize> {
     Vec::new()
 }
 
-/// window_rect_at: the client area of what draws at (x, y), this app's windows passed over (none off Windows).
+/// The client area of what draws at (x, y), this app's windows passed over (none off Windows).
 #[cfg(not(windows))]
 pub fn window_rect_at(_x: i32, _y: i32, _order: &[isize], _innermost: bool) -> Option<ScreenRect> {
     None
 }
 
-/// inner_rect_of: the innermost window of hwnd's own that draws at (x, y) (none off Windows).
+/// The innermost window of hwnd's own that draws at (x, y) (none off Windows).
 #[cfg(not(windows))]
 pub fn inner_rect_of(_hwnd: isize, _x: i32, _y: i32) -> Option<ScreenRect> {
     None
 }
 
-/// monitor_at: the screen at (x, y) (none off Windows).
+/// The screen at (x, y) (none off Windows).
 #[cfg(not(windows))]
 pub fn monitor_at(_x: i32, _y: i32) -> Option<ScreenRect> {
     None
 }
 
-/// cursor_pos: where the pointer is (none off Windows).
+/// Where the pointer is (none off Windows).
 #[cfg(not(windows))]
 pub fn cursor_pos() -> Option<(i32, i32)> {
     None
 }
 
-/// exclusive_fullscreen: whether a Direct3D program holds the screen (never off Windows).
+/// Whether a Direct3D program holds the screen (never off Windows).
 #[cfg(not(windows))]
 pub fn exclusive_fullscreen() -> bool {
     false

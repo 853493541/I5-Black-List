@@ -1,4 +1,4 @@
-//! When a 场景's sound plays (ui_music.ThemeMusic): once per lobby, at the 场景's own 音量, or nothing while
+//! When a 场景's sound plays: once per lobby, at the 场景's own 音量, or nothing while
 //! muted. What plays goes to an [`Output`]; whether it is heard is the output's business (see `player`).
 
 use std::collections::BTreeSet;
@@ -86,8 +86,7 @@ impl ThemeMusic {
     }
 
     /// How many sounds were started so far, heard or not (a stop is not one): whoever started the music can tell
-    /// whether it is still theirs, or another's since (ui.py's effects_page.sounding, set False as the music becomes a
-    /// lobby's or the 场景 hotkey's).
+    /// whether it is still theirs, or another's since (a lobby's or the 场景 hotkey's).
     pub fn turn(&self) -> u64 {
         self.turn
     }

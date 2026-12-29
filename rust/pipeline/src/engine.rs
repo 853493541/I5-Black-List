@@ -1,4 +1,4 @@
-//! The ONNX Runtime half of ocr_engine.OcrEngine on onnx_ocr's models: a full read, cut lines read as they are, the
+//! The reader a check uses, on ONNX Runtime: a full read, cut lines read as they are, the
 //! lobby's own lines only, the tallest lines only, and the twelve name strips.
 
 use std::path::Path;
@@ -22,7 +22,7 @@ pub const TITLE_SHAPE: (f64, f64) = (2.0, 6.0);
 pub const LOBBY_BANDS: [((f64, f64), f64); 2] = [((0.9, 2.3), 1.1), ((6.0, 7.4), 0.9)];
 /// The check looks among more of the tallest lines than the glance.
 pub const LOBBY_TITLE_CANDIDATES: usize = 8;
-/// onnx_ocr.REC_SCORE_THRESH and LINE_BATCH.
+/// Every read is kept, however unsure; lines are recognized 16 at a time.
 const REC_SCORE_THRESH: f64 = 0.0;
 const LINE_BATCH: usize = 16;
 const NAME_BATCH: usize = 12;
@@ -42,7 +42,7 @@ pub struct Engine {
     names: Recognizer,
 }
 
-/// _as_box of a detected quad: its bounds.
+/// A detected quad's bounds.
 pub fn quad_box(quad: &Quad) -> [f64; 4] {
     let xs = quad.iter().map(|p| f64::from(p[0]));
     let ys = quad.iter().map(|p| f64::from(p[1]));
@@ -103,7 +103,7 @@ impl Engine {
         Ok((polys, crops))
     }
 
-    /// read_bgr (OnnxOcr.predict): every line, read narrowest first, kept in reading order.
+    /// Every line, read narrowest first, kept in reading order.
     pub fn read_bgr(&mut self, bgr: &Mat) -> Result<Vec<OcrLine>> {
         let (polys, crops) = self.found(bgr)?;
         let pairs: Vec<(&Mat, &Quad)> = crops.iter().zip(&polys).filter(|(c, _)| !c.empty()).collect();
@@ -123,7 +123,7 @@ impl Engine {
             .collect())
     }
 
-    /// read_crops: lines already cut out (BGR), read as they are.
+    /// Lines already cut out (BGR), read as they are.
     pub fn read_crops(&mut self, crops: &[Mat]) -> Result<Vec<Read>> {
         Ok(self.lines().read(crops)?.iter().map(clean).collect())
     }
@@ -144,7 +144,7 @@ impl Engine {
             .collect())
     }
 
-    /// read_lobby_lines: 推演成功 from the tallest few lines, then only the lines where the lobby's header and 准备就绪
+    /// 推演成功 from the tallest few lines, then only the lines where the lobby's header and 准备就绪
     /// sit under it. Empty when no title is among the tallest lines.
     pub fn read_lobby_lines(&mut self, bgr: &Mat) -> Result<Vec<OcrLine>> {
         let (polys, crops) = self.found(bgr)?;
@@ -187,7 +187,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// read_tallest_lines: every line found, only the tallest `keep` title-shaped ones read.
+    /// Every line found, only the tallest `keep` title-shaped ones read.
     pub fn read_tallest_lines(&mut self, bgr: &Mat, keep: usize) -> Result<Vec<OcrLine>> {
         let (polys, crops) = self.found(bgr)?;
         let boxes: Vec<[f64; 4]> = polys.iter().map(quad_box).collect();
@@ -200,7 +200,7 @@ impl Engine {
         Ok(self.read_some(&chosen, &boxes, &crops)?.into_iter().map(|(_, l)| l).collect())
     }
 
-    /// read_names: every name strip (RGB) in one pass.
+    /// Every name strip (RGB) in one pass.
     pub fn read_names(&mut self, strips: &[Mat]) -> Result<Vec<Read>> {
         self.names.set_batch_size(NAME_BATCH);
         ocr::rec::read_names(&mut self.names, strips)

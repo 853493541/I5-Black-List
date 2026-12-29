@@ -1,5 +1,4 @@
-//! The app's sound (blacklist_detect/ui_music.py, sound_import.py, the data of ui_sound_trim.py and
-//! ui_soundwave.py): each 嘉宾 scene's tune, when it plays and how loud, a player's own sound read and kept, and
+//! The app's sound: each 嘉宾 scene's tune, when it plays and how loud, a player's own sound read and kept, and
 //! the numbers 选择片段 draws from. Playback is rodio on Windows, decoding symphonia; nothing is heard until the
 //! app calls [`allow_sound`].
 #![forbid(unsafe_code)]

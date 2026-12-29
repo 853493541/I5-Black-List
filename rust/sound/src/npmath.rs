@@ -1,5 +1,5 @@
-//! The few numpy routines the Python sound code leans on, written to give numpy's own results: its pairwise sum
-//! (np.sum, np.mean), np.interp, np.linspace and np.rint, so the samples written match the Python app's.
+//! The few numpy routines the sound code leans on, written to give numpy's own results: its pairwise sum (np.sum,
+//! np.mean), np.interp, np.linspace and np.rint, so the samples written match those the old Python app wrote.
 
 /// numpy's pairwise summation of float64 (`pairwise_sum_DOUBLE`), as np.sum and np.mean add up an array.
 pub fn pairwise_sum(a: &[f64]) -> f64 {

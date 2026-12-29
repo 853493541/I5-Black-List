@@ -1,4 +1,4 @@
-//! The marks drawn on the game over the 黑名单 and 嘉宾 seats (blacklist_detect/ui_overlay.py).
+//! The marks drawn on the game over the 黑名单 and 嘉宾 seats.
 //!
 //! Two parts:
 //! - Platform-free: [`layout::plan`] lays the marks out for a check (the cover ring on 准备案件还原, the 黑名单 card on
@@ -13,8 +13,7 @@
 //! - `Overlay::show(game_rect, &CheckResult, &look)`: the marks for a check, over the game.
 //! - `Overlay::show_checking(button, "检查中")`: the gold block while a check runs.
 //! - `Overlay::follow(game_rect)`: the game window moved; the marks move with it (call on the 400 ms glance).
-//! - `Overlay::hide()`: the lobby is gone (the app hides the marks when the 推演成功 title leaves, as
-//!   `_hide_panel_after_title` does).
+//! - `Overlay::hide()`: the lobby is gone (the app hides the marks when the 推演成功 title leaves).
 //!
 //! Scenes that draw their own marks (演说家遇袭's claw, 竖琴清风's lyre) give a [`look::Look`] whose `marks` is
 //! their [`look::MarkHook`].

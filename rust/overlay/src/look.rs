@@ -1,5 +1,5 @@
-//! The 嘉宾 marks dressed for the scene that greets them (ui_overlay.LoveLook, LOOKS), and the hook a scene
-//! uses to draw marks of its own (演说家遇袭's claw, 竖琴清风's lyre: love_scenes `ring`, `badge`, `card`, `lead`).
+//! The 嘉宾 marks dressed for the scene that greets them, and the hook a scene
+//! uses to draw marks of its own (演说家遇袭's claw, 竖琴清风's lyre: `ring`, `badge`, `card`, `lead`).
 
 use std::fmt;
 use std::sync::Arc;
@@ -40,7 +40,7 @@ impl fmt::Debug for Look {
     }
 }
 
-/// What a scene can draw of the marks itself (ui_overlay._HOOKS and the constants `_theme` reads). Every method
+/// What a scene can draw of the marks itself. Every method
 /// has the default "not mine": the mark is drawn as the look colors it. `t` is seconds since the mark showed.
 pub trait MarkHook: Send + Sync {
     /// The 嘉宾 ring round the cover; true when drawn.
@@ -55,7 +55,7 @@ pub trait MarkHook: Send + Sync {
     fn card(&self, _canvas: &mut Canvas, _rect: RectF, _t: f32) -> bool {
         false
     }
-    /// Whether `card` draws the card (asked before layout, as `_theme(look, "card") is None` is).
+    /// Whether `card` draws the card (asked before layout).
     fn draws_card(&self) -> bool {
         false
     }
@@ -104,7 +104,7 @@ pub fn rose() -> Look {
     }
 }
 
-/// The look for a scene key, as ui_overlay.LOOKS has it; 玫瑰花边's for any other (随机, 无, a scene that
+/// The look for a scene key; 玫瑰花边's for any other (随机, 无, a scene that
 /// brings its own LOOK, which its package gives with `Look { marks, .. }`).
 pub fn look_for(key: &str) -> Look {
     match key {

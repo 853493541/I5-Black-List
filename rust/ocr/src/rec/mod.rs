@@ -1,6 +1,5 @@
-//! Name recognition: an exact port of blacklist_detect/onnx_ocr.py's TextRecognizer and of the name preparation in
-//! blacklist_detect/ocr_engine.py (prepare_name_line, prepare_name_line_plain, choose_name_read, read_names).
-//! tools/rust_golden_rec.py writes the golden data the tests compare against.
+//! Text recognition as PaddleOCR does it, and the name strips made ready for it, read, and the surer of two reads kept.
+//! The tests compare with golden data recorded from the old Python app (tools/rust_golden_rec.py).
 
 pub mod ctc;
 pub mod names;
@@ -15,5 +14,5 @@ pub use recognizer::{ocr_threads, Recognizer};
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// One read: the text and its mean character probability (as Python's float, from numpy's float32 mean).
+/// One read: the text and its mean character probability (numpy's float32 mean, widened to f64).
 pub type Read = (String, f64);

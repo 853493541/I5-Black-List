@@ -1,4 +1,4 @@
-//! Where 直播画面 draws the game (ui_stream.StreamMirror._where_livehime_has_it, _fit and to_window).
+//! Where 直播画面 draws the game.
 //!
 //! In the scene 直播姬 shows, its scene file says where it put the game's capture and 直播画面's on its canvas,
 //! so the game is drawn in 直播画面 where, through 直播画面's own capture, it lands on the game's. Where that cannot
@@ -23,8 +23,8 @@ pub struct Screen {
     pub ratio: f64,
 }
 
-/// A desktop pixel in window coordinates, with the scale of the monitor it is on (ui_overlay.native_to_logical):
-/// Qt keeps each monitor's top-left corner at its pixel position and scales only the size.
+/// A desktop pixel in window coordinates, with the scale of the monitor it is on: each monitor's
+/// top-left corner stays at its pixel position and only the size is scaled.
 pub fn native_to_logical(x: f64, y: f64, screens: &[Screen], primary_ratio: f64) -> (f64, f64, f64) {
     for s in screens {
         let ratio = if s.ratio == 0.0 { 1.0 } else { s.ratio };
@@ -54,7 +54,7 @@ pub struct Mirror {
     pub height: i64,
 }
 
-/// Python's round(value, digits): correctly rounded, ties to even.
+/// `value` rounded to `digits` decimals: correctly rounded from its exact binary value, ties to even.
 pub fn py_round(value: f64, digits: usize) -> f64 {
     format!("{value:.digits$}").parse().unwrap_or(value)
 }

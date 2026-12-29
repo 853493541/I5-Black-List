@@ -1,14 +1,14 @@
-//! Where a scene plays: love_scenes.Stage and the gap LoveBorder.play leaves round the button.
+//! Where a scene plays: the Stage and the gap left round the button.
 
 /// x, y, w, h in the border window's own points (QRectF's order).
 pub type Rect = [f64; 4];
 /// x, y.
 pub type Pt = [f64; 2];
 
-/// love_scenes.DESIGN: the lobby size the scenes were drawn at.
+/// The lobby size the scenes were drawn at.
 pub const DESIGN: [f64; 2] = [1635.0, 848.0];
 
-/// Where a scene plays, in the border window's own points (love_scenes.Stage).
+/// Where a scene plays, in the border window's own points.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stage {
     pub width: f64,
@@ -61,10 +61,10 @@ impl Stage {
     }
 }
 
-/// A rectangle on the desktop in whole pixels, x, y, w, h (QRect).
+/// A rectangle on the desktop in whole pixels, x, y, w, h.
 pub type ScreenRect = [i32; 4];
 
-/// What LoveBorder.play is given: the game's screen, the button and its marks to leave bare, the 嘉宾
+/// What a play is given: the game's screen, the button and its marks to leave bare, the 嘉宾
 /// heart and the names, all on the desktop.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Placement {
@@ -104,7 +104,7 @@ impl Placement {
     }
 }
 
-/// love_scenes.sample_stage: the fake-name sample lobby's stage, its button and the heart beside it.
+/// The fake-name sample lobby's stage, its button and the heart beside it.
 pub fn sample_stage(width: f64, height: f64) -> Stage {
     let s = width / DESIGN[0];
     let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];

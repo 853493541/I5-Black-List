@@ -8,15 +8,15 @@ use crate::geom::Stage;
 
 /// A 嘉宾 scene: made once for a stage, then asked for its shapes at t seconds into its play.
 ///
-/// Frames are `scenes::prim::Frame`s: shapes the GPU shades pixel by pixel, in the Python painter's
-/// order. A whole-frame picture on layer 0 is the lobby (shown only in previews; over the game it is
+/// Frames are `scenes::prim::Frame`s: shapes the GPU shades pixel by pixel, in painting
+/// order, back to front. A whole-frame picture on layer 0 is the lobby (shown only in previews; over the game it is
 /// left out, the game itself shows through), layer 1 is the scene's still picture from `still`, drawn
-/// once per stage (the Python scenes' cached Wash).
+/// once per stage.
 ///
-/// Randomness is the Python scene's own: each scene seeds `scenes::pyrand::PyRandom` with the seeds its
-/// Python module uses, so stars and dust sit where they do in Python; no seed is passed in.
+/// Randomness is the scene's own: each seeds `scenes::pyrand::PyRandom` with fixed seeds, so stars and dust sit
+/// in the same places in every play; no seed is passed in.
 pub trait Scene {
-    /// Its length in seconds (the module's DURATION).
+    /// Its length in seconds.
     fn duration(&self) -> f64;
     /// The still picture shown through layer-1 pictures, drawn once; None for a scene without one.
     fn still(&self) -> Option<Frame> {
@@ -87,7 +87,7 @@ impl MakeScene for Stars {
     }
 }
 
-/// Every scene key (love_scenes.SCENES).
+/// Every scene key.
 pub const KEYS: [&str; 11] = ["classic", "lace", "stars", "ice", "cyber", "neon", "angel", "equation", "fluffy", "claw", "lyre"];
 
 /// The scene with this key made for a stage, its pictures baked (heavy for claw and lyre: call it off the

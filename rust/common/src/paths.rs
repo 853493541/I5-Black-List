@@ -1,9 +1,9 @@
-//! paths.py: where the lists and settings live, the environment a started program gets, and the OCR's threads.
+//! Where the lists and settings live, the environment a started program gets, and the OCR's threads.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// The data folder's name in %APPDATA% (the Python app's and every release's).
+/// The data folder's name in %APPDATA% (the old Python app's too, and every release's).
 pub const FOLDER_NAME: &str = "BlackListDetect";
 static FOLDER: OnceLock<&'static str> = OnceLock::new();
 
@@ -19,7 +19,7 @@ pub fn folder_name() -> &'static str {
 }
 
 /// Where the data folders live: Windows %APPDATA%, elsewhere the XDG config dir. `windows` and `var` stand for
-/// sys.platform and os.environ, so both sides are testable anywhere.
+/// the system and its environment variables, so both sides are testable anywhere.
 pub fn base_dir_for(windows: bool, var: impl Fn(&str) -> Option<String>, home: &Path) -> PathBuf {
     let set = |name: &str| var(name).filter(|v| !v.is_empty());
     if windows {
@@ -29,7 +29,7 @@ pub fn base_dir_for(windows: bool, var: impl Fn(&str) -> Option<String>, home: &
     }
 }
 
-/// paths.app_dir: Windows %APPDATA%\BlackListDetect, elsewhere the XDG config dir.
+/// The data folder: Windows %APPDATA%\BlackListDetect, elsewhere the XDG config dir.
 pub fn app_dir_for(windows: bool, var: impl Fn(&str) -> Option<String>, home: &Path) -> PathBuf {
     base_dir_for(windows, var, home).join(folder_name())
 }
@@ -40,22 +40,22 @@ pub fn base_dir() -> PathBuf {
     base_dir_for(cfg!(windows), |name| std::env::var(name).ok(), &home)
 }
 
-/// paths.app_dir for this PC.
+/// `app_dir_for` this PC.
 pub fn app_dir() -> PathBuf {
     base_dir().join(folder_name())
 }
 
-/// paths.custom_sound_dir: the player's own 场景 sounds.
+/// The player's own 场景 sounds.
 pub fn custom_sound_dir(root: &Path) -> PathBuf {
     root.join("custom_sounds")
 }
 
-/// paths._NOT_INHERITED: set for this process only. Paddle's OMP_NUM_THREADS=1 left a child's OCR one core.
+/// Not passed on to a child: set for this process only. Paddle's OMP_NUM_THREADS=1 left a child's OCR one core.
 const NOT_INHERITED: [&str; 1] = ["OMP_NUM_THREADS"];
-/// paths._NOT_INHERITED_PREFIX: Intel OpenMP's marker that it is loaded.
+/// Not passed on either: Intel OpenMP's marker that it is loaded.
 const NOT_INHERITED_PREFIX: &str = "__KMP_REGISTERED_LIB_";
 
-/// paths.child_env over the given variables: all but this process's own OCR settings.
+/// Of the given variables, all but this process's own OCR settings.
 pub fn child_env_from(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
     vars.into_iter()
         .filter(|(key, _)| {
@@ -65,20 +65,20 @@ pub fn child_env_from(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(
         .collect()
 }
 
-/// paths.child_env: this process's environment for a program it starts, the next copy of the app above all.
+/// This process's environment for a program it starts, the next copy of the app above all.
 /// Give it to `Command::env_clear().envs(..)`.
 pub fn child_env() -> Vec<(String, String)> {
     child_env_from(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))))
 }
 
-/// paths.ocr_threads(cores): one thread per core, as Intel advises for oneDNN, 2 to 8. Never 1 (5 times slower);
+/// One thread per core, as Intel advises for oneDNN, 2 to 8. Never 1 (5 times slower);
 /// past 8, a check beside a game got slower.
 pub fn ocr_threads_for(cores: usize) -> usize {
     cores.clamp(2, 8)
 }
 
-/// The OCR's threads on this PC: PADDLE_PDX_CPU_NUM_THREADS when it sets a count (the app sets it from
-/// paths.ocr_threads), else paths.ocr_threads() over the physical cores.
+/// The OCR's threads on this PC: PADDLE_PDX_CPU_NUM_THREADS when it sets a count (the app sets it itself),
+/// else `ocr_threads_for` the physical cores.
 pub fn ocr_threads() -> usize {
     match std::env::var("PADDLE_PDX_CPU_NUM_THREADS").ok().and_then(|v| v.parse::<usize>().ok()) {
         Some(count) if count > 0 => count,

@@ -1,6 +1,6 @@
 //! The tray icon picture: blacklist_detect/assets/app.ico, built into the program, and the size picked from it.
 
-/// app.ico, the file Python's `_icon()` loads.
+/// app.ico, the app's icon file.
 pub const APP_ICO: &[u8] = include_bytes!("../../../../blacklist_detect/assets/app.ico");
 
 /// One picture in an .ico file.

@@ -1,5 +1,5 @@
-//! TextRecognizer of blacklist_detect/onnx_ocr.py: resize and normalise each line, pad a batch to its widest line,
-//! run the model on ONNX Runtime, CTC-decode. Session settings as onnx_ocr.session().
+//! PaddleOCR's text recognizer: resize and normalise each line, pad a batch to its widest line,
+//! run the model on ONNX Runtime, CTC-decode.
 
 use std::path::Path;
 
@@ -15,7 +15,7 @@ use serde::Deserialize;
 use super::prepare::bytes;
 use super::{ctc, Read, Result};
 
-/// Threads like paths.ocr_threads: one per physical core, 2 to 8, unless PADDLE_PDX_CPU_NUM_THREADS sets a count.
+/// Threads: one per physical core, 2 to 8, unless PADDLE_PDX_CPU_NUM_THREADS sets a count.
 pub use common::paths::ocr_threads;
 
 #[derive(Deserialize)]
@@ -86,7 +86,7 @@ impl Recognizer {
         Ok(out)
     }
 
-    /// read_batch: each line resized and normalised, padded with zeros on the right to the widest, run together.
+    /// Each line resized and normalised, padded with zeros on the right to the widest, run together.
     pub fn read_batch(&mut self, images: &[Mat]) -> Result<Vec<Read>> {
         if images.is_empty() {
             return Ok(Vec::new());
@@ -108,7 +108,7 @@ impl Recognizer {
         Ok(ctc::decode(preds, steps, classes, &self.characters))
     }
 
-    /// resize_norm (OCRReisizeNormImg): height 48, width by the line's own shape (at most 3200), values to [-1, 1],
+    /// PaddleOCR's OCRReisizeNormImg: height 48, width by the line's own shape (at most 3200), values to [-1, 1],
     /// laid out CHW and padded with zeros to the line's width. Returns the data and that width.
     pub fn resize_norm(&self, img: &Mat) -> Result<(Vec<f32>, usize)> {
         let [channels, height, width] = self.image_shape;

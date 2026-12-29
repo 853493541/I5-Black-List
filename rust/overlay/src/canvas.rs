@@ -44,7 +44,7 @@ impl Canvas {
         self.pixmap.stroke_path(path, &paint, &stroke, t, self.clip.as_ref());
     }
 
-    /// Only inside `path` from now on (the window's shape, ui_overlay.LobbyPanel._mask_pill).
+    /// Only inside `path` from now on (the window's shape).
     pub fn clip_to(&mut self, path: &Path) {
         let mut mask = Mask::new(self.pixmap.width(), self.pixmap.height()).expect("mask size");
         mask.fill_path(path, FillRule::Winding, true, Transform::from_scale(self.ratio, self.ratio));

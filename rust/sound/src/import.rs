@@ -1,13 +1,13 @@
-//! A player's own sound, read once as it is chosen (sound_import.decode): mono 16-bit at 44.1 kHz, at most
-//! MAX_DECODE_S of it. WAV is read as Python's `wave` reads it, sample for sample; everything else goes through
-//! symphonia, bundled, where Python handed it to Windows' own decoders through Qt (see `FILTER` for the gaps).
+//! A player's own sound, read once as it is chosen: mono 16-bit at 44.1 kHz, at most
+//! MAX_DECODE_S of it. Integer PCM WAV is read here, sample for sample; everything else goes through
+//! symphonia, bundled, not Windows' own decoders (see `UNDECODED` for the gaps).
 
 use std::path::Path;
 
 use crate::npmath::{interp_unit, to_i16_f32};
 use crate::wav::{self, WavError};
 
-/// What the 上传 file dialog offers (sound_import.FILTER).
+/// What the 上传 file dialog offers.
 pub const FILTER: &str = "*.mp3 *.m4a *.aac *.mp4 *.mov *.wav *.flac *.wma *.webm *.mkv *.amr";
 /// Offered, but symphonia has no decoder for them: they are refused with 这个文件放不了 (Windows decoded them).
 pub const UNDECODED: [&str; 2] = ["wma", "amr"];
@@ -17,11 +17,11 @@ pub const RATE: u32 = 44100;
 /// The most of a file read: a longer one is read this far, and flagged (Decoded::cut).
 pub const MAX_DECODE_S: u32 = 600;
 
-/// Why a file cannot be used. `Player`'s message is for the player, word for word the Python app's.
+/// Why a file cannot be used. `Player`'s message is for the player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportError {
     Player(&'static str),
-    /// Not a scene key (a caller's mistake, Python's ValueError).
+    /// Not a scene key (a caller's mistake).
     NotAKey(String),
 }
 
@@ -83,7 +83,7 @@ pub fn decode(source: &Path) -> Result<Decoded, ImportError> {
     Ok(Decoded { seconds: samples.len() as f64 / f64::from(RATE), samples, name, cut })
 }
 
-/// An integer PCM WAV, 8 to 32 bits, any rate and channels (sound_import._read_wav).
+/// An integer PCM WAV, 8 to 32 bits, any rate and channels.
 fn read_wav(source: &Path) -> Result<(Vec<i16>, bool), WavError> {
     let pcm = wav::read(source, None)?;
     if pcm.width > 4 || pcm.channels < 1 || pcm.rate < 1000 {
@@ -104,7 +104,7 @@ fn read_wav(source: &Path) -> Result<(Vec<i16>, bool), WavError> {
     Ok((resample(&mono, pcm.rate), pcm.frames > wanted))
 }
 
-/// Interleaved float samples, the channels mixed into one, as int16 (sound_import._to_mono).
+/// Interleaved float samples, the channels mixed into one, as int16.
 pub fn to_mono(samples: &[f32], channels: usize) -> Vec<i16> {
     if channels <= 1 {
         return samples.iter().map(|&v| to_i16_f32(v * 32768.0)).collect();
@@ -118,7 +118,7 @@ pub fn to_mono(samples: &[f32], channels: usize) -> Vec<i16> {
         .collect()
 }
 
-/// int16 samples at rate, at RATE: straight lines between them (sound_import._resample).
+/// int16 samples at rate, at RATE: straight lines between them.
 pub fn resample(samples: &[i16], rate: u32) -> Vec<i16> {
     if rate == RATE || samples.is_empty() {
         return samples.to_vec();

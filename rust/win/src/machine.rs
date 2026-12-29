@@ -1,5 +1,5 @@
-//! What the computer is, for the diagnostics report (diagnostics.machine_line, screens_line, power_note,
-//! CpuWindow, desktop and _short_name). Plain values out: `data::diag` turns them into the report's words.
+//! What the computer is, for the diagnostics report: the machine, its screens, power, CPU use and
+//! desktop. Plain values out: `data::diag` turns them into the report's words.
 //! Each `unsafe` block is one Win32 call on memory this function owns.
 
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetThreadDpiAwarenessContext, 
 
 const CURRENT_VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
-/// The computer's facts, read as diagnostics.py reads them (see `data::diag::Machine` for each field's meaning).
+/// The computer's facts (see `data::diag::Machine` for each field's meaning).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Facts {
     pub cpu: String,

@@ -1,5 +1,5 @@
-//! Pixel work done by hand to match the Python app: PIL's gray thumbnail of the title (pipeline._thumb) and
-//! layout.snap_button_box, which moves the guessed button box onto the pale button.
+//! Pixel work done by hand: the title's gray thumbnail, equal to PIL's (the Python imaging library), and
+//! `snap_button_box`, which moves the guessed button box onto the pale button.
 
 use lobby::PxBox;
 
@@ -89,7 +89,7 @@ pub fn luma(rgb: [u8; 3]) -> u8 {
     ((u32::from(rgb[0]) * 19595 + u32::from(rgb[1]) * 38470 + u32::from(rgb[2]) * 7471 + 0x8000) >> 16) as u8
 }
 
-/// _thumb: the box cut out (at least one pixel), gray, resized to `size`, as floats.
+/// The box cut out (at least one pixel), gray, resized to `size`, as floats.
 pub fn thumb(px: &Pixels, bbox: &[f64; 4], size: (usize, usize)) -> Vec<f32> {
     let [left, top, right, bottom] = bbox.map(crate::image::py_round);
     let clip = |v: i64, max: usize| v.clamp(0, max as i64) as usize;
@@ -131,7 +131,7 @@ fn median(values: &[i64]) -> f64 {
 pub const SNAP_WIDTH_GATE: f64 = 0.06;
 pub const SNAP_HEIGHT_GATE: f64 = 0.08;
 
-/// snap_button_box: the guessed 准备案件还原 box moved onto the pale button in this capture.
+/// The guessed 准备案件还原 box moved onto the pale button in this capture.
 pub fn snap_button_box(px: &Pixels, predicted: Option<PxBox>) -> Option<PxBox> {
     let [left, top, right, bottom] = predicted?;
     let (width, height) = (right - left, bottom - top);

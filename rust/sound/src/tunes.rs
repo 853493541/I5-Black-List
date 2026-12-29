@@ -1,5 +1,5 @@
-//! Each 嘉宾 scene's own sound (ui_music.TUNES) and how a tune is made quieter, cut short or started part way
-//! (ui_music.scaled_tune), here in memory rather than as a copy on disk: rodio plays samples, not only files.
+//! Each 嘉宾 scene's own sound and how a tune is made quieter, cut short or started part way,
+//! in memory rather than as a copy on disk: rodio plays samples, not only files.
 
 use std::path::{Path, PathBuf};
 
@@ -126,7 +126,7 @@ pub fn render(path: &Path, volume: i32, seconds: Option<f64>, start: f64) -> Opt
     Some(Clip { channels, rate: rate_hz, samples: samples.into_iter().map(to_i16).collect() })
 }
 
-/// How long a tune plays, in seconds: 0 for none, or one that cannot be read (ui_music.tune_seconds).
+/// How long a tune plays, in seconds: 0 for none, or one that cannot be read.
 pub fn tune_seconds(path: Option<&Path>) -> f64 {
     let Some(path) = path else { return 0.0 };
     if is_ogg(path) {

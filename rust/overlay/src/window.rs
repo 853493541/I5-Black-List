@@ -336,7 +336,7 @@ impl Overlay {
         Ok(true)
     }
 
-    /// Marks that move drawn at this moment (ui_overlay: the glint's 1.6 s loop, _MarkClock's 33 ms repaint), where
+    /// Marks that move drawn at this moment (the glint's 1.6 s loop, a repaint every 33 ms), where
     /// the game is now. Call it on the app's timer; marks that do not move are left as they are.
     pub fn step(&mut self) -> Result<()> {
         let (Some(moving), Some((_, now))) = (self.moving.as_mut(), self.shown) else { return Ok(()) };
@@ -431,7 +431,7 @@ impl Overlay {
     }
 }
 
-/// The red glow round the game's screen while 黑名单 players are shown (ui_alert.AlertGlow): painted once, faded in,
+/// The red glow round the game's screen while 黑名单 players are shown: painted once, faded in,
 /// then breathing; it leaves with a fade. Shown before the marks, so the ring and the cards stay over it.
 pub struct Glow {
     window: LayeredWindow,

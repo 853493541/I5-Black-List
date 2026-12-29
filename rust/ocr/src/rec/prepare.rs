@@ -1,4 +1,4 @@
-//! The name strip made ready for the recognizer, as blacklist_detect/ocr_engine.py does it: prepare_name_line (the
+//! The name strip made ready for the recognizer: prepare_name_line (the
 //! name's own band, doubled, contrast raised, inverted) and prepare_name_line_plain (the whole strip at height 48,
 //! sharpened). Both take the strip as RGB and return BGR, white text on dark turned to dark on white.
 
@@ -24,7 +24,7 @@ pub fn mat_from(rows: i32, cols: i32, typ: i32, data: &[u8]) -> Result<Mat> {
     Ok(mat)
 }
 
-/// _bottom_text_band: the rows of the name line. The portrait above it is bright too, so the first bright rows are
+/// The rows of the name line. The portrait above it is bright too, so the first bright rows are
 /// not the name: the last run of inked rows is, with runs above it at most 6 rows away.
 pub fn bottom_text_band(rgb: &Mat) -> Result<Mat> {
     let (rows, cols) = (rgb.rows() as usize, rgb.cols() as usize);
@@ -129,14 +129,14 @@ fn gray_of(rgb: &Mat) -> Result<Mat> {
     Ok(gray)
 }
 
-/// prepare_name_line: tighten to the name line, enlarge twice, raise contrast. Returns BGR.
+/// Tighten to the name line, enlarge twice, raise contrast. Returns BGR.
 pub fn prepare_name_line(rgb: &Mat) -> Result<Mat> {
     let band = bottom_text_band(rgb)?;
     let enlarged = resize_cubic(&band, 1.max(band.cols() * 2), 1.max(band.rows() * 2))?;
     stretch_invert(&gray_of(&enlarged)?, 5.0, 98.0, [10, 10, 10, 10])
 }
 
-/// prepare_name_line_plain: the same strip at the recognizer's height, sharpened, without cutting a band out of it.
+/// The same strip at the recognizer's height, sharpened, without cutting a band out of it.
 pub fn prepare_name_line_plain(rgb: &Mat) -> Result<Mat> {
     let (height, width) = (rgb.rows(), rgb.cols());
     if height < 2 || width < 2 {

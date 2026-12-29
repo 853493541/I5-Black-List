@@ -1,11 +1,11 @@
-//! The lines of 直播姬's log that say what its canvas is (livehime_layout._read and its patterns, matched by hand
-//! as Python's `re` matches them).
+//! The lines of 直播姬's log that say what its canvas is, matched by hand.
 
 #![forbid(unsafe_code)]
 
 use super::layout::Studio;
 
-/// Python's str.splitlines(): every line break Python knows, no empty line after a last break.
+/// The text's lines, cut at every line break: \n, \r, \r\n, U+000B, U+000C, U+001C to U+001E, U+0085, U+2028 and U+2029.
+/// No empty line after a last break.
 pub fn splitlines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut start = 0;
