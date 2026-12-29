@@ -1,4 +1,4 @@
-//! neon.py's own 嘉宾 marks for the overlay: a magenta neon tube bent round the button with electrodes and clips,
+//! 霓虹都市's own 嘉宾 marks for the overlay: a magenta neon tube bent round the button with electrodes and clips,
 //! stuttering on and humming; a cyan neon star on a smoked acrylic plate; a wet glass billboard with city lights
 //! blurred in it, beaded with rain, a drop now and then running down, its tube and the cyan diamond on its plate
 //! flickering on; a lit cyan diamond before each name.
@@ -32,7 +32,7 @@ pub struct NeonMarks {
     made: Made<Vec<Pixmap>>,
 }
 
-/// The overlay's look for 霓虹: neon.LOOK, its marks drawn by `NeonMarks`.
+/// The overlay's look for 霓虹; its marks drawn by `NeonMarks`.
 pub fn look() -> Look {
     Look {
         key: "neon",
@@ -64,7 +64,7 @@ fn size_of(rect: RectF, scale: f64) -> (usize, usize) {
     ((f64::from(rect.w) * scale).ceil().max(1.0) as usize, (f64::from(rect.h) * scale).ceil().max(1.0) as usize)
 }
 
-/// _baked: what `draw` paints over `rect`, as a picture of `scale` pixels to the point.
+/// What `draw` paints over `rect`, as a picture of `scale` pixels to the point.
 fn baked(rect: RectF, scale: f64, draw: impl FnOnce(&mut Canvas)) -> Option<Pixmap> {
     let (w, h) = size_of(rect, scale);
     let (sx, sy) = (w as f32 / rect.w, h as f32 / rect.h);
@@ -73,7 +73,7 @@ fn baked(rect: RectF, scale: f64, draw: impl FnOnce(&mut Canvas)) -> Option<Pixm
     Some(c.pixmap)
 }
 
-/// _over: what the strokes paint in white over `rect`, 0..1 per pixel.
+/// What the strokes paint in white over `rect`, 0..1 per pixel.
 fn over(rect: RectF, scale: f64, marks: &[(&Path, Stroke)]) -> Grid {
     let (w, h) = size_of(rect, scale);
     let (sx, sy) = (w as f32 / rect.w, h as f32 / rect.h);
@@ -92,7 +92,7 @@ fn pen_on(c: &mut Canvas, path: &Path, color: Color, pen: &Stroke) {
     c.pixmap.stroke_path(path, &paint, pen, at, c.clip.as_ref());
 }
 
-/// _mark_glow: the bloom of a mark's tube, per pixel; `spread` its reach, fading out over `fade` points toward
+/// The bloom of a mark's tube, per pixel; `spread` its reach, fading out over `fade` points toward
 /// the picture's edges so they never cut it off.
 fn mark_glow(rect: RectF, scale: f64, tube: &Path, width: f64, tint: &str, spread: f64, fade: f64) -> Option<Pixmap> {
     let core = over(rect, scale, &[(tube, round_pen(width))]);
@@ -113,13 +113,13 @@ fn mark_glow(rect: RectF, scale: f64, tube: &Path, width: f64, tint: &str, sprea
     pixmap(glow(w, h, &light))
 }
 
-/// _tube: a lit neon tube along path, `width` wide: its coloured glass, then its white-hot middle.
+/// A lit neon tube along path, `width` wide: its coloured glass, then its white-hot middle.
 fn tube(c: &mut Canvas, path: &Path, tint: &str, level: f64, width: f64) {
     pen_on(c, path, rgba(rgb(tint), 0.5 * level), &round_pen(width));
     pen_on(c, path, rgba(mix(tint, "#ffffff", 0.75), 0.95 * level), &round_pen(width * 3.0 / 7.0));
 }
 
-/// _unlit: a neon tube switched off: pale glass, a highlight along its top.
+/// A neon tube switched off: pale glass, a highlight along its top.
 fn unlit(c: &mut Canvas, path: &Path, width: f64) {
     pen_on(c, path, col("#6a5a80", 0.55), &round_pen(width));
     if let Some(up) = path.clone().transform(Transform::from_translate(0.0, (-width * 0.18) as f32)) {
@@ -127,7 +127,7 @@ fn unlit(c: &mut Canvas, path: &Path, width: f64) {
     }
 }
 
-/// _metal: a little piece of dark metal, lit from above.
+/// A little piece of dark metal, lit from above.
 fn metal(c: &mut Canvas, x: f64, y: f64, w: f64, h: f64, radius: f64) {
     if let Some(piece) = kit::rounded(RectF::new(x as f32, y as f32, w as f32, h as f32), radius) {
         kit::fill(c, &piece, Shader::SolidColor(col("#2c2540", 1.0)));
@@ -138,7 +138,7 @@ fn metal(c: &mut Canvas, x: f64, y: f64, w: f64, h: f64, radius: f64) {
     }
 }
 
-/// _flick: how lit a mark's tube is, t seconds after the mark showed: stuttering on at `on`, then humming, and once a
+/// How lit a mark's tube is, t seconds after the mark showed: stuttering on at `on`, then humming, and once a
 /// period stuttering again, as a tired tube does.
 fn flick(t: f64, on: f64, period: f64) -> f64 {
     let age = t - on;
@@ -189,7 +189,7 @@ fn ring_path(cover: RectF) -> Option<(Path, [f64; 2], [f64; 4])> {
     Some((pb.finish()?, ends, [left, top, right, bottom]))
 }
 
-/// _ring_art: the button's neon tube, held by clips: pictures of it off, lit with its bloom, and its hardware.
+/// The button's neon tube, held by clips: pictures of it off, lit with its bloom, and its hardware.
 fn ring_art(cover: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     let area = adjusted(cover, -ROOM as f32, -ROOM as f32, ROOM as f32, ROOM as f32);
     let width = 3.0;
@@ -220,7 +220,7 @@ fn ring_art(cover: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     Some(vec![off, lit, hardware])
 }
 
-/// _star_path: a five-pointed star round `at`.
+/// A five-pointed star round `at`.
 fn star_path(at: Pt, r: f64, inner: f64) -> Option<Path> {
     let points: Vec<(f64, f64)> = (0..10)
         .map(|i| {
@@ -232,7 +232,7 @@ fn star_path(at: Pt, r: f64, inner: f64) -> Option<Path> {
     kit::polygon(&points)
 }
 
-/// _plate: a dark sign plate over `area`, per pixel: smoked violet acrylic with a faint grain and sheen, a lit bevel
+/// A dark sign plate over `area`, per pixel: smoked violet acrylic with a faint grain and sheen, a lit bevel
 /// along its top left and a dark one at its bottom right.
 fn plate(area: RectF, rect: RectF, scale: f64, radius: f64) -> Option<Pixmap> {
     let (w, h) = size_of(area, scale);
@@ -252,7 +252,7 @@ fn plate(area: RectF, rect: RectF, scale: f64, radius: f64) -> Option<Pixmap> {
             let y = f64::from(area.y) + (yi as f64 + 0.5) * f64::from(area.h) / h as f64;
             let v = ((y - rt) / rh).clamp(0.0, 1.0) as f32;
             let sheen = (-(((x - rl) * 0.55 + (y - rt) - rh * 0.32) / (rh * 0.16)).powi(2)).exp() as f32;
-            // np.roll: the pixel k up and left of this one, or k down and right, wrapping round.
+            // The pixel k up and left of this one, or k down and right, wrapping round.
             let lit = (m[i] - at((xi + w - k % w) % w, (yi + h - k % h) % h)).clamp(0.0, 1.0);
             let shade = (m[i] - at((xi + k) % w, (yi + k) % h)).clamp(0.0, 1.0);
             std::array::from_fn(|c| {
@@ -265,7 +265,7 @@ fn plate(area: RectF, rect: RectF, scale: f64, radius: f64) -> Option<Pixmap> {
     pixmap(picture(w, h, &color, &alpha))
 }
 
-/// _badge_art: the neon star sign, a dark plate with four screws and a cyan star tube on it: pictures of the plate,
+/// The neon star sign, a dark plate with four screws and a cyan star tube on it: pictures of the plate,
 /// the tube off, and the tube lit with its bloom.
 fn badge_art(b: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     let area = adjusted(b, -ROOM as f32, -ROOM as f32, ROOM as f32, ROOM as f32);
@@ -295,7 +295,7 @@ fn badge_art(b: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     Some(vec![plated, off, lit])
 }
 
-/// _drops: raindrops beaded on glass, shaded per pixel into `color` (a picture of `rect`): each a little lens, dark
+/// Raindrops beaded on glass, shaded per pixel into `color` (a picture of `rect`): each a little lens, dark
 /// at its top edge, bright at its bottom where the light comes through, a sharp highlight up and left, and a faint
 /// shadow ring round it.
 fn drops(color: &mut Light, w: usize, h: usize, rect: RectF, beads: &[(f64, f64, f64)], scale: f64) {
@@ -334,7 +334,7 @@ fn diamond(at: Pt, half_width: f64, half_height: f64) -> PathBuilder {
     pb
 }
 
-/// _card_art: the billboard, wet smoked glass per pixel with city lights blurred in it, raindrops beaded on it and two
+/// The billboard, wet smoked glass per pixel with city lights blurred in it, raindrops beaded on it and two
 /// clear runs where drops slid down; its magenta tube off and lit with its bloom; and the little plate on its top edge
 /// with a cyan diamond lit with its bloom.
 fn card_art(rect: RectF, scale: f64) -> Option<Vec<Pixmap>> {
@@ -434,7 +434,7 @@ fn card_art(rect: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     Some(vec![glass, off, lit, sign])
 }
 
-/// _bead: one raindrop on the glass, a picture to slide down it, and its size in points.
+/// One raindrop on the glass, a picture to slide down it, and its size in points.
 fn bead(scale: f64) -> Option<Vec<Pixmap>> {
     let r = 2.2;
     let rect = RectF::new((-r * 1.6) as f32, (-r * 1.6) as f32, (r * 3.2) as f32, (r * 3.2) as f32);

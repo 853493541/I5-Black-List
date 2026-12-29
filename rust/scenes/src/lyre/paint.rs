@@ -1,6 +1,6 @@
-//! One frame of 竖琴清风 as a list of things to lay on, in lyre.py's paint order: pictures (each with
-//! the transform the Python painter has for it, its opacity and the clip it is drawn through) and soft
-//! dots. Clips (the current and the strands drawing themselves in) are worked out on the CPU per frame.
+//! One frame of 竖琴清风 as a list of things to lay on, from back to front: pictures (each with its
+//! transform, its opacity and the clip it is drawn through) and soft dots. Clips (the current and the
+//! strands drawing themselves in) are worked out on the CPU per frame.
 
 use super::art::{Art, Laid, FEATHERS, RELEASED, SEEDS, SPRIG, BUDS};
 use super::img::Map;
@@ -62,7 +62,7 @@ impl P<'_> {
             self.f.items.push(Item::Dot { x, y, r, color, alpha: alpha.min(1.0) });
         }
     }
-    /// _place: centred on (x, y), turned and squashed, px pixels a point.
+    /// A picture centred on (x, y), turned and squashed, px pixels a point.
     #[allow(clippy::too_many_arguments)]
     fn place(&mut self, id: usize, x: f64, y: f64, a: f64, sx: f64, sy: f64, alpha: f64, px: f64) {
         if alpha <= 0.01 {
@@ -78,7 +78,7 @@ impl P<'_> {
             self.place(if flip > 0.0 { pair[0] } else { pair[1] }, x, y, a, 1.0, flip, alpha, px);
         }
     }
-    /// _sat: the middle of its bottom on the base transform's (0, 0).
+    /// A picture standing with the middle of its bottom on the base transform's (0, 0).
     fn sat(&mut self, id: usize, base: Aff, alpha: f64) {
         if alpha <= 0.01 {
             return;
@@ -117,7 +117,7 @@ impl P<'_> {
     }
 }
 
-/// The area within wide / 2 of a line (_along_path), as a screen clip.
+/// The area within wide / 2 of a line, as a screen clip.
 fn along(points: &[[f64; 2]], wide: f64, cap: Cap, dy: f64, w: usize, h: usize) -> Map {
     let step = (points.len() / 400).max(1);
     let mut line: Vec<[f64; 2]> = points.iter().step_by(step).map(|p| [p[0], p[1] + dy]).collect();
@@ -132,7 +132,7 @@ fn along(points: &[[f64; 2]], wide: f64, cap: Cap, dy: f64, w: usize, h: usize) 
     out
 }
 
-/// The current part drawn, square by square as lyre.py shows it: a square whose nearby points are all drawn
+/// The current part drawn, square by square: a square whose nearby points are all drawn
 /// shows whole, one whose first is not yet drawn shows nothing, the rest through the drawn stretches.
 fn tile_clip(art: &Art, n: usize, w: usize, h: usize) -> Map {
     let mut out = Map::new(w, h, 0.0);

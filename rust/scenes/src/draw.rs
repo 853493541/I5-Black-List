@@ -1,4 +1,4 @@
-//! What the scenes draw with, as love_scenes/draw.py has it: easing, colors, hearts and paths.
+//! What the scenes draw with: easing, colors, hearts and paths.
 
 pub type Pt = [f64; 2];
 
@@ -34,7 +34,7 @@ pub fn hex(color: &str) -> [f32; 3] {
     [((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0]
 }
 
-/// draw.mix: each channel rounded to a byte, as QColor keeps it.
+/// Two colors mixed, each channel rounded to a byte.
 pub fn mix(a: &str, b: &str, k: f64) -> [f32; 3] {
     let (ca, cb) = (hex(a), hex(b));
     let k = clamp(k) as f32;

@@ -1,5 +1,5 @@
-//! The lyre Der Frühling (斐林) shaded per pixel, its strummed aura and a ringing string (lyre.py's
-//! _lyre_parts, _lyre_image, _aura, _string_glow). Drawn in the reference picture's pixels ("ref").
+//! The lyre Der Frühling (斐林) shaded per pixel, its strummed aura and a ringing string.
+//! Drawn in the reference picture's pixels ("ref").
 
 use super::img::{self, lerp3, noise, over, picture, relief, rgb, scale3, smooth, Color, Map, Pic, Rgb};
 use super::raster::{cubic, ellipse, filled, quad, rect, rounded_rect, Canvas, Cap, Pt, Shape};

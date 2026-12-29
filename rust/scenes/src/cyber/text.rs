@@ -2,8 +2,8 @@
 //! placed at Qt's advances plus its letter spacing, filled with exact pixel areas (equation::text's
 //! Shape), each string at its own sub-pixel place.
 //!
-//! The Python scene asks for Consolas; Qt falls back for 嘉宾. On Windows: consola.ttf and Microsoft
-//! YaHei; in this container Qt uses DejaVu Sans Mono and WenQuanYi Zen Hei, and so does this.
+//! The scene is lettered in Consolas, with another font for 嘉宾. On Windows: consola.ttf and Microsoft
+//! YaHei; in the Linux container the golden frames used DejaVu Sans Mono and WenQuanYi Zen Hei.
 
 use ab_glyph::{Font, FontVec, GlyphId, Outline, OutlineCurve};
 
@@ -56,7 +56,7 @@ impl Type {
         ((font.h_advance_unscaled(id) as i64 * scale + 32) / 64) >> 10
     }
 
-    /// QFontMetricsF::horizontalAdvance, letter spacing included.
+    /// How wide text is set, letter spacing included.
     pub fn advance(&self, face: Face, text: &str) -> f64 {
         let (px, spacing) = self.faces[face as usize];
         let pen: i64 = text.chars().filter_map(|ch| self.pick(ch)).map(|(f, id)| Self::step(f, Self::scale(f, px), id) + spacing).sum();
@@ -99,7 +99,7 @@ impl Type {
         shape
     }
 
-    /// QPainter::drawText(at, text) in color at alpha; the coverage goes in the frame's text texture.
+    /// Draws text with its baseline starting at `at`, in color at alpha; the coverage goes in the frame's text texture.
     pub fn draw(&self, c: &mut Canvas, face: Face, at: Pt, text: &str, color: &str, alpha: f64) {
         if self.fonts.is_none() || alpha <= 0.0 || text.trim().is_empty() {
             return;

@@ -1,5 +1,5 @@
-//! 经典's soft pictures, worked out on the CPU once as classic.py does with numpy (love_scenes/light.py):
-//! the dimmed hall with its light from above, the frame's warm glow, and 心动嘉宾 in gold with its sheen.
+//! 经典's soft pictures, worked out on the CPU once: the dimmed hall with its light from above, the
+//! frame's warm glow, and 心动嘉宾 in gold with its sheen.
 
 use crate::draw::Pt;
 
@@ -29,18 +29,18 @@ impl Grid {
     }
 }
 
-/// light.rgb: a color as 0..1 floats.
+/// A color as 0..1 floats.
 pub fn rgb(color: &str) -> [f32; 3] {
     crate::draw::hex(color)
 }
 
-/// light.smooth.
+/// Eases from 0 at `e0` to 1 at `e1`, flat at both ends.
 pub fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     let k = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     k * k * (3.0 - 2.0 * k)
 }
 
-/// light.blur: about a Gaussian, three box blurs of radius round(sigma * 0.9) along each axis, the
+/// About a Gaussian, three box blurs of radius round(sigma * 0.9) along each axis, the
 /// edges held.
 pub fn blur(a: &Grid, sigma: f64) -> Grid {
     let r = ((sigma * 0.9).round_ties_even() as usize).max(1);
@@ -65,7 +65,7 @@ pub fn blur(a: &Grid, sigma: f64) -> Grid {
     out
 }
 
-/// numpy.gradient: (along y, along x), central inside, one-sided at the edges.
+/// The slopes (along y, along x), central inside, one-sided at the edges.
 pub fn gradient(a: &Grid) -> (Grid, Grid) {
     let d = |lo: f32, hi: f32, span: f32| (hi - lo) / span;
     let gy = Grid::from_fn(a.w, a.h, |x, y| match y {
@@ -83,7 +83,7 @@ pub fn gradient(a: &Grid) -> (Grid, Grid) {
     (gy, gx)
 }
 
-/// light.picture: RGBA bytes, premultiplied, from straight color per pixel and alpha.
+/// RGBA bytes, premultiplied, from straight color per pixel and alpha.
 pub fn picture(w: usize, h: usize, color: impl Fn(usize) -> [f32; 3], alpha: &Grid) -> Vec<u8> {
     let mut out = Vec::with_capacity(w * h * 4);
     for (i, a) in alpha.v.iter().take(w * h).enumerate() {
@@ -98,7 +98,7 @@ pub fn picture(w: usize, h: usize, color: impl Fn(usize) -> [f32; 3], alpha: &Gr
 }
 
 /// A pen of width `width` along polylines, square ends, painted white over `mask` with coverage from
-/// the distance to its edge, the way QPainter paints light.mask's strokes (the glow blurs it after).
+/// the distance to its edge, antialiased (the glow blurs it after).
 pub fn stroke_mask(mask: &mut Grid, subs: &[Vec<Pt>], width: f64) {
     let h = width / 2.0;
     let mut cover = Grid::new(mask.w, mask.h);
@@ -145,12 +145,12 @@ pub struct TitleMask {
     pub h: usize,
     /// 0..1 per pixel, h rows of w.
     pub words: Vec<f32>,
-    /// The font's height (QFontMetricsF.height) in the mask's pixels.
+    /// The font's height in the mask's pixels.
     pub text_height: f64,
 }
 
-/// classic._title_art: 心动嘉宾 in gold per pixel (light at the top of each stroke, deep at its foot, a
-/// bevel along its edges, a fine dark edge and a soft glow), and the words in near white for the sheen.
+/// 心动嘉宾 in gold per pixel (light at the top of each stroke, deep at its foot, a bevel along its edges,
+/// a fine dark edge and a soft glow), and the words in near white for the sheen.
 pub fn title_art(m: &TitleMask, u: f64, gold: [[f32; 3]; 3]) -> (Vec<u8>, Vec<u8>) {
     let [deep, champagne, light] = gold;
     let ratio = 2.0;

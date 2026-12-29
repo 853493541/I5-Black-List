@@ -1,5 +1,5 @@
-//! A frame of 演说家遇袭 as the shader reads it: shapes and pictures in the Python painter's order,
-//! each with the painter's transform and opacity at the time, grouped into draws by the picture
+//! A frame of 演说家遇袭 as the shader reads it: shapes and pictures from back to front,
+//! each with its transform and opacity, grouped into draws by the picture
 //! (texture) they read.
 
 use bytemuck::{Pod, Zeroable};
@@ -160,7 +160,7 @@ impl Frame {
         self.tf = tf;
     }
 
-    /// draw.soft_dot: a round glow, bright core, soft edge.
+    /// A round glow, bright core, soft edge.
     pub fn soft_dot(&mut self, x: f64, y: f64, r: f64, color: &str, alpha: f64) {
         if alpha <= 0.01 || r <= 0.2 {
             return;

@@ -1,6 +1,6 @@
-//! The molten sparks a strike throws (neon._shower, _spark_shower): flown once with numpy's
-//! generator under gravity and drag, bouncing off the bottom tube and the sides; each frame a streak
-//! per spark, its glow and its glowing head, colored by how hot it still is.
+//! The molten sparks a strike throws: flown once with numpy's generator under gravity and drag,
+//! bouncing off the bottom tube and the sides; each frame a streak per spark, its glow and its
+//! glowing head, colored by how hot it still is.
 
 use crate::draw::mix;
 
@@ -14,7 +14,7 @@ const SHUTTER: f64 = 0.055;
 pub const HEATS: usize = 8;
 const COOLING: [(f64, &str); 6] = [(0.0, MAGENTA), (0.25, "#ff3d6e"), (0.48, "#ff7f26"), (0.7, "#ffc247"), (0.88, "#fff0b0"), (1.0, "#ffffff")];
 
-/// neon._cool: a spark's color at a heat, rounded to bytes.
+/// A spark's color at a heat, rounded to bytes.
 pub fn cool(heat: f64) -> [f32; 3] {
     for w in COOLING.windows(2) {
         let ((lo, a), (hi, b)) = (w[0], w[1]);
@@ -32,7 +32,7 @@ pub struct Heat {
     pub dot: usize,
 }
 
-/// neon._heats: cooler sparks dimmer and thinner. `add` stores a picture and gives its id.
+/// Cooler sparks dimmer and thinner. `add` stores a picture and gives its id.
 pub fn heats(u: f64, add: &mut dyn FnMut(Img) -> usize) -> Vec<Heat> {
     (0..HEATS)
         .map(|b| {
@@ -60,7 +60,7 @@ pub struct Shower {
     size: Vec<f64>,
 }
 
-/// neon._shower: sparks thrown from `at`, most toward `aim`, gone once they reach what `keep` holds.
+/// Sparks thrown from `at`, most toward `aim`, gone once they reach what `keep` holds.
 #[allow(clippy::too_many_arguments)]
 pub fn shower(at: Pt, aim: f64, count: usize, u: f64, seed: u32, width: f64, height: f64, keep: &[Rect]) -> Shower {
     let mut rng = Rng::new(seed);
@@ -122,7 +122,7 @@ pub fn shower(at: Pt, aim: f64, count: usize, u: f64, seed: u32, width: f64, hei
 }
 
 impl Shower {
-    /// neon._along: where spark i is s seconds into its flight.
+    /// Where spark i is s seconds into its flight.
     fn along(&self, s: f64, i: usize) -> Pt {
         let k = (s / STEP).clamp(0.0, self.track.len() as f64 - 1.001);
         let k0 = k as usize;
@@ -131,7 +131,7 @@ impl Shower {
         [f64::from(a[0]) * (1.0 - f) + f64::from(b[0]) * f, f64::from(a[1]) * (1.0 - f) + f64::from(b[1]) * f]
     }
 
-    /// neon._spark_shower: each spark a streak as far as it flew in SHUTTER, a glow round its
+    /// Each spark a streak as far as it flew in SHUTTER, a glow round its
     /// front half and a glowing head, added.
     pub fn paint(&self, f: &mut Frame, age: f64, heats: &[Heat], u: f64) {
         let last = self.gone.iter().copied().fold(f64::MIN, f64::max) + self.delay.iter().copied().fold(f64::MIN, f64::max);

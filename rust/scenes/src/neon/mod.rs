@@ -1,9 +1,9 @@
-//! 霓虹都市 (赛博朋克（二）), ported from blacklist_detect/love_scenes/neon.py: a rain-soaked skyline
-//! at night under a lightning storm, a two-tube neon frame, flying cars, billboards.
+//! 霓虹都市 (赛博朋克（二）): a rain-soaked skyline at night under a lightning storm, a two-tube neon frame,
+//! flying cars, billboards.
 //!
-//! As in Python, everything soft is worked out per pixel once (`sky`, `towers`, `signs`, the bolts'
-//! light in `fx`) and laid on each frame from one atlas; the rest (rain, trails, tubes, lightning) is
-//! shaded per pixel in `neon.wgsl` every frame.
+//! Everything soft is worked out per pixel once (`sky`, `towers`, `signs`, the bolts' light in `fx`)
+//! and laid on each frame from one atlas; the rest (rain, trails, tubes, lightning) is shaded per
+//! pixel in `neon.wgsl` every frame.
 
 #[cfg(test)]
 mod check;
@@ -42,12 +42,12 @@ const LANES: [&[(f64, f64)]; 2] = [
 /// x, y, w, h.
 pub type Rect = [f64; 4];
 
-/// light.rgb: a color as float32 0..1.
+/// A color as float32 0..1.
 pub fn rgb(color: &str) -> [f32; 3] {
     crate::draw::hex(color)
 }
 
-/// draw.mix: each channel rounded to a byte.
+/// Two colors mixed, each channel rounded to a byte.
 pub fn mix_hex(a: &str, b: &str, k: f64) -> [f32; 3] {
     crate::draw::mix(a, b, k)
 }
@@ -101,7 +101,7 @@ pub struct Neon {
     lanes: Vec<fx::Lane>,
 }
 
-/// neon._frame: the tube round the screen from the gap's left round to its right.
+/// The tube round the screen from the gap's left round to its right.
 fn tube_line(width: f64, height: f64, gap: Rect, m: f64, c: f64, u: f64) -> Vec<Pt> {
     let bottom = height - m;
     let tab = 12.0 * u;
@@ -113,7 +113,7 @@ fn tube_line(width: f64, height: f64, gap: Rect, m: f64, c: f64, u: f64) -> Vec<
 }
 
 impl Neon {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];

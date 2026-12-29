@@ -1,4 +1,4 @@
-//! cyber._Holo: a holographic panel drawn into a layer of its own and laid on as a whole: it opens
+//! A holographic panel drawn into a layer of its own and laid on as a whole: it opens
 //! out of a bright line and flickers in, tears into color-split slices, surges when struck, flares
 //! where the scan beam passes and folds back into a line at the end.
 
@@ -30,7 +30,7 @@ pub struct Holo {
     u: f64,
 }
 
-/// What a canvas strokes, as an 8-bit gray mask (light.mask): gray as Qt turns a color to gray.
+/// What a canvas strokes, as an 8-bit gray mask: gray as Qt turns a color to gray.
 fn mask_of(c: &Canvas, w: usize, h: usize, origin: Pt, k: f64) -> Plane {
     let mut m = Plane::new(w, h);
     let at = |p: [f32; 2]| [(f64::from(p[0]) - origin[0]) * k, (f64::from(p[1]) - origin[1]) * k];

@@ -1,5 +1,5 @@
-//! The side rails, the scan beam and the per-pixel pictures of the panels: cyber._Rail,
-//! _beam_picture, _beam_at, _beam, _sweep_picture and _cone_picture.
+//! The side rails, the scan beam and the per-pixel pictures of the panels: the radar's
+//! sweep and the light cone.
 
 use std::f64::consts::{PI, TAU};
 

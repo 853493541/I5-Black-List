@@ -1,8 +1,8 @@
-//! 金色传说 (love_scenes/angel.py): a gilded cathedral frame draws itself round the lobby, a round
-//! window of golden light where the 流浪汉's sack rises and becomes the 愚人's hat, candlelight, shafts
-//! of light, falling gold-leaf feathers and rising motes. Its per-pixel pictures (the gold, the glass,
-//! the light) are baked once on the CPU exactly as the numpy code makes them (`bake`), and each frame
-//! lays them and the vector shapes on with the graphics chip (`paint`, in paint.rs).
+//! 金色传说: a gilded cathedral frame draws itself round the lobby, a round window of golden light where
+//! the 流浪汉's sack rises and becomes the 愚人's hat, candlelight, shafts of light, falling gold-leaf
+//! feathers and rising motes. Its per-pixel pictures (the gold, the glass, the light) are baked once
+//! on the CPU (`bake`), and each frame lays them and the vector shapes on with the graphics chip
+//! (`paint`, in paint.rs).
 
 mod atlas;
 mod frame;
@@ -28,7 +28,7 @@ pub use atlas::Atlas as Pictures;
 
 pub const DURATION: f64 = 5.0;
 const DESIGN: [f64; 2] = [1635.0, 848.0];
-/// 6.28 as the Python scene has it, not TAU: the same numbers come out of the same seed.
+/// 6.28, not TAU: the same seed must give the numbers players know the scene by.
 #[allow(clippy::approx_constant)]
 const TURN: f64 = 6.28;
 
@@ -64,7 +64,7 @@ pub struct Art {
 }
 
 impl Angel {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -148,7 +148,7 @@ mod tests {
         let (a, b) = (Angel::sample(1920.0, 1080.0), Angel::sample(1920.0, 1080.0));
         assert_eq!(a.lines.len(), b.lines.len());
         assert_eq!(a.dust[19][5].to_bits(), b.dust[19][5].to_bits());
-        // What angel._cathedral gives at 1920x1080: 294 lines, drawn by 1.8114 s, 21349.55 points of them.
+        // The cathedral at 1920x1080 in the Python app: 294 lines, drawn by 1.8114 s, 21349.55 points of them.
         assert_eq!(a.lines.len(), 294);
         assert!((a.ends - 1.811352350927835).abs() < 1e-9, "{}", a.ends);
         let total: f64 = a.lines.iter().map(|l| l.run[l.run.len() - 1]).sum();

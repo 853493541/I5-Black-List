@@ -1,6 +1,5 @@
 //! The wind of 竖琴清风: the current's line round the screen, the band of green air, the lit current,
-//! the curls in the right corners, the strands leaving the strings, the glint, and the cecilias' stalks
-//! (lyre.py's _route, _band, _border, _curls, _strand_lines, _glint, _lit_strokes, _stalks).
+//! the curls in the right corners, the strands leaving the strings, the glint, and the cecilias' stalks.
 
 use super::img::{self, light_of, over, picture, relief, rgb, scale3, smooth, Color, Map, Pic, Rgb};
 use super::raster::{cubic, quad, stroke, Canvas, Cap, Pt, Shape};
@@ -35,7 +34,7 @@ pub fn arclen(points: &[Pt]) -> Vec<f64> {
     out
 }
 
-/// np.interp.
+/// The value at x on straight lines through (xs, ys), held flat past the ends.
 pub fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     if x <= xs[0] {
         return ys[0];
@@ -146,7 +145,7 @@ pub fn ribbon(points: &[Pt], widths: &[f64]) -> Vec<Pt> {
     edge
 }
 
-/// _lit_strokes: ribbons over the box (left, top, w, h pixels at scale), lit from the upper left.
+/// Ribbons over the box (left, top, w, h pixels at scale), lit from the upper left.
 pub fn lit_strokes(lines: &[Line], left: f64, top: f64, w: usize, h: usize, scale: f64, d: f64) -> (Color, Map) {
     let draw = |core: bool| {
         let mut c = Canvas::new(w, h);
@@ -196,7 +195,7 @@ pub fn lit_strokes(lines: &[Line], left: f64, top: f64, w: usize, h: usize, scal
     (color, alpha)
 }
 
-/// _strokes_image: the ribbons lit, on a box round them.
+/// The ribbons lit, on a box round them.
 pub fn strokes_image(lines: &[Line], scale: f64, d: f64) -> Placed {
     let room = 34.0 * d / scale;
     let all = lines.iter().flat_map(|l| l.0.iter());
@@ -213,7 +212,7 @@ pub fn strokes_image(lines: &[Line], scale: f64, d: f64) -> Placed {
     Placed { left, top, right: left + rw, bottom: top + rh, pic: picture(&c, &a) }
 }
 
-/// _band: the green air from every edge inward, a meadow glow behind the lyre (scale 1 pixel a point).
+/// The green air from every edge inward, a meadow glow behind the lyre (scale 1 pixel a point).
 #[allow(clippy::needless_range_loop)]
 pub fn band(g: &Geo, lyre: Pt, scale: f64) -> Placed {
     let (width, height, u) = (g.width, g.height, g.u);
@@ -261,7 +260,7 @@ pub fn band(g: &Geo, lyre: Pt, scale: f64) -> Placed {
     Placed { left: 0.0, top: 0.0, right: w as f64 / scale, bottom: h as f64 / scale, pic: picture(&color, &alpha) }
 }
 
-/// _border: the current round the edge as at the still, worked out in four strips, put together.
+/// The current round the edge as at the still, worked out in four strips, put together.
 pub fn border(g: &Geo, route: &[Pt], run: &[f64], nrm: &[Pt], scale: f64) -> Placed {
     let u = g.u;
     let d = u * scale;
@@ -323,7 +322,7 @@ pub fn border(g: &Geo, route: &[Pt], run: &[f64], nrm: &[Pt], scale: f64) -> Pla
     Placed { left: 0.0, top: 0.0, right: w as f64 / scale, bottom: h as f64 / scale, pic: Pic { w, h, px } }
 }
 
-/// _curls: the curl leaving the top border, and the updraft's rising arcs in the bottom right.
+/// The curl leaving the top border, and the updraft's rising arcs in the bottom right.
 pub fn curls(g: &Geo, scale: f64) -> [Placed; 2] {
     let (u, xy) = (g.u, |x: f64, y: f64| g.at(x, y, false));
     let d = u * scale;
@@ -347,7 +346,7 @@ pub fn curls(g: &Geo, scale: f64) -> [Placed; 2] {
     [strokes_image(&top, scale, d), strokes_image(&low, scale, d)]
 }
 
-/// _strand_lines: the three strands leaving the strings (starts and bends given on the stage).
+/// The three strands leaving the strings (starts and bends given on the stage).
 pub fn strand_lines(ends: [[Pt; 4]; 3], u: f64) -> Vec<Line> {
     let spec = [(1.2, 4.8, None), (1.1, 4.0, Some((17.0, 0.95, -1.0))), (0.9, 3.2, Some((13.0, 0.9, -1.0)))];
     let life = STILL - 1.3;
@@ -370,7 +369,7 @@ pub fn strand_lines(ends: [[Pt; 4]; 3], u: f64) -> Vec<Line> {
     out
 }
 
-/// _glint: a soft streak of light, 40 by 9 points, made at scale.
+/// A soft streak of light, 40 by 9 points, made at scale.
 pub fn glint(scale: f64) -> Pic {
     let (w, h) = ((40.0 * scale).ceil() as usize, (9.0 * scale).ceil() as usize);
     let (mint, core) = (rgb(MINT), rgb(CORE));
@@ -383,7 +382,7 @@ pub fn glint(scale: f64) -> Pic {
     picture(&c, &a)
 }
 
-/// _stalks: the cecilias' stalks and two blade leaves, painted once at full strength into a picture.
+/// The cecilias' stalks and two blade leaves, painted once at full strength into a picture.
 pub fn stalks(g: &Geo, curves: &[[(f64, f64); 3]]) -> Placed {
     let u = g.u;
     let xy = |p: (f64, f64)| g.at(p.0, p.1, false);

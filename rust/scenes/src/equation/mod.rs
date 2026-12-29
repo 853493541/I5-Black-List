@@ -1,10 +1,10 @@
-//! 数学公式, ported from blacklist_detect/love_scenes/equation.py: the blueprint night with the
-//! heart's equations writing themselves in chalk, its Fourier circles tracing it, a cardioid in gold,
-//! a golden spiral, drifting symbols, and the chalk crumbling to dust at the end.
+//! 数学公式: the blueprint night with the heart's equations writing themselves in chalk, its Fourier
+//! circles tracing it, a cardioid in gold, a golden spiral, drifting symbols, and the chalk crumbling
+//! to dust at the end.
 //!
 //! Its still light (the equations' glow, the heart's fill and bloom, the symbols) is worked out per
-//! pixel once on the CPU as the Python scene does with numpy, kept in one atlas, and laid on by the
-//! chip every frame with what moves. Letters come from the font files named in `text`.
+//! pixel once on the CPU, kept in one atlas, and laid on by the chip every frame with what moves.
+//! Letters come from the font files named in `text`.
 
 pub mod atlas;
 pub mod formula;
@@ -60,7 +60,7 @@ pub struct Equation {
 }
 
 impl Equation {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64, fonts: &Fonts) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -68,7 +68,7 @@ impl Equation {
         Self::new(width, height, gap, fonts)
     }
 
-    // 6.28 is the Python scene's own literal, kept so the numbers match.
+    // 6.28, not TAU: the same seed must give the numbers players know the scene by.
     #[allow(clippy::approx_constant)]
     pub fn new(width: f64, height: f64, gap: Rect, fonts: &Fonts) -> Self {
         let u = (width / DESIGN[0]).min(height / DESIGN[1]);
@@ -142,7 +142,7 @@ impl Equation {
         Self { width, height, gap, u, atlas, formulas, readout, heart, polar, spiral, numbers, glyphs, drift, boxes }
     }
 
-    /// The paper (equation.py's _paper), drawn once at full strength: navy at the edges, graph paper
+    /// The paper, drawn once at full strength: navy at the edges, graph paper
     /// rubbed out over the names, a chalk-blue light behind the heart and the polar plot.
     pub fn paper(&self) -> Frame {
         let (width, height, u) = (self.width, self.height, self.u);
@@ -274,7 +274,7 @@ impl Equation {
     }
 
     /// Symbols drifting up the sides and twinkling, dimmed where an equation is. Their opacity
-    /// replaces the painter's, as setOpacity does in the Python scene.
+    /// replaces the frame's, it does not multiply it.
     fn drift(&self, f: &mut Frame, t: f64, a: f64) {
         if a <= 0.0 {
             return;

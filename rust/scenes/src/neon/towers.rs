@@ -1,6 +1,6 @@
-//! The skyline as neon.py builds it: each side's towers kept out of the gap and off the names, their
-//! outlines, windows, and their pictures worked out per pixel (steel and glass, neon rim, grain, lit
-//! windows with their bloom), and the billboards' glyph pictures.
+//! The skyline: each side's towers kept out of the gap and off the names, their outlines, windows,
+//! and their pictures worked out per pixel (steel and glass, neon rim, grain, lit windows with their
+//! bloom), and the billboards' glyph pictures.
 
 use super::raster::{blur, glow, grown, noise, picture, smooth, soft, Grid, Img, Light, Mask, Pt, Shape};
 use super::{mix_hex, rgb, Rect, CYAN, MAGENTA};
@@ -55,7 +55,7 @@ pub struct Outline {
     pub trim: Vec<[f64; 4]>,
 }
 
-/// neon._skyline: both sides' towers, far ones first.
+/// Both sides' towers, far ones first.
 pub fn skyline(width: f64, height: f64, gap: Rect, u: f64) -> Vec<Tower> {
     let (names_left, names_right) = (width * 0.13, width * 0.94);
     let under = height * 0.84 + 14.0 * u;
@@ -96,7 +96,7 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Shape {
     Shape::Rect(x, y, w, h)
 }
 
-/// neon._tower_shape: the body to the bottom of the screen, its crown, its spire and its panel.
+/// The body to the bottom of the screen, its crown, its spire and its panel.
 pub fn outline(t: &Tower, height: f64, u: f64) -> Outline {
     let mut rnd = PyRandom::new(t.seed);
     let (left, right, top) = (t.left, t.right, t.top);
@@ -173,7 +173,7 @@ fn intersects(a: Rect, b: Rect) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
 
-/// neon._windows: (where, color, how bright; 0 dark).
+/// A tower's windows: (where, color, how bright; 0 dark).
 pub fn windows(t: &Tower, o: &Outline, u: f64) -> Vec<(Rect, &'static str, f64)> {
     let mut rnd = PyRandom::new(t.seed * 31);
     let ((px, py), (ww, wh)) = if t.near { ((6.0 * u, 8.6 * u), (3.0 * u, 4.0 * u)) } else { ((5.0 * u, 7.0 * u), (2.2 * u, 3.0 * u)) };
@@ -217,7 +217,7 @@ fn placed(s: &Shape, area: Rect, sx: f64, sy: f64) -> Shape {
     }
 }
 
-/// neon._over: what the groups of shapes (each one path) paint in white over area, one pixel a point.
+/// What the groups of shapes (each one path) paint in white over area, one pixel a point.
 pub fn over(area: Rect, groups: &[Vec<Shape>]) -> Grid {
     let (w, h) = (area[2].ceil().max(1.0) as usize, area[3].ceil().max(1.0) as usize);
     let (sx, sy) = (w as f64 / area[2], h as f64 / area[3]);
@@ -249,7 +249,7 @@ fn axpy(c: &mut [f32; 3], t: [f32; 3], k: f32) {
     }
 }
 
-/// neon._tower_art: where the tower goes, its body, and its lights with their bloom.
+/// Where the tower goes, its body, and its lights with their bloom.
 pub fn art(t: &Tower, o: &Outline, wins: &[(Rect, &str, f64)], height: f64, u: f64) -> (Rect, Img, Img) {
     let b = bounds(&o.path);
     let area = [b[0] - 5.0 * u, b[1] - 5.0 * u, b[2] + 10.0 * u, height - (b[1] - 5.0 * u)];

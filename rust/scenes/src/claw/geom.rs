@@ -1,4 +1,4 @@
-//! QTransform as the Python scene uses it: each translate / rotate / scale applies in the local
+//! A 2D transform with Qt's rules: each translate / rotate / scale applies in the local
 //! coordinates of what came before (Qt's order), and a point maps as x' = m11 x + m21 y + dx.
 
 use super::light::Pt;
@@ -26,7 +26,7 @@ impl Affine {
         self
     }
 
-    /// Degrees, screen y down, as QTransform::rotate.
+    /// Degrees, screen y down: clockwise on the screen.
     pub fn rotate(self, degrees: f64) -> Self {
         let (s, c) = degrees.to_radians().sin_cos();
         Self { m11: self.m11 * c + self.m21 * s, m12: self.m12 * c + self.m22 * s, m21: self.m21 * c - self.m11 * s, m22: self.m22 * c - self.m12 * s, ..self }
@@ -36,7 +36,7 @@ impl Affine {
         Self { m11: self.m11 * sx, m12: self.m12 * sx, m21: self.m21 * sy, m22: self.m22 * sy, ..self }
     }
 
-    /// This, then `inner` in its local coordinates (QPainter::setTransform(inner, combine=True)).
+    /// This, then `inner` in its local coordinates.
     pub fn then(self, inner: Affine) -> Self {
         Self {
             m11: inner.m11 * self.m11 + inner.m12 * self.m21,
@@ -78,7 +78,7 @@ impl Affine {
     }
 }
 
-/// claw._crescent: one slash along +x centred on 0, pointed at both ends, thickest past its middle,
+/// One slash along +x centred on 0, pointed at both ends, thickest past its middle,
 /// bowed slightly.
 pub fn crescent(length: f64, thick: f64) -> Vec<Pt> {
     let bend = 0.05;

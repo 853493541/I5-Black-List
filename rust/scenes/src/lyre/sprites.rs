@@ -1,5 +1,5 @@
 //! The small things of 竖琴清风, shaded per pixel at ss pixels a design point: maple leaves, white
-//! feathers, cecilias, buds and seeds (lyre.py's _maple, _feather, _cecilia, _bud, _seed).
+//! feathers, cecilias, buds and seeds.
 
 use super::img::{self, lerp3, noise, over, picture, relief, rgb, scale3, smooth, Color, Map, Pic, Rgb};
 use super::npr::Pcg64;
@@ -13,7 +13,7 @@ const MAPLE_HALF: [Pt; 20] = [[0.0, -1.0], [0.1, -0.8], [0.23, -0.85], [0.215, -
     [0.46, 0.2], [0.22, 0.19], [0.07, 0.13]];
 const MAPLE_VEINS: [Pt; 9] = [[0.0, -0.94], [0.86, -0.51], [-0.86, -0.51], [0.64, 0.2], [-0.64, 0.2], [0.21, -0.81], [-0.21, -0.81], [0.58, -0.6], [-0.58, -0.6]];
 
-/// _local_light: the light as a picture turned by angle degrees and flipped sees it.
+/// The light as a picture turned by angle degrees and flipped sees it.
 pub fn local_light(angle: f64, flip: f64) -> [f32; 3] {
     let a = (-angle).to_radians() as f32;
     let x = LIGHT[0] * a.cos() - LIGHT[1] * a.sin();

@@ -1,5 +1,5 @@
-//! Python's `random.Random` (MT19937, seeded from an int), so a scene lays out its stars exactly as
-//! the Python scene with the same seed does.
+//! Python's `random.Random` (MT19937, seeded from an int), so a seed lays out a scene's stars exactly
+//! as it did in the Python app, the way players know them.
 
 const N: usize = 624;
 const M: usize = 397;
@@ -90,7 +90,7 @@ impl PyRandom {
         a + (b - a) * self.random()
     }
 
-    /// `_randbelow(n)` for n below 2**32, as `choice` uses it.
+    /// A whole number below n (n below 2**32), drawn as Python's `choice` draws it.
     pub fn below(&mut self, n: usize) -> usize {
         let k = usize::BITS - n.leading_zeros();
         loop {

@@ -1,6 +1,5 @@
-//! Pictures worked out per pixel on the CPU, as lyre.py and light.py do it with numpy: one-channel maps,
-//! straight color, blur, value noise, relief lighting, colour ramps, "over", and the 8-bit premultiplied
-//! picture that is laid on the screen.
+//! Pictures worked out per pixel on the CPU: one-channel maps, straight color, blur, value noise, relief
+//! lighting, colour ramps, "over", and the 8-bit premultiplied picture that is laid on the screen.
 
 use super::npr::Pcg64;
 
@@ -52,7 +51,7 @@ pub fn add3(a: Rgb, b: Rgb) -> Rgb {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-/// np.interp along stops (position, color), held flat past the ends.
+/// The color at k along stops (position, color), held flat past the ends.
 pub fn ramp(stops: &[(f32, &str)], k: f32) -> Rgb {
     let first = stops[0];
     if k <= first.0 {
@@ -98,7 +97,7 @@ impl Map {
         self.v.iter().copied().fold(f32::MIN, f32::max)
     }
 
-    /// np.roll(np.roll(a, dy, axis=0), dx, axis=1).
+    /// Moved dy down and dx across, wrapping round.
     pub fn roll(&self, dy: i64, dx: i64) -> Self {
         let (w, h) = (self.w as i64, self.h as i64);
         let mut v = vec![0.0; self.v.len()];
@@ -111,7 +110,7 @@ impl Map {
         Self { w: self.w, h: self.h, v }
     }
 
-    /// light.blur: three box blurs along each axis, edges held.
+    /// Three box blurs along each axis, edges held.
     pub fn blur(&self, sigma: f64) -> Self {
         let r = ((sigma * 0.9).round() as usize).max(1);
         let mut out = self.v.clone();
@@ -140,7 +139,7 @@ impl Map {
         Self { w: self.w, h: self.h, v: out }
     }
 
-    /// np.gradient: (along y, along x).
+    /// The slopes: (along y, along x).
     pub fn gradient(&self) -> (Map, Map) {
         let (w, h) = (self.w, self.h);
         let mut gy = Map::new(w, h, 0.0);
@@ -173,7 +172,7 @@ impl Map {
     }
 }
 
-/// lyre._relief: diffuse and specular light on a height field.
+/// Diffuse and specular light on a height field.
 pub fn relief(height: &Map, gain: f32, light: [f32; 3]) -> (Map, Map) {
     let (gy, gx) = height.gradient();
     let half = {
@@ -193,7 +192,7 @@ pub fn relief(height: &Map, gain: f32, light: [f32; 3]) -> (Map, Map) {
     (diffuse, spec)
 }
 
-/// light.noise: smooth value noise, 0..1, octaves each half the size of the last, numpy's numbers.
+/// Smooth value noise, 0..1, octaves each half the size of the last, from numpy's random numbers.
 pub fn noise(width: usize, height: usize, scale: f64, octaves: u32, seed: u64) -> Map {
     let mut rnd = Pcg64::new(seed);
     let mut out = vec![0f32; width * height];
@@ -241,7 +240,7 @@ impl Color {
     }
 }
 
-/// lyre._over: c at a laid over color at alpha, straight color, in place.
+/// Color c at alpha a laid over color at alpha, straight color, in place.
 pub fn over(color: &mut Color, alpha: &mut Map, c: impl Fn(usize) -> Rgb, a: &Map) {
     for i in 0..alpha.v.len() {
         let ai = a.v[i].clamp(0.0, 1.0);
@@ -259,7 +258,7 @@ pub fn over(color: &mut Color, alpha: &mut Map, c: impl Fn(usize) -> Rgb, a: &Ma
     }
 }
 
-/// lyre._light: light (may run over 1) as straight color and alpha, as light.glow makes it.
+/// Light (may run over 1) as straight color and alpha, over-bright channels bleeding white.
 pub fn light_of(w: usize, h: usize, f: impl Fn(usize) -> Rgb) -> (Color, Map) {
     let mut color = Color::new(w, h, [0.0; 3]);
     let mut alpha = Map::new(w, h, 0.0);
@@ -275,7 +274,7 @@ pub fn light_of(w: usize, h: usize, f: impl Fn(usize) -> Rgb) -> (Color, Map) {
     (color, alpha)
 }
 
-/// light.picture: straight color and alpha as 8-bit premultiplied RGBA.
+/// Straight color and alpha as 8-bit premultiplied RGBA.
 pub fn picture(color: &Color, alpha: &Map) -> Pic {
     let px = color
         .v

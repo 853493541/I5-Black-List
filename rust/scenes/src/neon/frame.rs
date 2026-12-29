@@ -1,5 +1,5 @@
-//! A neon frame as a list of shapes and pictures the shader fills pixel by pixel, in the Python
-//! painter's order, each drawn over (source-over) or added (CompositionMode_Plus), inside a clip.
+//! A neon frame as a list of shapes and pictures the shader fills pixel by pixel, from back
+//! to front, each drawn over (source-over) or added, inside a clip.
 
 use bytemuck::{Pod, Zeroable};
 
@@ -186,7 +186,7 @@ impl<'a> Frame<'a> {
         self.push(IMAGE, u32::from(smooth), bb, s, [1.0, 1.0, 1.0, alpha as f32]);
     }
 
-    /// A screen-sized wash (draw.Wash): picture `id` over the whole frame, rubbed out over the gap.
+    /// A screen-sized wash: picture `id` over the whole frame, rubbed out over the gap.
     pub fn wash(&mut self, id: usize, w: f64, h: f64, alpha: f64) {
         let n = self.prims.len();
         self.lay(id, [0.0, 0.0, w, h], true, alpha);
@@ -200,7 +200,7 @@ impl<'a> Frame<'a> {
         self.image(id, rect, None, [0.0, 0.0], 0.0, smooth, alpha);
     }
 
-    /// neon._lay: a round glow picture at x, y, r its radius.
+    /// A round glow picture at x, y, r its radius.
     pub fn dot(&mut self, id: usize, x: f64, y: f64, r: f64, alpha: f64) {
         if alpha <= 0.01 || r <= 0.3 {
             return;
@@ -211,7 +211,7 @@ impl<'a> Frame<'a> {
         self.opacity = keep;
     }
 
-    /// draw.star: a four-point star, its arms thin.
+    /// A four-point star, its arms thin.
     pub fn star(&mut self, x: f64, y: f64, r: f64, color: &str, alpha: f64) {
         if alpha <= 0.01 || r < 0.4 {
             return;

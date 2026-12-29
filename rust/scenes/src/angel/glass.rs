@@ -1,5 +1,5 @@
-//! The round window's pictures, per pixel (angel._rose_glass, _icon, _halo, _rays, light.noise): the
-//! game's 流浪汉 and 愚人 icons in gold on a smoky veil, the light it spills and its burst of rays.
+//! The round window's pictures, per pixel: the game's 流浪汉 and 愚人 icons in gold on a smoky veil, the
+//! light it spills and its burst of rays.
 
 use super::pcg::Pcg64;
 use super::px::{blur, glow, gradient, picture, pyround, rgb, shift, smooth, Grid, Pic};
@@ -26,7 +26,7 @@ pub struct Glass {
     pub shine: Pic,
 }
 
-/// light.noise: smooth value noise, 0..1, octaves each half the size of the last.
+/// Smooth value noise, 0..1, octaves each half the size of the last.
 pub fn noise(width: usize, height: usize, scale: f64, octaves: u32, seed: u32) -> Grid {
     let mut rnd = Pcg64::new(seed);
     let mut out = Grid::new(width, height);
@@ -76,7 +76,7 @@ fn resample(g: &Grid, down: &[[(usize, f32); 4]], across: &[[(usize, f32); 4]]) 
     Grid::from_fn(across.len(), down.len(), |x, y| across[x].iter().map(|&(c, w)| tall[y][c] * w).sum())
 }
 
-/// angel._edge: where a smooth field is over half, with an antialiased edge a pixel wide.
+/// Where a smooth field is over half, with an antialiased edge a pixel wide.
 fn edge(field: &Grid) -> Grid {
     let (gy, gx) = gradient(field);
     Grid::from_fn(field.w, field.h, |x, y| {
@@ -85,7 +85,7 @@ fn edge(field: &Grid) -> Grid {
     })
 }
 
-/// angel._close: dark gaps narrower than about 2r pixels filled in.
+/// Dark gaps narrower than about 2r pixels filled in.
 fn close(a: &Grid, r: f64) -> Grid {
     let k = r.ceil() as i64;
     let near: Vec<(i64, i64)> = (-k..=k).flat_map(|dy| (-k..=k).map(move |dx| (dy, dx))).filter(|&(dy, dx)| ((dx * dx + dy * dy) as f64) <= r * r).collect();
@@ -99,7 +99,7 @@ fn close(a: &Grid, r: f64) -> Grid {
     fold(&fold(a, true), false)
 }
 
-/// angel._icon: how much of each of the n x n pixels the icon covers, seams filled; and its seams.
+/// How much of each of the n x n pixels the icon covers, seams filled; and its seams.
 fn icon(icon: &Icon, n: usize) -> (Grid, Grid) {
     let img = image::load_from_memory(icon.png).map(|i| i.to_rgba8()).unwrap_or_default();
     let (w, h) = (img.width() as usize, img.height() as usize);
@@ -124,7 +124,7 @@ fn icon(icon: &Icon, n: usize) -> (Grid, Grid) {
     (cover, seams)
 }
 
-/// angel._rose_glass: the window, n pixels across, with the icon in gold in its middle.
+/// The window, n pixels across, with the icon in gold in its middle.
 pub fn rose_glass(radius: f64, scale: f64, u: f64, which: &Icon) -> Glass {
     let n = ((2.0 * radius * scale).ceil() as usize).max(8);
     let unit = |i: usize| (i as f32 + 0.5) / n as f32 * 2.0 - 1.0;
@@ -166,7 +166,7 @@ pub fn rose_glass(radius: f64, scale: f64, u: f64, which: &Icon) -> Glass {
     Glass { back, figure, shine }
 }
 
-/// angel._halo: the light the window spills round itself, a quarter size, three radii across.
+/// The light the window spills round itself, a quarter size, three radii across.
 pub fn halo(radius: f64, scale: f64) -> Pic {
     let m = ((6.0 * radius * scale * 0.25).ceil() as usize).max(8);
     let honey = rgb(HONEY);
@@ -178,7 +178,7 @@ pub fn halo(radius: f64, scale: f64) -> Pic {
     })
 }
 
-/// angel._rays: the burst out of the window at the reveal, a third size, eight radii across.
+/// The burst out of the window at the reveal, a third size, eight radii across.
 pub fn rays(radius: f64, scale: f64) -> Pic {
     let m = ((8.0 * radius * scale / 3.0).ceil() as usize).max(8);
     let (honey, white) = (rgb(HONEY), rgb("#fffaf0"));

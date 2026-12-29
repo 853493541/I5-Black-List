@@ -1,4 +1,4 @@
-//! neon.py's paint(): one frame of 霓虹都市 as shapes and pictures, in the Python painter's order.
+//! One frame of 霓虹都市 as shapes and pictures, from back to front.
 
 use std::f64::consts::PI;
 
@@ -10,7 +10,7 @@ use super::raster::{round_even, Pt};
 use super::sky::{far_light, strike_light};
 use super::{fx, Built, Neon, Rect, CYAN, GLOW_BAND, MAGENTA};
 
-/// neon._neon: off, then stuttering on as neon does, then a faint hum.
+/// Off, then stuttering on as neon does, then a faint hum.
 fn neon(t: f64, on: f64, seed: f64) -> f64 {
     let age = t - on;
     if age < 0.0 {
@@ -26,7 +26,7 @@ fn neon(t: f64, on: f64, seed: f64) -> f64 {
     hum * dip
 }
 
-/// neon._power_down: 1 while on, stuttering to 0 at the end.
+/// 1 while on, stuttering to 0 at the end.
 fn power_down(t: f64, seed: f64) -> f64 {
     let age = t - (4.3 + 0.08 * seed);
     if age < 0.0 {
@@ -45,7 +45,7 @@ fn shade(c: [f32; 3], alpha: f64) -> [f32; 4] {
 }
 
 impl Neon {
-    /// neon._lay_round: a screen-sized soft picture laid on only round `inner`, in four pieces cut on its own pixels.
+    /// A screen-sized soft picture laid on only round `inner`, in four pieces cut on its own pixels.
     fn lay_round(&self, f: &mut Frame, id: usize, inner: Rect, at: &[[u32; 4]]) {
         let (w, h) = (f64::from(at[id][2]), f64::from(at[id][3]));
         let (width, height) = (self.width, self.height);
@@ -135,7 +135,7 @@ impl Neon {
         f
     }
 
-    /// neon._beams: two searchlights behind the near towers, sweeping slowly, out of step.
+    /// Two searchlights behind the near towers, sweeping slowly, out of step.
     fn beams(&self, f: &mut Frame, t: f64, a: f64) {
         let level = ease_out(win(t, 0.9, 1.8)) * a;
         if level <= 0.01 {
@@ -157,7 +157,7 @@ impl Neon {
         f.plus = false;
     }
 
-    /// neon._tower: rising into place, windows lighting floor by floor, its sign, its spire's red light.
+    /// A tower rising into place, windows lighting floor by floor, its sign, its spire's red light.
     fn tower(&self, f: &mut Frame, t: f64, b: &Built, struck: f64) {
         let (tw, u) = (&b.tower, self.u);
         let k = ease_out(win(t, tw.rise, tw.rise + if tw.near { 0.9 } else { 1.1 }));
@@ -191,7 +191,7 @@ impl Neon {
         }
     }
 
-    /// neon._sign: flickering on, two pictures taking turns, torn into slices when struck; the
+    /// A sign flickering on, two pictures taking turns, torn into slices when struck; the
     /// screen's ring turning and scan line, the ticker scrolling.
     #[allow(clippy::too_many_arguments)]
     fn sign(&self, f: &mut Frame, t: f64, b: &Built, sign: &(Rect, Vec<usize>), panel: Rect, drop: f64, struck: f64) {
@@ -253,13 +253,13 @@ impl Neon {
         f.plus = false;
     }
 
-    /// neon._tube: a lit neon tube, its colored glass and its white-hot middle.
+    /// A lit neon tube, its colored glass and its white-hot middle.
     fn tube(f: &mut Frame, points: &[Pt], tint: &str, level: f64, width: f64) {
         f.stroke(points, width, rgba(tint, 0.5 * level));
         f.stroke(points, width * 3.0 / 7.0, shade(mix(tint, "#ffffff", 0.75), 0.95 * level));
     }
 
-    /// neon._neon_frame: a spark runs round and lights the tubes; their light stutters on and surges with lightning.
+    /// A spark runs round and lights the tubes; their light stutters on and surges with lightning.
     fn neon_frame(&self, f: &mut Frame, t: f64, bright: f64, at: &[[u32; 4]]) {
         let trace = ease_out(win(t, 0.3, 1.1));
         if trace <= 0.0 {

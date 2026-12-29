@@ -1,10 +1,10 @@
 //! The equations' letters as Qt sets them: glyph outlines from the font file, placed at Qt's own
 //! advances (FreeType's 16.16 linear advance cut to 1/64 px), each outline point on the 1/64 grid as
-//! QPainterPath::addText leaves it, then filled into coverage masks with exact pixel areas.
+//! Qt leaves it, then filled into coverage masks with exact pixel areas.
 //!
-//! The Python scene asks for Cambria Math (Han text: KaiTi). On Windows those are
-//! C:\Windows\Fonts\cambria.ttc (face 1, Cambria Math) and simkai.ttf; Qt in this container falls
-//! back to FreeSerif and WenQuanYi Zen Hei, so those are what the frames here are compared with.
+//! The scene is lettered in Cambria Math (Han text: KaiTi). On Windows those are
+//! C:\Windows\Fonts\cambria.ttc (face 1, Cambria Math) and simkai.ttf; the golden frames were made
+//! in a Linux container with FreeSerif and WenQuanYi Zen Hei, so those are what the frames here are compared with.
 
 use ab_glyph::{Font, FontVec, GlyphId, Outline, OutlineCurve};
 
@@ -56,7 +56,7 @@ impl Fonts {
         ((px * 64) * 65536 + em / 2) / em
     }
 
-    /// QFontMetricsF::horizontalAdvance.
+    /// How wide text is set.
     pub fn advance(&self, han: bool, px: f64, text: &str) -> f64 {
         let font = self.pick(han);
         let scale = self.scale(han, px);
@@ -75,13 +75,13 @@ impl Fonts {
         (f64::from(font.kern_unscaled(a, b)) * scale as f64 / 65536.0).round() as i64
     }
 
-    /// QFontMetricsF::descent.
+    /// How far the font reaches below the baseline.
     pub fn descent(&self, han: bool, px: f64) -> f64 {
         let font = self.pick(han);
         (-f64::from(font.descent_unscaled()) * self.scale(han, px) as f64 / 65536.0).round() / 64.0
     }
 
-    /// QFontMetricsF::ascent.
+    /// How far the font reaches above the baseline.
     pub fn ascent(&self, han: bool, px: f64) -> f64 {
         let font = self.pick(han);
         (f64::from(font.ascent_unscaled()) * self.scale(han, px) as f64 / 65536.0).round() / 64.0
@@ -93,7 +93,7 @@ impl Fonts {
 pub struct Shape {
     pub lines: Vec<(Pt, Pt)>,
     pub strokes: Vec<(Vec<Pt>, f64)>,
-    /// Exact bounds of the curves, as QPainterPath::boundingRect has them: x0, y0, x1, y1.
+    /// Exact bounds of the curves (not of their control points): x0, y0, x1, y1.
     bounds: Option<[f64; 4]>,
 }
 
@@ -185,7 +185,7 @@ impl Shape {
         }
     }
 
-    /// QPainterPath::addText(at, font, text): returns the advance.
+    /// Adds text's outlines with the baseline starting at `at`; returns the advance.
     pub fn add_text(&mut self, fonts: &Fonts, han: bool, px: f64, at: Pt, text: &str) -> f64 {
         let font = fonts.pick(han);
         let scale = fonts.scale(han, px);

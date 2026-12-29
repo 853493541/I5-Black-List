@@ -1,4 +1,4 @@
-//! classic.py's own 嘉宾 marks for the overlay: a fine gold double line round the button with a glint running round
+//! 经典's own 嘉宾 marks for the overlay: a fine gold double line round the button with a glint running round
 //! it, a gold medallion on navy enamel, a navy glass card edged in gold with a clasp, a gold diamond before each name.
 
 use std::f64::consts::PI;
@@ -24,7 +24,7 @@ pub struct ClassicMarks {
     made: Made,
 }
 
-/// The overlay's look for 经典: classic.LOOK, its marks drawn by `ClassicMarks`.
+/// The overlay's look for 经典; its marks drawn by `ClassicMarks`.
 pub fn look() -> Look {
     Look {
         key: "classic",
@@ -43,7 +43,7 @@ pub fn look() -> Look {
     }
 }
 
-/// classic._diamond: a small gold diamond lit from above, with a fine dark edge.
+/// A small gold diamond lit from above, with a fine dark edge.
 fn diamond(c: &mut Canvas, at: (f64, f64), r: f64, alpha: f64) {
     if alpha <= 0.01 || r <= 0.3 {
         return;
@@ -55,7 +55,7 @@ fn diamond(c: &mut Canvas, at: (f64, f64), r: f64, alpha: f64) {
     kit::stroke(c, &path, Shader::SolidColor(col("#3a2a10", 0.55 * alpha)), (r * 0.12).max(0.6), LineCap::Square);
 }
 
-/// classic._medallion: the medallion `n` pixels across, lit per pixel from the top left.
+/// The medallion `n` pixels across, lit per pixel from the top left.
 fn medallion(n: usize) -> Option<Pixmap> {
     let nf = n as f32;
     let at = |i: usize| -> (f32, f32) { (((i % n) as f32 + 0.5) / nf * 2.0 - 1.0, ((i / n) as f32 + 0.5) / nf * 2.0 - 1.0) };

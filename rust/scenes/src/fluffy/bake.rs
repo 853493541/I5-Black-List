@@ -1,6 +1,6 @@
-//! The scene's stickers worked out per pixel, as fluffy.py's _shade, _sticker and _fur do: each part
-//! a mask tinted its color, swelling from its edges, lit from the top left with teal in its shade,
-//! a paper grain or fine strands of fur, a soft shadow, then outlined by hand in ink.
+//! The scene's stickers worked out per pixel: each part a mask tinted its color, swelling from its
+//! edges, lit from the top left with teal in its shade, a paper grain or fine strands of fur, a soft
+//! shadow, then outlined by hand in ink.
 
 use std::collections::HashMap;
 

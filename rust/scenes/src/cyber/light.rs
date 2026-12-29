@@ -1,10 +1,10 @@
-//! love_scenes/light.py: light worked out per pixel on the CPU (masks, blurs, value noise) and
+//! Light worked out per pixel on the CPU (masks, blurs, value noise) and
 //! turned into premultiplied pictures, made once and laid on every frame by the GPU.
 
 use super::npr::Rng;
 use crate::draw::hex;
 
-/// A premultiplied RGBA picture, 8 bits a channel, as light.picture makes it.
+/// A premultiplied RGBA picture, 8 bits a channel.
 #[derive(Clone)]
 pub struct Pic {
     pub w: usize,
@@ -39,7 +39,7 @@ pub fn smooth(e0: f64, e1: f64, x: f64) -> f64 {
     k * k * (3.0 - 2.0 * k)
 }
 
-/// Python's round: halves to even.
+/// Rounds halves to even.
 pub fn round_even(x: f64) -> f64 {
     let r = x.round();
     if (x - x.trunc()).abs() == 0.5 && r % 2.0 != 0.0 {
@@ -49,7 +49,7 @@ pub fn round_even(x: f64) -> f64 {
     }
 }
 
-/// light.blur: three box blurs along each axis from running sums, edges held.
+/// Three box blurs along each axis from running sums, edges held.
 pub fn blur(a: &Plane, sigma: f64) -> Plane {
     let r = round_even(sigma * 0.9).max(1.0) as usize;
     let mut out = a.clone();
@@ -75,7 +75,7 @@ pub fn blur(a: &Plane, sigma: f64) -> Plane {
     out
 }
 
-/// light.noise: smooth value noise, 0..1, octaves each half the size of the last.
+/// Smooth value noise, 0..1, octaves each half the size of the last.
 pub fn noise(w: usize, h: usize, scale: f64, octaves: u32, seed: u32) -> Plane {
     let mut rng = Rng::new(seed);
     let mut out = Plane::new(w, h);
@@ -115,7 +115,7 @@ fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (p[0] - a[0] - abx * k).hypot(p[1] - a[1] - aby * k)
 }
 
-/// light.mask: a polyline stroked round in a gray (0..1) over what is there, as 8-bit coverage.
+/// A polyline stroked round in a gray (0..1) over what is there, as 8-bit coverage.
 pub fn stroke(m: &mut Plane, points: &[[f64; 2]], width: f64, gray: f64) {
     let half = width / 2.0;
     let mut cover = vec![0f64; m.w * m.h];
@@ -142,7 +142,7 @@ pub fn stroke(m: &mut Plane, points: &[[f64; 2]], width: f64, gray: f64) {
     }
 }
 
-/// light.picture: straight color (0..1) and alpha to premultiplied bytes.
+/// Straight color (0..1) and alpha to premultiplied bytes.
 pub fn picture(w: usize, h: usize, mut px: impl FnMut(usize, usize) -> ([f32; 3], f32)) -> Pic {
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
@@ -156,7 +156,7 @@ pub fn picture(w: usize, h: usize, mut px: impl FnMut(usize, usize) -> ([f32; 3]
     Pic { w, h, px: out }
 }
 
-/// light.glow: light that may run over 1, as a picture as opaque as its brightest channel.
+/// Light that may run over 1, as a picture as opaque as its brightest channel.
 pub fn glow(w: usize, h: usize, mut light: impl FnMut(usize, usize) -> [f32; 3]) -> Pic {
     picture(w, h, |x, y| {
         let mut l = light(x, y).map(|v| v.max(0.0));
@@ -167,7 +167,7 @@ pub fn glow(w: usize, h: usize, mut light: impl FnMut(usize, usize) -> [f32; 3])
     })
 }
 
-/// light.bloom: the core burns white at its middle and the tint spreads round it.
+/// The core burns white at its middle and the tint spreads round it.
 pub fn bloom(core: &Plane, tint: &str, spread: &[(f64, f32)], white: f32) -> Pic {
     let color = rgb(tint);
     let mut halo = vec![0f32; core.v.len()];
@@ -197,7 +197,7 @@ mod tests {
         assert!((total - 1.0).abs() < 1e-5 && b.v[4] > b.v[3] && b.v[3] > b.v[1]);
     }
 
-    /// light.noise(7, 3, 2.5, 2, 9) from numpy: its first row.
+    /// The first row of the Python app's noise (7 by 3, cells of 2.5, 2 octaves, seed 9).
     #[test]
     fn noise_matches_numpy() {
         let n = noise(7, 3, 2.5, 2, 9);

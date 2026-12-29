@@ -1,4 +1,4 @@
-//! The port against the Python scene: its layout, and a whole frame against fluffy.py's own.
+//! The scene against the Python app's: its layout, and a whole frame against the recorded one.
 
 use super::gpu::Renderer;
 use super::Fluffy;

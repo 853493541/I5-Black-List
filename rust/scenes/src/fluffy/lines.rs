@@ -1,5 +1,5 @@
-//! Lines as a hand draws them, as fluffy.py has them: rounded routes, points evened out along a
-//! line, a hand's tremor, pen strokes that swell and taper, and outlines gone over in ink.
+//! Lines as a hand draws them: rounded routes, points evened out along a line, a hand's tremor, pen
+//! strokes that swell and taper, and outlines gone over in ink.
 
 use std::f64::consts::PI;
 
@@ -7,7 +7,7 @@ use super::pixels::Shape;
 use crate::draw::Pt;
 use crate::pyrand::PyRandom;
 
-/// _fillet: a line through corners (x, y, r), each corner rounded off r along its sides.
+/// A line through corners (x, y, r), each corner rounded off r along its sides.
 pub fn fillet(corners: &[[f64; 3]]) -> Vec<Pt> {
     let pt = |c: &[f64; 3]| [c[0], c[1]];
     let mut out = vec![pt(&corners[0])];
@@ -30,13 +30,13 @@ pub fn dist(a: Pt, b: Pt) -> f64 {
     (b[0] - a[0]).hypot(b[1] - a[1])
 }
 
-/// np.linspace(a, b, n).
+/// n numbers evenly from a to b, both included.
 pub fn linspace(a: f64, b: f64, n: usize) -> Vec<f64> {
     let step = (b - a) / (n.max(2) - 1) as f64;
     (0..n).map(|i| if i + 1 == n { b } else { a + step * i as f64 }).collect()
 }
 
-/// np.interp(x, xs, ys) for increasing xs.
+/// The value at x on straight lines through (xs, ys), xs increasing, held flat past the ends.
 pub fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     let n = xs.len();
     if x <= xs[0] {
@@ -50,7 +50,7 @@ pub fn interp(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     ys[j] + (ys[j + 1] - ys[j]) * k
 }
 
-/// _even: points along a line every step apart.
+/// Points along a line every step apart.
 pub fn even(points: &[Pt], step: f64, closed: bool) -> Vec<Pt> {
     let mut pts = points.to_vec();
     if closed {
@@ -76,7 +76,7 @@ pub fn even(points: &[Pt], step: f64, closed: bool) -> Vec<Pt> {
     out
 }
 
-/// _along: how far along the line each point is.
+/// How far along the line each point is.
 pub fn along(points: &[Pt]) -> Vec<f64> {
     let mut out = vec![0.0];
     for w in points.windows(2) {
@@ -85,7 +85,7 @@ pub fn along(points: &[Pt]) -> Vec<f64> {
     out
 }
 
-/// _normals: each point's sideways unit, right of the way the line goes on a screen.
+/// Each point's sideways unit, right of the way the line goes on a screen.
 pub fn normals(points: &[Pt], closed: bool) -> Vec<Pt> {
     let n = points.len();
     (0..n)
@@ -106,7 +106,7 @@ pub fn normals(points: &[Pt], closed: bool) -> Vec<Pt> {
         .collect()
 }
 
-/// _tremor: a hand's slow tremor along a line, s along it; round a closed line (period its length)
+/// A hand's slow tremor along a line, s along it; round a closed line (period its length)
 /// it comes back to where it began.
 pub fn tremor(s: &[f64], rnd: &mut PyRandom, amp: f64, wave: f64, period: f64) -> Vec<f64> {
     let mut out = vec![0.0; s.len()];
@@ -120,7 +120,7 @@ pub fn tremor(s: &[f64], rnd: &mut PyRandom, amp: f64, wave: f64, period: f64) -
     out.iter().map(|v| v * amp).collect()
 }
 
-/// _ribbon: a pen line of varying width through points, as its outline.
+/// A pen line of varying width through points, as its outline.
 pub fn ribbon(points: &[Pt], widths: &[f64]) -> Shape {
     let side = normals(points, false);
     let mut poly: Vec<Pt> = points.iter().zip(&side).zip(widths).map(|((p, n), w)| [p[0] + n[0] * w / 2.0, p[1] + n[1] * w / 2.0]).collect();
@@ -128,7 +128,7 @@ pub fn ribbon(points: &[Pt], widths: &[f64]) -> Shape {
     vec![(1.0, poly)]
 }
 
-/// _loop: a closed pen line of varying width round points.
+/// A closed pen line of varying width round points.
 fn closed_loop(points: &[Pt], widths: &[f64]) -> Shape {
     let side = normals(points, true);
     let outer = points.iter().zip(&side).zip(widths).map(|((p, n), w)| [p[0] + n[0] * w / 2.0, p[1] + n[1] * w / 2.0]).collect();
@@ -136,7 +136,7 @@ fn closed_loop(points: &[Pt], widths: &[f64]) -> Shape {
     vec![(1.0, outer), (1.0, inner)]
 }
 
-/// _inked: each outline polygon gone over in ink by hand, wobbling and pressing harder here and there.
+/// Each outline polygon gone over in ink by hand, wobbling and pressing harder here and there.
 pub fn inked(polys: &[Vec<Pt>], width: f64, rnd: &mut PyRandom) -> Shape {
     let mut out = Shape::new();
     for poly in polys {
@@ -164,7 +164,7 @@ pub struct Stroke {
     pub at: Vec<f64>,
 }
 
-/// _stroke: wobbled sideways, its width swelling and thinning, tapering where the pen lands and lifts.
+/// A pen stroke wobbled sideways, its width swelling and thinning, tapering where the pen lands and lifts.
 pub fn stroke(points: &[Pt], at: &[f64], width: f64, rnd: &mut PyRandom, wobble: f64, start: f64, end: f64) -> Stroke {
     let s: Vec<f64> = at.iter().map(|a| a - at[0]).collect();
     let side = normals(points, false);
@@ -183,7 +183,7 @@ pub fn stroke(points: &[Pt], at: &[f64], width: f64, rnd: &mut PyRandom, wobble:
     Stroke { points: moved, widths, at: at.to_vec() }
 }
 
-/// _Line: a hand-drawn line of one or more strokes, drawn as far along as wanted.
+/// A hand-drawn line of one or more strokes, drawn as far along as wanted.
 pub struct Line {
     pub strokes: Vec<Stroke>,
     pub color: &'static str,
@@ -221,13 +221,13 @@ impl Line {
     }
 }
 
-/// _glide: a hand drawing a long line, setting off and slowing at the end gently.
+/// A hand drawing a long line, setting off and slowing at the end gently.
 pub fn glide(k: f64) -> f64 {
     let k = k.clamp(0.0, 1.0);
     k * k * (3.0 - 2.0 * k)
 }
 
-/// _doodle: a loopy doodle from a to b, as a pen trails between two stars.
+/// A loopy doodle from a to b, as a pen trails between two stars.
 pub fn doodle(a: Pt, b: Pt, loops: u32, size: f64, rnd: &mut PyRandom, u: f64) -> Line {
     let end = 2.0 * PI * f64::from(loops) + PI * 0.5;
     let theta = linspace(0.0, end, 160 * loops as usize);

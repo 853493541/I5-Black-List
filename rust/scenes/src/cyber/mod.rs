@@ -1,7 +1,7 @@
-//! 赛博朋克（一） (blacklist_detect/love_scenes/cyber.py) on the graphics chip: the night, the neon
-//! frame, the holographic panels, the scan beam, lightning and its sparks. Pictures the Python
-//! scene works out once per pixel are worked out the same way here (`pics`, `light`, numpy's own
-//! generator in `npr`) and packed in an atlas; every frame is a list of shapes for `gfx`.
+//! 赛博朋克（一） on the graphics chip: the night, the neon frame, the holographic panels, the scan beam,
+//! lightning and its sparks. The soft pictures are worked out once per pixel on the CPU (`pics`,
+//! `light`, with numpy's own generator in `npr`) and packed in an atlas; every frame is a list of
+//! shapes for `gfx`.
 
 mod bolt;
 pub mod canvas;
@@ -75,7 +75,7 @@ pub struct Cyber {
     ty: Type,
 }
 
-/// _lay: a round glow laid on at x, y, r its radius, at alpha (the painter's whole opacity).
+/// A round glow laid on at x, y, r its radius, at alpha (the painter's whole opacity).
 pub fn lay_dot(c: &mut Canvas, src: Src, at: Pt, r: f64, alpha: f64) {
     if alpha <= 0.01 || r <= 0.3 {
         return;
@@ -85,7 +85,7 @@ pub fn lay_dot(c: &mut Canvas, src: Src, at: Pt, r: f64, alpha: f64) {
 }
 
 impl Cyber {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN.0;
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];

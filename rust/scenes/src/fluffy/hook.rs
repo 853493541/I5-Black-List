@@ -1,4 +1,4 @@
-//! fluffy.py's own 嘉宾 marks for the overlay: a hand-drawn double line round the button, boiling, in a mint glow,
+//! 毛茸茸's own 嘉宾 marks for the overlay: a hand-drawn double line round the button, boiling, in a mint glow,
 //! with a kitten's paw prints trotting round it; a fluffy white paw that boops; a dotted notebook page with binder
 //! holes, a sprout swaying over it and a ❖ on its corner; a puffy ❖ before each name.
 
@@ -58,7 +58,7 @@ pub struct FluffyMarks {
     badges: Made<[Still; 2]>,
 }
 
-/// The overlay's look for 软萌: fluffy.LOOK, its marks drawn by `FluffyMarks`.
+/// The overlay's look for 软萌; its marks drawn by `FluffyMarks`.
 pub fn look() -> Look {
     Look {
         key: "fluffy",
@@ -100,7 +100,7 @@ fn ink(shape: Shape, width: f64, color: &str) -> Ink {
     Ink { shape, width, color: rgb(color) }
 }
 
-/// A shape as a path, filled by winding (QPainterPath's WindingFill).
+/// A shape as a path, filled by winding.
 fn path(shape: &Shape) -> Option<Path> {
     let mut pb = PathBuilder::new();
     for (_, poly) in shape {
@@ -120,7 +120,7 @@ fn fill(c: &mut Canvas, p: &Path, color: &str, alpha: f64) {
     c.pixmap.fill_path(p, &paint, FillRule::Winding, at, c.clip.as_ref());
 }
 
-/// _place: a picture put with its pivot (its middle unless given, points from its top left) at `at`, turned
+/// A picture put with its pivot (its middle unless given, points from its top left) at `at`, turned
 /// `angle` degrees about it and sized by `size`.
 fn place(c: &mut Canvas, s: &Still, at: Pt, angle: f64, size: f64, pivot: Option<Pt>, opacity: f64) {
     if size <= 0.01 || opacity <= 0.0 {
@@ -137,7 +137,7 @@ fn place(c: &mut Canvas, s: &Still, at: Pt, angle: f64, size: f64, pivot: Option
     c.pixmap.draw_pixmap(0, 0, s.pm.as_ref(), &paint, m, c.clip.as_ref());
 }
 
-/// _round_route: points round a rounded rectangle, clockwise from the middle of its top, `step` apart.
+/// Points round a rounded rectangle, clockwise from the middle of its top, `step` apart.
 fn round_route(r: [f64; 4], radius: f64, step: f64) -> Vec<Pt> {
     let (left, top, right, bottom, middle) = (r[0], r[1], r[0] + r[2], r[1] + r[3], r[0] + r[2] / 2.0);
     let corners = [[middle, top, 0.0], [right, top, radius], [right, bottom, radius], [left, bottom, radius], [left, top, radius], [middle, top, 0.0]];
@@ -150,7 +150,7 @@ fn grown(cover: RectF, d: f64) -> [f64; 4] {
     [f64::from(cover.x) - d, f64::from(cover.y) - d, f64::from(cover.w) + 2.0 * d, f64::from(cover.h) + 2.0 * d]
 }
 
-/// _ring_lines: the ring's two lines as a hand draws them, the outer one going round a little more than once so its
+/// The ring's two lines as a hand draws them, the outer one going round a little more than once so its
 /// ends overlap, spiralling out as it goes, the inner one closed but lifted once.
 fn ring_lines(cover: RectF, seed: u32) -> Lines {
     let mut rnd = PyRandom::new(seed);
@@ -176,7 +176,7 @@ fn ring_lines(cover: RectF, seed: u32) -> Lines {
     Lines { main: path(&ribbon(&main.points, &main.widths)), thin: path(&ribbon(&thin.points, &thin.widths)) }
 }
 
-/// _ring_glow: a soft mint glow round the ring, per pixel.
+/// A soft mint glow round the ring, per pixel.
 fn ring_glow(cover: RectF, scale: f64) -> Option<Still> {
     let area = adjusted(cover, -9.0, -9.0, 9.0, 9.0);
     let (w, h) = ((f64::from(area.w) * scale).ceil().max(1.0) as usize, (f64::from(area.h) * scale).ceil().max(1.0) as usize);
@@ -192,13 +192,13 @@ fn ring_glow(cover: RectF, scale: f64) -> Option<Still> {
     Some(Still { pm: Pixmap::from_vec(g.rgba, IntSize::from_wh(g.w as u32, g.h as u32)?)?, w: f64::from(area.w), h: f64::from(area.h) })
 }
 
-/// _paw_route: where the paw prints go round the ring.
+/// Where the paw prints go round the ring.
 fn paw_route(cover: RectF) -> Route {
     let points = round_route(grown(cover, 2.5), f64::from(cover.h) * 0.3 + 2.5, 0.5);
     Route { at: along(&points), normals: normals(&points, true), points }
 }
 
-/// _paw_shapes: a cat's paw, `s` tall, toes up: its palm pad (one shape) and its four toe beans.
+/// A cat's paw, `s` tall, toes up: its palm pad (one shape) and its four toe beans.
 fn paw_shapes(s: f64) -> (Shape, Shape) {
     let mut palm = ellipse([0.0, 0.17 * s], 0.25 * s, 0.17 * s, 0.0, 72);
     for (x, y, r) in [(-0.13, 0.27, 0.11), (0.0, 0.29, 0.11), (0.13, 0.27, 0.11)] {
@@ -213,14 +213,14 @@ fn paw_shapes(s: f64) -> (Shape, Shape) {
     (palm, toes)
 }
 
-/// _tiny_paw: a tiny paw print in the scene's pale pink, toes up.
+/// A tiny paw print in the scene's pale pink, toes up.
 fn tiny_paw(s: f64, scale: f64) -> Option<Still> {
     let (palm, toes) = paw_shapes(s);
     let rect = [-s * 0.6, -s * 0.6, s * 1.2, s * 1.2];
     still(sticker(rect, scale, &[part(palm, PRINT, 0.0), part(toes, PRINT, 0.0)], &sheen(0.6, 0.2, 0.0, 2, 0.0), &[], &[]))
 }
 
-/// _fluffy_paw: a fluffy white cat's paw, `s` across, toes up: its furry outline, its palm pad and its beans.
+/// A fluffy white cat's paw, `s` across, toes up: its furry outline, its palm pad and its beans.
 fn fluffy_paw(s: f64) -> (Shape, Shape, Shape) {
     let mut body = ellipse([0.0, s * 0.1], s * 0.33, s * 0.31, 0.0, 96);
     for (x, y) in [(-0.29, -0.1), (-0.11, -0.27), (0.11, -0.27), (0.29, -0.1)] {
@@ -241,7 +241,7 @@ fn fluffy_paw(s: f64) -> (Shape, Shape, Shape) {
     (fur, mapped(&palm, |p| [p[0], p[1] + s * 0.05]), mapped(&toes, |p| [p[0], p[1] + s * 0.02]))
 }
 
-/// _badge_parts: the paw as a sticker, and a soft mint glow round it.
+/// The paw as a sticker, and a soft mint glow round it.
 fn badge_parts(b: RectF, scale: f64) -> Option<[Still; 2]> {
     let (bw, bh) = (f64::from(b.w), f64::from(b.h));
     let s = bw * 0.82;
@@ -262,7 +262,7 @@ fn badge_parts(b: RectF, scale: f64) -> Option<[Still; 2]> {
     Some([paw, halo])
 }
 
-/// _page: the card, a white notebook page dotted like a bullet journal in a pale teal frame, its edges inked by
+/// The card, a white notebook page dotted like a bullet journal in a pale teal frame, its edges inked by
 /// hand, with binder holes down its right; drawn with its top left at 0, 0.
 fn page(w: f64, h: f64, scale: f64) -> Option<Still> {
     let body = [0.5, CARD_TOP + 0.5, w - 1.0, h - CARD_TOP - 1.0];
@@ -313,7 +313,7 @@ fn page(w: f64, h: f64, scale: f64) -> Option<Still> {
     still(sticker([0.0, 0.0, w, h], scale, &parts, &sheen(2.0, 0.1, 0.035, 8, 0.0), &outline, &after))
 }
 
-/// A line `width` wide with round ends through points, as a shape (QPainterPathStroker with RoundCap).
+/// A line `width` wide with round ends through points, as a shape.
 fn stroked(points: &[Pt], width: f64) -> Shape {
     let mut out = ribbon(points, &vec![width; points.len()]);
     for p in [points[0], points[points.len() - 1]] {
@@ -328,7 +328,7 @@ fn on_arc(centre: Pt, r: f64, angle: f64) -> Pt {
     [centre[0] + r * a.cos(), centre[1] - r * a.sin()]
 }
 
-/// _sprout: her crescent-leaf sprout as a sticker, and where its stem's foot is in it (points from its top left).
+/// Her crescent-leaf sprout as a sticker, and where its stem's foot is in it (points from its top left).
 fn sprout(size: f64, scale: f64, seed: u32) -> Option<(Still, Pt)> {
     let stem_top = [size * 0.05, -size * 0.55];
     let points = even(&[[0.0, 0.0], [size * 0.07, -size * 0.25], stem_top], (size * 0.02).max(0.3), false);

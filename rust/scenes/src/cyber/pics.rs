@@ -1,11 +1,11 @@
-//! The cyber scene's pictures worked out per pixel, as cyber.py makes them once: the night, a
+//! The cyber scene's pictures worked out per pixel, once: the night, a
 //! strike's flash, the tubes' glow and the round glows.
 
 use super::light::{bloom, glow, noise, picture, rgb, smooth, stroke, Pic, Plane};
 use super::{CYAN, INDIGO, MAGENTA, NIGHT, SOFT, VIOLET};
 use crate::draw::Pt;
 
-/// cyber._field at one pixel of the quarter-size picture: x, y in points, how clear of the names,
+/// One pixel of the quarter-size picture: x, y in points, how clear of the names,
 /// how near the edge.
 fn field(xs: usize, ys: usize, width: f64, height: f64, u: f64) -> (f64, f64, f64, f64) {
     let (x, y) = ((xs as f64 + 0.5) / SOFT, (ys as f64 + 0.5) / SOFT);
@@ -25,7 +25,7 @@ fn mix3(a: [f32; 3], b: [f32; 3], g: f64) -> [f64; 3] {
     std::array::from_fn(|k| f64::from(a[k]) * (1.0 - g) + f64::from(b[k]) * g)
 }
 
-/// cyber._night: indigo night at the edges, darkest behind the panels, pooling violet and plum.
+/// Indigo night at the edges, darkest behind the panels, pooling violet and plum.
 pub fn night(width: f64, height: f64, u: f64, panels: &[[f64; 4]; 2]) -> Pic {
     let (w, h) = soft_size(width, height);
     let smog = noise(w, h, 110.0 * u * SOFT, 3, 9);
@@ -61,7 +61,7 @@ pub fn night(width: f64, height: f64, u: f64, panels: &[[f64; 4]; 2]) -> Pic {
     })
 }
 
-/// cyber._flash: one side's edges lit by a strike, blue-white at the edge through cyan to violet.
+/// One side's edges lit by a strike, blue-white at the edge through cyan to violet.
 pub fn flash(width: f64, height: f64, gap: [f64; 4], u: f64, side: i32) -> Pic {
     let (w, h) = soft_size(width, height);
     let (ice, cyan, violet) = (rgb("#e9fdff"), rgb(CYAN), rgb(VIOLET));
@@ -78,7 +78,7 @@ pub fn flash(width: f64, height: f64, gap: [f64; 4], u: f64, side: i32) -> Pic {
     })
 }
 
-/// cyber._frame_glow: the light one tube throws, at a quarter of the size.
+/// The light one tube throws, at a quarter of the size.
 pub fn frame_glow(width: f64, height: f64, points: &[Pt], tint: &str, u: f64) -> Pic {
     let (w, h) = soft_size(width, height);
     let mut m = Plane::new(w, h);
@@ -87,7 +87,7 @@ pub fn frame_glow(width: f64, height: f64, points: &[Pt], tint: &str, u: f64) ->
     bloom(&m, tint, &[(1.5, 1.1), (5.0, 0.9), (14.0, 0.7)], 0.4)
 }
 
-/// cyber._dot: a round glow, a hot middle going white by white, the tint fading round it.
+/// A round glow, a hot middle going white by white, the tint fading round it.
 pub fn dot(color: [f32; 3], white: f32, side: usize) -> Pic {
     let half = (side as f32 - 1.0) / 2.0;
     glow(side, side, |xs, ys| {

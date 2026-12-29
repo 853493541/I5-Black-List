@@ -1,6 +1,6 @@
-//! 冰蓝极光 Ice Aurora, ported from blacklist_detect/love_scenes/ice.py line for line: a sapphire
-//! night wash, aurora curtains across the top (`aurora`), a heart of ice-blue glass (`heart`,
-//! `glass`), frost growing from the bottom corners and prismatic diamond dust down the sides.
+//! 冰蓝极光 Ice Aurora: a sapphire night wash, aurora curtains across the top (`aurora`), a heart of
+//! ice-blue glass (`heart`, `glass`), frost growing from the bottom corners and prismatic diamond
+//! dust down the sides.
 //!
 //! A frame is three parts the renderer (`gpu`) draws in turn: the aurora at half size, the light
 //! inside the heart at a quarter size, and the frame itself over the lobby, which lays both on.
@@ -23,11 +23,11 @@ use prim::{solid, stops, Frame, Paint};
 pub const DURATION: f64 = 5.0;
 const SAPPHIRE: &str = "#0b2a8a";
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
-/// love_scenes.DESIGN: the size a scene's unit is measured against.
+/// The size a scene's unit is measured against.
 const DESIGN: [f64; 2] = [1635.0, 848.0];
 const DUST: [&str; 5] = ["#9fe8ff", "#7ff2e6", "#a99bff", "#ffb4e6", "#6fb2ff"];
 
-/// draw.heart_points with its start (in turns).
+/// `count` points round a heart `size` wide, from `start` (in turns).
 pub fn heart_points(cx: f64, cy: f64, size: f64, count: usize, start: f64) -> Vec<Pt> {
     (0..count)
         .map(|i| {
@@ -39,7 +39,7 @@ pub fn heart_points(cx: f64, cy: f64, size: f64, count: usize, start: f64) -> Ve
         .collect()
 }
 
-/// draw.spectrum: a color along a looping list, each channel rounded to a byte.
+/// A color along a looping list, each channel rounded to a byte.
 pub fn spectrum(list: &[&str], k: f64) -> [f32; 3] {
     let k = k.rem_euclid(1.0);
     let n = list.len();
@@ -50,7 +50,7 @@ pub fn spectrum(list: &[&str], k: f64) -> [f32; 3] {
     std::array::from_fn(|c| ((f64::from(a[c]) * 255.0 + f64::from(b[c] - a[c]) * 255.0 * f).round_ties_even() / 255.0) as f32)
 }
 
-/// draw.mix of two colors, each channel rounded to a byte.
+/// Two colors mixed, each channel rounded to a byte.
 pub fn blend(a: [f32; 3], b: [f32; 3], k: f64) -> [f32; 3] {
     std::array::from_fn(|c| ((f64::from(a[c]) * 255.0 + (f64::from(b[c]) - f64::from(a[c])) * 255.0 * k).round_ties_even() / 255.0) as f32)
 }
@@ -122,7 +122,7 @@ pub struct IceFrame {
 }
 
 impl Ice {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -144,7 +144,7 @@ impl Ice {
             }
         }
         let frost = frost.segs;
-        // 6.28 as the Python scene has it, not TAU: the same numbers come out of the same seed.
+        // 6.28, not TAU: the same seed must give the numbers players know the scene by.
         #[allow(clippy::approx_constant)]
         let dust = (0..46)
             .map(|_| {
@@ -159,7 +159,7 @@ impl Ice {
         Self { width, height, gap, u, frost, dust, heart_at, sparks, glass_px }
     }
 
-    /// The night wash at full strength, drawn once into its own picture (the Python scene's Wash).
+    /// The night wash at full strength, drawn once into its own picture.
     pub fn wash(&self) -> Frame {
         let (width, height, u) = (self.width, self.height, self.u);
         let mut f = Frame::new();

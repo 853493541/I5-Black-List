@@ -1,4 +1,4 @@
-//! Lightning: cyber._bolt_points, _bolt_shapes, _bolt_light, _strike_light and _strike.
+//! Lightning: the bolt's jagged line, its flash and restrike, the light it throws, and the whole strike.
 
 use super::canvas::{col, Blend, Canvas, Paint, Src, ATLAS};
 use super::gfx::Atlas;

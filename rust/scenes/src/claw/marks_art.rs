@@ -1,5 +1,5 @@
-//! The 嘉宾 marks' pictures, per pixel, at `scale` pixels to the point (claw.py's _claw_marks, _disc,
-//! _role, _glass, _note): made once for a mark's size, as claw.py keeps them.
+//! The 嘉宾 marks' pictures, per pixel, at `scale` pixels to the point (the claw marks, the disc, the
+//! role icon, the glass, the note): made once for a mark's size.
 
 use super::art::{CORE, FOG, LILAC, PURPLE};
 use super::geom::{crescent, Affine};
@@ -17,7 +17,7 @@ pub fn rounded(b: [f64; 4], r: f64) -> Vec<Pt> {
     corners.iter().flat_map(|&(cx, cy, start)| (0..=12).map(move |i| (start + 7.5 * f64::from(i)).to_radians()).map(move |a| [cx + r * a.cos(), cy + r * a.sin()])).collect()
 }
 
-/// np.roll by (k, k) on both axes: out[y][x] = a[y - k][x - k], wrapping.
+/// The picture moved k down and right: out[y][x] = a[y - k][x - k], wrapping.
 fn roll(a: &Gray, k: i64) -> Gray {
     let (w, h) = (a.w as i64, a.h as i64);
     Gray::from_fn(a.w, a.h, |x, y| a.at((x as i64 - k).rem_euclid(w) as usize, (y as i64 - k).rem_euclid(h) as usize))
@@ -30,7 +30,7 @@ fn relief(body: [f32; 3], height: &Gray, rolled: &Gray, i: usize) -> [f32; 3] {
     lerp3(lerp3(body, rgb(CORE), lit * 0.5), rgb("#4a2fa8"), shade)
 }
 
-/// _claw_marks: count claw marks lit per pixel, centred, at `angle` degrees.
+/// `count` claw marks lit per pixel, centred, at `angle` degrees.
 pub fn claw_marks(length: f64, thick: f64, scale: f64, angle: f64, count: usize, spacing: Option<f64>) -> Pic {
     let spacing = spacing.unwrap_or(thick * 2.6);
     let side = length + thick * 5.0 + spacing * count as f64;
@@ -47,7 +47,7 @@ pub fn claw_marks(length: f64, thick: f64, scale: f64, angle: f64, count: usize,
     bloom(&core, LILAC, &[(0.8 * scale, 1.0), (2.5 * scale, 0.8), (6.0 * scale, 0.5)], 0.8)
 }
 
-/// _disc: slate glass with fog in it, lit at the top, a lilac rim.
+/// Slate glass with fog in it, lit at the top, a lilac rim.
 pub fn disc(side: f64, scale: f64) -> Pic {
     let n = (side * scale).ceil().max(4.0) as usize;
     let mist = noise(n, n, (n as f64 / 5.0).max(2.0), 3, 31);
@@ -75,7 +75,7 @@ fn percentile(mut v: Vec<f32>, q: f64) -> f32 {
     v[lo] + (v[(lo + 1).min(v.len() - 1)] - v[lo]) * f
 }
 
-/// _role: the 指挥家's role icon for a badge `side` points wide: its purple glow, the icon pale
+/// The 指挥家's role icon for a badge `side` points wide: its purple glow, the icon pale
 /// white-lilac and lit from the top left, and where the baton's tip is from the middle.
 pub fn role(side: f64, scale: f64, icon: &std::path::Path) -> Result<(Pic, Pic, Pt), String> {
     let src = load(icon)?;
@@ -128,7 +128,7 @@ pub fn role(side: f64, scale: f64, icon: &std::path::Path) -> Result<(Pic, Pic, 
     Ok((glow, role, [(31.5 - cx) * k, (28.5 - cy) * k]))
 }
 
-/// _glass: the card, slate glass darker toward its foot, fog drifting in it, a lilac edge.
+/// The card, slate glass darker toward its foot, fog drifting in it, a lilac edge.
 pub fn glass(size: [f64; 2], card_top: f64, scale: f64) -> Pic {
     let (w, h) = ((size[0] * scale).ceil().max(4.0) as usize, (size[1] * scale).ceil().max(4.0) as usize);
     let body = [0.0, card_top, size[0], size[1] - card_top];
@@ -147,7 +147,7 @@ pub fn glass(size: [f64; 2], card_top: f64, scale: f64) -> Pic {
     picture(w, h, color, |i| inside.v[i] * 0.94)
 }
 
-/// _beamed: two notes beamed together, ♫, `high` tall, centred on 0, as separate contours.
+/// Two notes beamed together, ♫, `high` tall, centred on 0, as separate contours.
 fn beamed(high: f64) -> Vec<Vec<Pt>> {
     let (rx, ry, stem, beam) = (0.19 * high, 0.135 * high, 0.075 * high, 0.17 * high);
     let heads = [[-0.3 * high, 0.36 * high], [0.3 * high, 0.26 * high]];
@@ -161,7 +161,7 @@ fn beamed(high: f64) -> Vec<Vec<Pt>> {
     out
 }
 
-/// _note: the card's ♫, pale lilac at its beam deepening to purple at its heads, lit, in a glow.
+/// The card's ♫, pale lilac at its beam deepening to purple at its heads, lit, in a glow.
 pub fn note(high: f64, scale: f64) -> Pic {
     let margin = high * 0.4;
     let n = ((high + margin * 2.0) * scale).ceil().max(4.0) as usize;

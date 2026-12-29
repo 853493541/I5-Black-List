@@ -9,7 +9,7 @@ fn fonts() -> Option<Fonts> {
 #[test]
 fn advances_match_qt() {
     let Some(fonts) = fonts() else { return };
-    // QFontMetricsF.horizontalAdvance in this container (FreeSerif): Qt cuts FreeType's 16.16 advance to 1/64.
+    // The widths Qt gives in the Linux container (FreeSerif): Qt cuts FreeType's 16.16 advance to 1/64.
     if !std::path::Path::new("/usr/share/fonts/truetype/freefont/FreeSerif.ttf").exists() {
         return;
     }
@@ -27,7 +27,7 @@ fn text_outline_sits_where_qt_puts_it() {
     }
     let mut s = Shape::default();
     s.add_text(&fonts, false, 27.0, [0.0, 0.0], "0");
-    // QPainterPath.addText(..., "0").boundingRect(): (0.640625, -18.25, 12.203125, 18.625).
+    // The bounds Qt gives the outline of "0": (0.640625, -18.25, 12.203125, 18.625).
     let r = s.rect();
     assert!((r[0] - 0.640625).abs() < 0.02 && (r[1] + 18.25).abs() < 0.02 && (r[2] - 12.203125).abs() < 0.03, "{r:?}");
 }

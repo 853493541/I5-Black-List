@@ -1,7 +1,6 @@
-//! The gold tracery's pictures, per area (angel._gilt and _gild), and when each of their pixels is
-//! drawn: the Python scene copies the finished picture in along each line as its pen passes
-//! (_Gilding._lay); here every pixel keeps the time the pen first comes within the copying stroke of
-//! it, and the shader shows the picture where that time has passed.
+//! The gold tracery's pictures, per area, and when each of their pixels is drawn: the finished picture
+//! appears along each line as its pen passes. Every pixel keeps the time the pen first comes within the
+//! stroke's reach of it, and the shader shows the picture where that time has passed.
 
 use super::lines::{point_at, Line, Rect, DRAW};
 use super::px::{blur, glow, metal, picture, pyround, rgb, shift, Grid, Pic};
@@ -44,7 +43,7 @@ fn span(points: &[[f64; 2]], pad: f64, w: usize, h: usize) -> Option<(usize, usi
     (bx >= ax as i64 && by >= ay as i64).then_some((ax, ay, bx as usize, by as usize))
 }
 
-/// What the lines paint in white on black over rect, at `at` pixels to the point (light.mask).
+/// What the lines paint in white on black over rect, at `at` pixels to the point.
 fn mask(rect: Rect, lines: &[&Line], at: f64, u: f64) -> Grid {
     let (w, h) = size(rect, at);
     let mut acc = Grid::new(w, h);
@@ -80,12 +79,12 @@ fn mask(rect: Rect, lines: &[&Line], at: f64, u: f64) -> Grid {
     acc.map(|v| (v * 255.0).round() / 255.0)
 }
 
-/// angel._gild: lines as raised gold wire with a soft shadow under them; px is pixels to the unit.
+/// Lines as raised gold wire with a soft shadow under them; px is pixels to the unit.
 fn gild(cover: &Grid, px: f64) -> Pic {
     gild_shaded(cover, px, 0.55)
 }
 
-/// angel._gild with its shadow as strong as asked (the marks' frame uses 0.5).
+/// The same with its shadow as strong as asked (the marks' frame uses 0.5).
 pub(super) fn gild_shaded(cover: &Grid, px: f64, shadow: f32) -> Pic {
     let height = blur(cover, (0.8 * px).max(0.6));
     let color = metal(&height, (2.6 * px) as f32, 1.0);
@@ -96,7 +95,7 @@ pub(super) fn gild_shaded(cover: &Grid, px: f64, shadow: f32) -> Pic {
     picture(cover.w, cover.h, |i| std::array::from_fn(|k| (color[i][k] * cover.v[i] + dark[k] * under.v[i]) / total(i).max(1e-4)), total)
 }
 
-/// When the pen first comes within `half` units of each pixel (angel._Gilding: the copying stroke).
+/// When the pen first comes within `half` units of each pixel: the stroke that uncovers the picture.
 fn times(rect: Rect, lines: &[&Line], at: f64, u: f64, half: f64) -> Vec<f32> {
     let (w, h) = size(rect, at);
     let mut out = vec![f32::MAX; w * h];

@@ -1,4 +1,4 @@
-//! The night's wash and the neon frame: cyber._frame, _tube, _neon, _power_down, _neon_frame.
+//! The night's wash and the neon frame: its tubes stuttering on, humming, and powering down at the end.
 
 use super::canvas::{col, Blend, Canvas, Paint, ATLAS, LAYER, SCREEN, WASH};
 use super::{lay_dot, Cyber, CYAN, MAGENTA};
@@ -116,7 +116,7 @@ pub fn neon_frame(c: &mut Canvas, s: &Cyber, t: f64, bright: f64) {
             continue;
         }
         if trace >= 1.0 {
-            // Lit once at full strength into a layer, then laid on as a whole, as Python bakes it.
+            // Lit once at full strength into a layer, then laid on as a whole.
             let keep = c.save();
             c.draw_into(LAYER[0], true);
             c.opacity = 1.0;

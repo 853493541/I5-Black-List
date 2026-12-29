@@ -1,5 +1,5 @@
-//! The tracery's lines, where each is and when it draws: angel._cathedral, _frieze, _spandrel and
-//! _rose_lines, point for point.
+//! The tracery's lines, where each is and when it draws: the cathedral frame, its friezes and spandrels,
+//! and the round window's lines.
 
 use std::f64::consts::PI;
 
@@ -34,7 +34,7 @@ pub fn lengths(points: &[Pt]) -> Vec<f64> {
     out
 }
 
-/// draw.point_at: the point at a distance along a polyline.
+/// The point at a distance along a polyline.
 pub fn point_at(points: &[Pt], run: &[f64], distance: f64) -> Pt {
     let d = distance.clamp(0.0, run[run.len() - 1]);
     let (mut lo, mut hi) = (0, run.len() - 1);
@@ -125,7 +125,7 @@ struct Adder<'a> {
 
 impl Adder<'_> {
     /// A line growing out from where it is nearest origin, both ways if that is in its middle.
-    #[allow(clippy::too_many_arguments)] // angel._cathedral's add, argument for argument
+    #[allow(clippy::too_many_arguments)] // a line's points, look and timing
     fn add(&mut self, points: Vec<Pt>, thick: f64, origin: Pt, t0: f64, closed: bool, after: f64, beads: f64) {
         let nearest = |p: &[Pt]| (0..p.len()).fold(0, |best, k| if dist(p[k], origin) < dist(p[best], origin) { k } else { best });
         let parts: Vec<Vec<Pt>> = if closed {

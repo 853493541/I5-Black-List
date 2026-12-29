@@ -1,6 +1,5 @@
-//! The glass heart's picture, ported from ice.py's `_glass` (numpy) line for line: a height field
-//! rising in a rounded bevel from the outline, shaded like clear ice-blue glass. Made once per size
-//! on the CPU, as the Python scene caches it, and laid on each frame by the shader.
+//! The glass heart's picture: a height field rising in a rounded bevel from the outline, shaded
+//! like clear ice-blue glass. Made once per size on the CPU and laid on each frame by the shader.
 
 use super::heart_points;
 use crate::draw::{hex, Pt};
@@ -34,7 +33,7 @@ pub fn cover(p: Pt, ring: &[Pt]) -> f64 {
     if inside { (0.5 + d).min(1.0) } else { (0.5 - d).max(0.0) }
 }
 
-/// ice._blur: three box blurs along each axis (rows first), edges held.
+/// Three box blurs along each axis (rows first), edges held.
 fn blur(a: &mut [f64], side: usize, sigma: f64) {
     let r = ((sigma * 0.9).round_ties_even() as usize).max(1);
     let mut line = vec![0.0; side];
@@ -54,7 +53,7 @@ fn blur(a: &mut [f64], side: usize, sigma: f64) {
     }
 }
 
-/// np.gradient along one axis: central inside, one-sided at the ends.
+/// The slope along one axis: central inside, one-sided at the ends.
 fn grad(f: &[f64], side: usize, i: usize, j: usize, along_y: bool) -> f64 {
     let at = |k: usize| if along_y { f[k * side + j] } else { f[i * side + k] };
     let k = if along_y { i } else { j };

@@ -1,4 +1,4 @@
-//! angel.py's own 嘉宾 marks for the overlay: a gilded frame on the button with two glints running round it, a gold
+//! 金色传说's own 嘉宾 marks for the overlay: a gilded frame on the button with two glints running round it, a gold
 //! rosette with a honey-glass boss, a lancet window of golden glass, a cut gold star before each name.
 
 use std::f64::consts::PI;
@@ -30,7 +30,7 @@ pub struct AngelMarks {
     made: Made<Vec<Pixmap>>,
 }
 
-/// The overlay's look for 金色传说: angel.LOOK, its marks drawn by `AngelMarks`.
+/// The overlay's look for 金色传说; its marks drawn by `AngelMarks`.
 pub fn look() -> Look {
     Look {
         key: "angel",
@@ -53,13 +53,13 @@ fn pixmap(p: Pic) -> Option<Pixmap> {
     Pixmap::from_vec(p.px, IntSize::from_wh(p.w as u32, p.h as u32)?)
 }
 
-/// angel._spark, made once.
+/// The mote of light, made once.
 fn mote() -> Option<&'static Pixmap> {
     static SPARK: OnceLock<Option<Pixmap>> = OnceLock::new();
     SPARK.get_or_init(|| pixmap(spark())).as_ref()
 }
 
-/// angel._lay in Plus: the mote `r` round at (x, y), as bright as `alpha`.
+/// Adds light: the mote `r` round at (x, y), as bright as `alpha`.
 fn lay_light(c: &mut Canvas, x: f64, y: f64, r: f64, alpha: f64) {
     if alpha <= 0.01 || r <= 0.2 {
         return;
@@ -83,7 +83,7 @@ fn rect_f(x: f64, y: f64, w: f64, h: f64) -> RectF {
     RectF::new(x as f32, y as f32, w as f32, h as f32)
 }
 
-/// light.mask over `w` by `h` pixels at `scale` pixels to the point from `origin`: round pens `width` wide, or fills
+/// What the marks cover of `w` by `h` pixels at `scale` pixels to the point from `origin`: round pens `width` wide, or fills
 /// for None.
 fn mask(w: usize, h: usize, scale: f64, origin: (f64, f64), marks: &[(&Path, Option<f64>)]) -> Grid {
     let at = Transform::from_row(scale as f32, 0.0, 0.0, scale as f32, (-origin.0 * scale) as f32, (-origin.1 * scale) as f32);
@@ -91,7 +91,7 @@ fn mask(w: usize, h: usize, scale: f64, origin: (f64, f64), marks: &[(&Path, Opt
     Grid { w, h, v: kit::coverage(w, h, at, &pens) }
 }
 
-/// angel._ring_lines: the frame (molding, a fine line within it, a quatrefoil at each corner, a crest over the middle
+/// The frame (molding, a fine line within it, a quatrefoil at each corner, a crest over the middle
 /// and a pendant under it, filigree scrolls either side) and the molding alone.
 fn ring_lines(cover: RectF) -> Option<(Vec<Path>, Path, RectF, f64)> {
     let (left, top, right, bottom) = (f64::from(cover.x), f64::from(cover.y), f64::from(cover.right()), f64::from(cover.bottom()));
@@ -126,7 +126,7 @@ fn ring_lines(cover: RectF) -> Option<(Vec<Path>, Path, RectF, f64)> {
     Some((frame, molding, molding_rect, radius))
 }
 
-/// angel._ring_art: the frame in gold and its warm glow, over `window` at `scale`.
+/// The frame in gold and its warm glow, over `window` at `scale`.
 fn ring_art(window: RectF, cover: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     let (frame, molding, _, _) = ring_lines(cover)?;
     let unit = f64::from(cover.h) / 80.0;
@@ -147,7 +147,7 @@ fn ring_art(window: RectF, cover: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     Some(vec![pixmap(gold)?, pixmap(halo)?])
 }
 
-/// angel._rosette: a gold rosette `side` pixels across (a rim of twelve foils, eight carved petals with a vein each, a
+/// A gold rosette `side` pixels across (a rim of twelve foils, eight carved petals with a vein each, a
 /// cabochon of honey glass in the middle), and its warm halo twice as wide.
 fn rosette(side: usize) -> Option<Vec<Pixmap>> {
     let sf = side as f32;
@@ -201,7 +201,7 @@ fn rosette(side: usize) -> Option<Vec<Pixmap>> {
     Some(vec![pixmap(art)?, pixmap(halo)?])
 }
 
-/// angel._lancet: the card's outline, straight sides and a flat foot under an ogee arch.
+/// The card's outline, straight sides and a flat foot under an ogee arch.
 fn lancet(rect: RectF) -> Option<Path> {
     let (left, right) = (f64::from(rect.x) + 1.5, f64::from(rect.right()) - 1.5);
     let mid = (left + right) / 2.0;
@@ -220,7 +220,7 @@ fn lancet(rect: RectF) -> Option<Path> {
     pb.finish()
 }
 
-/// angel._star_height: a four-point star `r` pixels long at (cx, cy), as a height, 1 at its middle.
+/// A four-point star `r` pixels long at (cx, cy), as a height, 1 at its middle.
 fn star_height(w: usize, h: usize, cx: f32, cy: f32, r: f32) -> Grid {
     Grid::from_fn(w, h, |x, y| {
         let (dx, dy) = (((x as f32 + 0.5) - cx).abs() / r, ((y as f32 + 0.5) - cy).abs() / r);
@@ -228,9 +228,9 @@ fn star_height(w: usize, h: usize, cx: f32, cy: f32, r: f32) -> Grid {
     })
 }
 
-/// angel._card_art: golden glass, mottled, brightest at the top, faintly leaded in tall diamonds, in a gold frame
-/// with a fine line inside it, a quatrefoil in the arch's head, a star on its tip and a sill at its foot; and the
-/// gold alone, for the glint that crosses it.
+/// Golden glass, mottled, brightest at the top, faintly leaded in tall diamonds, in a gold frame with a fine line
+/// inside it, a quatrefoil in the arch's head, a star on its tip and a sill at its foot; and the gold alone, for
+/// the glint that crosses it.
 fn card_art(rect: RectF, scale: f64) -> Option<Vec<Pixmap>> {
     let (w, h) = ((f64::from(rect.w) * scale).ceil().max(1.0) as usize, (f64::from(rect.h) * scale).ceil().max(1.0) as usize);
     let outline = lancet(rect)?;

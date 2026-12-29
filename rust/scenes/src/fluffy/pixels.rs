@@ -1,6 +1,6 @@
-//! Pictures worked out per pixel, as love_scenes/light.py does with numpy: planes of floats,
-//! light.blur's three box blurs, light.noise, np.gradient, shapes filled with exact area coverage
-//! (as QPainter's antialiasing does), and RGBA pictures, premultiplied bytes as QImage keeps them.
+//! Pictures worked out per pixel: planes of floats, three box blurs, value noise, slopes, shapes
+//! filled with exact area coverage (as Qt's antialiasing does), and RGBA pictures in premultiplied
+//! bytes.
 
 use super::pcg::Rng;
 use crate::draw::Pt;
@@ -26,7 +26,7 @@ impl Plane {
         Self { w: self.w, h: self.h, v: self.v.iter().zip(&other.v).map(|(&a, &b)| f(a, b)).collect() }
     }
 
-    /// np.roll down by `rows` (and right by `cols`), wrapping round.
+    /// Moved down by `rows` (and right by `cols`), wrapping round.
     pub fn roll(&self, rows: usize, cols: usize) -> Self {
         let mut out = Self::new(self.w, self.h);
         for y in 0..self.h {
@@ -38,12 +38,12 @@ impl Plane {
     }
 }
 
-/// Python's round(): halves to even.
+/// Rounds halves to even.
 pub fn pyround(x: f64) -> f64 {
     x.round_ties_even()
 }
 
-/// light.blur: about a Gaussian, three box blurs along each axis (down first), edges repeated.
+/// About a Gaussian, three box blurs along each axis (down first), edges repeated.
 pub fn blur(a: &Plane, sigma: f64) -> Plane {
     let r = pyround(sigma * 0.9).max(1.0) as usize;
     let mut out = a.clone();
@@ -73,7 +73,7 @@ pub fn blur(a: &Plane, sigma: f64) -> Plane {
     out
 }
 
-/// light.noise: smooth value noise, 0..1, octaves of it each half the size of the last.
+/// Smooth value noise, 0..1, octaves of it each half the size of the last.
 pub fn noise(width: usize, height: usize, scale: f64, octaves: u32, seed: u32) -> Plane {
     let mut rng = Rng::new(seed);
     let mut out = Plane::new(width, height);
@@ -105,7 +105,7 @@ pub fn noise(width: usize, height: usize, scale: f64, octaves: u32, seed: u32) -
     out.map(|v| (f64::from(v) / total) as f32)
 }
 
-/// np.gradient of a plane: (down, across), central inside, one-sided at the edges.
+/// A plane's slopes (down, across), central inside, one-sided at the edges.
 pub fn gradient(a: &Plane) -> (Plane, Plane) {
     let (w, h) = (a.w, a.h);
     let d = |v: &[f32], i: usize, n: usize, step: usize| -> f32 {
@@ -203,7 +203,7 @@ fn line(acc: &mut [f32], stride: usize, w: usize, h: usize, p0: Pt, p1: Pt, sign
     }
 }
 
-/// light.mask: a shape's coverage as a Grayscale8 QImage keeps it.
+/// A shape's coverage, rounded to whole bytes.
 pub fn mask(w: usize, h: usize, shape: &Shape, to: &dyn Fn(Pt) -> Pt) -> Plane {
     coverage(w, h, shape, to).map(|c| (c * 255.0).round() / 255.0)
 }
@@ -221,7 +221,7 @@ impl Canvas {
         Self { w, h, px: vec![[0; 4]; w * h] }
     }
 
-    /// light.picture: from straight color (three planes) and alpha, 0..1.
+    /// A picture from straight color (three planes) and alpha, 0..1.
     pub fn picture(color: &[Plane; 3], alpha: &Plane) -> Self {
         let mut out = Self::new(alpha.w, alpha.h);
         for (i, px) in out.px.iter_mut().enumerate() {
@@ -232,7 +232,7 @@ impl Canvas {
         out
     }
 
-    /// Fills where `cover` is with a color of alpha, over what is there (QPainter's source over).
+    /// Fills where `cover` is with a color of alpha, over what is there (source over).
     pub fn fill(&mut self, cover: &Plane, color: [f32; 3], alpha: f64) {
         let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as f32;
         let src: [f32; 4] = [(color[0] * 255.0).round() * a / 255.0, (color[1] * 255.0).round() * a / 255.0, (color[2] * 255.0).round() * a / 255.0, a];
@@ -272,7 +272,7 @@ mod tests {
     fn blur_keeps_a_flat_plane_and_noise_is_numpys() {
         let flat = Plane { w: 7, h: 5, v: vec![0.25; 35] };
         assert!(blur(&flat, 2.0).v.iter().all(|v| (v - 0.25).abs() < 1e-6));
-        // light.noise(4, 3, 3.0, 2, 5)[1]
+        // Row 1 of the Python app's noise for the same size and seed.
         let n = noise(4, 3, 3.0, 2, 5);
         let want = [0.521_187_84_f32, 0.552_589_5, 0.600_504_6, 0.585_129_3];
         assert!(n.v[4..8].iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{:?}", &n.v[4..8]);

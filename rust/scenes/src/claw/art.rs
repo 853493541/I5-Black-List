@@ -1,5 +1,5 @@
-//! The scene's pictures, made once (claw.py's warm): the fog layers, the keep mask round the button,
-//! the cloud over a name, the slashes with their frayed steps cleared near the button, and the notice.
+//! The scene's pictures, made once: the fog layers, the keep mask round the button, the cloud over a
+//! name, the slashes with their frayed steps cleared near the button, and the notice.
 
 use super::geom::{crescent, Affine};
 use super::light::{blur, bloom, lerp3, load, mask, noise, picture, pyround, rgb, shrink, smooth, straight, Gray, Pic};
@@ -21,7 +21,7 @@ fn size(v: f64, least: f64) -> usize {
     pyround(v).max(least) as usize
 }
 
-/// _fog_layer: blue-grey haze at SOFT size, 1.16 times the stage, thick at the edges.
+/// Blue-grey haze at SOFT size, 1.16 times the stage, thick at the edges.
 pub fn fog_layer(width: f64, height: f64, u: f64, seed: u32, strength: f32) -> Pic {
     let (w, h) = (size(width * SOFT * 1.16, 1.0), size(height * SOFT * 1.16, 1.0));
     let billows = noise(w, h, 120.0 * u * SOFT, 4, seed);
@@ -35,21 +35,21 @@ pub fn fog_layer(width: f64, height: f64, u: f64, seed: u32, strength: f32) -> P
     picture(w, h, |i| lerp3(deep, fog, smooth(0.35, 0.9, billows.v[i])), |i| density(i) * 0.96)
 }
 
-/// _away: none in the gap (x, y, w, h), easing to all over a soft edge round it.
+/// None in the gap (x, y, w, h), easing to all over a soft edge round it.
 pub fn away(gap: [f64; 4], x: f64, y: f64, u: f64) -> f32 {
     let dx = (gap[0] - x).max(x - gap[0] - gap[2]).max(0.0);
     let dy = (gap[1] - y).max(y - gap[1] - gap[3]).max(0.0);
     smooth(0.0, (95.0 * u) as f32, dx.hypot(dy) as f32).powf(0.8)
 }
 
-/// _keep: at SOFT size, 1 outside the gap, easing to 0 round it.
+/// At SOFT size, 1 outside the gap, easing to 0 round it.
 pub fn keep(width: f64, height: f64, gap: [f64; 4], u: f64) -> Pic {
     let (w, h) = (size(width * SOFT, 1.0), size(height * SOFT, 1.0));
     let a = |i: usize| away(gap, ((i % w) as f64 + 0.5) / SOFT, ((i / w) as f64 + 0.5) / SOFT, u);
     picture(w, h, |_| [1.0; 3], a)
 }
 
-/// _cloud: a puff of fog for one name, solid in the middle, wisps at the edge.
+/// A puff of fog for one name, solid in the middle, wisps at the edge.
 pub fn cloud(u: f64) -> Pic {
     let (w, h) = (size(220.0 * u, 8.0), size(90.0 * u, 8.0));
     let billows = noise(w, h, 26.0 * u, 3, 41);
@@ -64,7 +64,7 @@ pub fn cloud(u: f64) -> Pic {
     picture(w, h, |i| lerp3(dark, light, smooth(0.3, 0.85, billows.v[i])), density)
 }
 
-/// _slash_sprite: one slash lit per pixel, white-hot core, lilac round it, a purple glow. Centred, along +x.
+/// One slash lit per pixel, white-hot core, lilac round it, a purple glow. Centred, along +x.
 pub fn slash_sprite(length: f64, thick: f64, u: f64) -> Pic {
     let margin = 70.0 * u;
     let (w, h) = (size(length + margin * 2.0, 8.0), size(thick + margin * 2.0, 8.0));
@@ -87,7 +87,7 @@ pub fn slash_sprite(length: f64, thick: f64, u: f64) -> Pic {
     picture(w, h, |i| colored[i].0, |i| colored[i].1)
 }
 
-/// _frayed: the slash a share k frayed away, its ends first, in wisps.
+/// The slash a share k frayed away, its ends first, in wisps.
 pub fn frayed(sprite: &Pic, k: f32, seed: u32) -> Pic {
     let (w, h) = (sprite.w, sprite.h);
     let px = sprite.floats();
@@ -143,12 +143,12 @@ pub fn cleared(sprite: &Pic, frayed: &[Pic], place: Affine, gap: [f64; 4], u: f6
     Slash { place, sprite: fade(sprite), frayed: frayed.iter().map(fade).collect(), along }
 }
 
-/// _place: where a slash lies, from the middle of its picture.
+/// Where a slash lies, from the middle of its picture.
 pub fn place(centre: [f64; 2], offset: f64, u: f64) -> Affine {
     Affine::default().translate(centre[0], centre[1]).rotate(-34.0).translate(-offset * 29.0 * u, offset * 106.0 * u).scale(1.0 - 0.08 * offset.abs(), 1.0)
 }
 
-/// _landing: the strike placed so the claw's middle is the screen's middle.
+/// The strike placed so the claw's middle is the screen's middle.
 pub fn landing(width: f64, height: f64, u: f64, offsets: &[f64]) -> [f64; 2] {
     let shape = crescent(LENGTH * u, THICK * u);
     let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
@@ -160,7 +160,7 @@ pub fn landing(width: f64, height: f64, u: f64, offsets: &[f64]) -> [f64; 2] {
     [width * 0.5 - (b[0] + b[2]) / 2.0, height * 0.5 - (b[1] + b[3]) / 2.0]
 }
 
-/// _notice_art: the newspaper, the words, the words blurred and the dark band, at twice the size
+/// The newspaper, the words, the words blurred and the dark band, at twice the size
 /// they show, and where the paper and the words sit (x, y, w, h) from the words' right middle.
 pub struct Notice {
     pub paper: Pic,
@@ -188,7 +188,7 @@ pub fn notice_art(u: f64, assets: &std::path::Path) -> Result<Notice, String> {
     Ok(Notice { paper, words, soft, band, paper_box, words_box })
 }
 
-/// _blurred: a picture softened, its glow spread.
+/// A picture softened, its glow spread.
 fn blurred(pic: &Pic, sigma: f64) -> Pic {
     let f = pic.floats();
     let chans: Vec<Gray> = (0..4).map(|c| blur(&Gray::from_fn(pic.w, pic.h, |x, y| f[y * pic.w + x][c]), sigma)).collect();

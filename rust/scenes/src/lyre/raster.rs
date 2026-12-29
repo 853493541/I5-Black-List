@@ -1,6 +1,6 @@
-//! What light.mask does with QPainter: paths filled or stroked, antialiased, white on black, into a
-//! one-channel map. Coverage is exact across each row and sampled on 16 lines down each pixel; each fill
-//! is laid over what is there (Qt's source-over in gray).
+//! Masks: paths filled or stroked, antialiased, white on black, into a one-channel map. Coverage is
+//! exact across each row and sampled on 16 lines down each pixel; each fill is laid over what is there
+//! (Qt's source-over in gray).
 
 use super::img::Map;
 
@@ -54,7 +54,7 @@ pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Pt> {
     vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
-/// QPainterPath.addRoundedRect: corners of radius r (absolute).
+/// A rounded rectangle's outline, corners of radius r (absolute).
 pub fn rounded_rect(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> Vec<Pt> {
     let r = r.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0);
     let mut out = Vec::new();
@@ -262,7 +262,7 @@ pub fn coverage(shape: &Shape, w: usize, h: usize) -> (usize, usize, Map) {
     (x_lo, y_lo, out)
 }
 
-/// A gray mask (light.mask): fills laid one over another in gray levels, kept to 8 bits as Qt keeps it.
+/// A gray mask: fills laid one over another in gray levels, kept to 8 bits as Qt keeps it.
 pub struct Canvas {
     pub m: Map,
 }

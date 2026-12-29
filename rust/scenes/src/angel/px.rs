@@ -1,4 +1,4 @@
-//! Per-pixel work as light.py and angel.py do it with numpy: grids of floats, blurs, slopes, and
+//! Per-pixel work on the CPU: grids of floats, blurs, slopes, and
 //! pictures (premultiplied RGBA bytes) made from color and alpha.
 
 pub struct Grid {
@@ -34,17 +34,17 @@ pub fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     k * k * (3.0 - 2.0 * k)
 }
 
-/// light.rgb: "#rrggbb" as 0..1 floats.
+/// "#rrggbb" as 0..1 floats.
 pub fn rgb(color: &str) -> [f32; 3] {
     crate::draw::hex(color)
 }
 
-/// Python's round(): halves to even.
+/// Rounds halves to even.
 pub fn pyround(x: f64) -> i64 {
     x.round_ties_even() as i64
 }
 
-/// light.blur: three box blurs along each axis (down first), edges held, from running sums.
+/// Three box blurs along each axis (down first), edges held, from running sums.
 pub fn blur(a: &Grid, sigma: f64) -> Grid {
     let r = pyround(sigma * 0.9).max(1) as usize;
     let mut out = a.v.clone();
@@ -71,7 +71,7 @@ pub fn blur(a: &Grid, sigma: f64) -> Grid {
     Grid { w: a.w, h: a.h, v: out }
 }
 
-/// np.gradient: (down, across), central inside and one-sided at the edges.
+/// The slopes (down, across), central inside and one-sided at the edges.
 pub fn gradient(a: &Grid) -> (Grid, Grid) {
     let d = |i: usize, n: usize, f: &dyn Fn(usize) -> f32| -> f32 {
         if n < 2 {
@@ -89,7 +89,7 @@ pub fn gradient(a: &Grid) -> (Grid, Grid) {
     (gy, gx)
 }
 
-/// angel._shift: moved dy down and dx across, zeros brought in.
+/// Moved dy down and dx across, zeros brought in.
 pub fn shift(a: &Grid, dy: i64, dx: i64) -> Grid {
     Grid::from_fn(a.w, a.h, |x, y| {
         let (sx, sy) = (x as i64 - dx, y as i64 - dy);
@@ -109,7 +109,7 @@ pub struct Pic {
     pub px: Vec<u8>,
 }
 
-/// light.picture: straight color and alpha, both 0..1, to premultiplied bytes.
+/// Straight color and alpha, both 0..1, to premultiplied bytes.
 pub fn picture(w: usize, h: usize, color: impl Fn(usize) -> [f32; 3], alpha: impl Fn(usize) -> f32) -> Pic {
     let mut px = Vec::with_capacity(w * h * 4);
     for i in 0..w * h {
@@ -123,7 +123,7 @@ pub fn picture(w: usize, h: usize, color: impl Fn(usize) -> [f32; 3], alpha: imp
     Pic { w, h, px }
 }
 
-/// light.glow: light (may run over 1) as a picture that adds it over what is under.
+/// Light (may run over 1) as a picture that adds it over what is under.
 pub fn glow(w: usize, h: usize, light: impl Fn(usize) -> [f32; 3]) -> Pic {
     let lit = |i: usize| {
         let l = light(i).map(|v| v.max(0.0));
@@ -145,7 +145,7 @@ pub fn glow(w: usize, h: usize, light: impl Fn(usize) -> [f32; 3]) -> Pic {
     )
 }
 
-/// Gold from its shade to its shine: tone 0..1 picks a color along it (angel.RAMP).
+/// Gold from its shade to its shine: tone 0..1 picks a color along it.
 pub fn ramp(tone: f32) -> [f32; 3] {
     const RAMP: [(f32, &str); 7] =
         [(0.0, "#2e1a04"), (0.2, "#6b4410"), (0.42, "#a8721e"), (0.6, "#d6a240"), (0.76, "#f2cf76"), (0.9, "#fff0b8"), (1.0, "#fffbec")];
@@ -160,7 +160,7 @@ pub fn ramp(tone: f32) -> [f32; 3] {
     rgb(RAMP[6].1)
 }
 
-/// angel._metal: gold over a height field, lit from the upper left.
+/// Gold over a height field, lit from the upper left.
 pub fn metal(height: &Grid, relief: f32, polish: f32) -> Vec<[f32; 3]> {
     let (gy, gx) = gradient(height);
     (0..height.v.len())

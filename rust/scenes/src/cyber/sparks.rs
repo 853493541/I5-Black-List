@@ -1,4 +1,4 @@
-//! Molten sparks: cyber._cool, _heats, _shower (flown once with numpy's generator) and _spark_shower.
+//! Molten sparks: thrown and flown once with numpy's generator, then drawn each frame, colored by how hot they still are.
 
 use super::canvas::{Blend, Canvas, Paint, Src};
 use super::gfx::Atlas;
@@ -12,7 +12,7 @@ const STEP: f64 = 1.0 / 120.0;
 const SHUTTER: f64 = 0.055;
 const COOLING: [(f64, &str); 6] = [(0.0, MAGENTA), (0.25, "#ff3d6e"), (0.48, "#ff7f26"), (0.7, "#ffc247"), (0.88, "#fff0b0"), (1.0, "#ffffff")];
 
-/// draw.mix of two byte colors, each channel rounded as QColor keeps it.
+/// Two byte colors mixed, each channel rounded to a byte.
 fn mixb(a: [f32; 3], b: [f32; 3], k: f64) -> [f32; 3] {
     let k = k.clamp(0.0, 1.0);
     std::array::from_fn(|i| ((f64::from(a[i]) * 255.0 + (f64::from(b[i]) - f64::from(a[i])) * 255.0 * k).round() / 255.0) as f32)
@@ -40,7 +40,7 @@ pub fn heats(u: f64, atlas: &mut Atlas) -> Vec<Heat> {
         .map(|b| {
             let heat = (b as f64 + 0.5) / HEATS as f64;
             let core = mixb(cool(heat), [1.0; 3], 0.3 * heat * heat);
-            // QColor keeps alpha as a byte.
+            // Alpha is kept as a whole byte.
             let byte = |a: f64| (a.clamp(0.0, 1.0) * 255.0).round() / 255.0;
             Heat {
                 core: (core, byte(0.12 + 0.88 * heat.powf(1.2)), (0.8 + 1.4 * heat) * u),

@@ -1,6 +1,6 @@
-//! The hero (equation.py's _Heart and _Readout): labelled axes, the heart's Fourier circles tracing
-//! it in one lap, the traced line lit and a quiet fill grown from the middle out, one beat and a
-//! ripple; beside it t = 0.00 … 6.28 ticking in chalk.
+//! The hero: labelled axes, the heart's Fourier circles tracing it in one lap, the traced line lit
+//! and a quiet fill grown from the middle out, one beat and a ripple; beside it t = 0.00 … 6.28
+//! ticking in chalk.
 
 use std::f64::consts::{PI, TAU};
 

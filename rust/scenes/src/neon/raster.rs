@@ -1,7 +1,6 @@
-//! What light.py and neon.py work out per pixel with numpy, on the CPU, once, as the Python scene
-//! caches it: value noise, box blurs, smoothstep, and masks of shapes drawn in white (QPainter's
-//! antialiased coverage: exact area for rects, edge distance for the rest, supersampled where two
-//! shapes share a pixel). Pictures come out as premultiplied bytes, as picture() and glow() make them.
+//! What is worked out per pixel on the CPU, once: value noise, box blurs, smoothstep, and masks of
+//! shapes drawn in white (antialiased coverage: exact area for rects, edge distance for the rest, supersampled where two
+//! shapes share a pixel). Pictures come out as premultiplied bytes (`picture`, `glow`).
 
 use super::np::Rng;
 
@@ -48,7 +47,7 @@ pub struct Img {
     pub px: Vec<[u8; 4]>,
 }
 
-/// Python's round: halves to even.
+/// Rounds halves to even.
 pub fn round_even(x: f64) -> f64 {
     let r = x.round();
     if (x - x.trunc()).abs() == 0.5 && r % 2.0 != 0.0 {
@@ -63,7 +62,7 @@ pub fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     k * k * (3.0 - 2.0 * k)
 }
 
-/// light.blur: three box blurs along each axis, edges held.
+/// Three box blurs along each axis, edges held.
 pub fn blur(a: &Grid, sigma: f64) -> Grid {
     let r = round_even(sigma * 0.9).max(1.0) as isize;
     let mut out = a.clone();
@@ -94,7 +93,7 @@ pub fn blur(a: &Grid, sigma: f64) -> Grid {
     out
 }
 
-/// light.noise: smooth value noise in 0..1, octaves each half the size of the last.
+/// Smooth value noise in 0..1, octaves each half the size of the last.
 pub fn noise(w: usize, h: usize, scale: f64, octaves: u32, seed: u32) -> Grid {
     let mut rnd = Rng::new(seed);
     let mut out = Grid::new(w, h);
@@ -124,7 +123,7 @@ pub fn noise(w: usize, h: usize, scale: f64, octaves: u32, seed: u32) -> Grid {
     out.map(|v| v / total)
 }
 
-/// neon._soft: each pixel shared with its four neighbours, wrapping round as np.roll does.
+/// Each pixel shared with its four neighbours, wrapping round at the edges.
 pub fn soft(a: &Grid) -> Grid {
     let (w, h) = (a.w, a.h);
     Grid::from_fn(w, h, |x, y| {
@@ -133,12 +132,12 @@ pub fn soft(a: &Grid) -> Grid {
     })
 }
 
-/// neon._grown: k times bigger, edges held, cut to w by h.
+/// The grid k times bigger, edges held, cut to w by h.
 pub fn grown(a: &Grid, k: usize, w: usize, h: usize) -> Grid {
     Grid::from_fn(w, h, |x, y| a.at((x / k).min(a.w - 1), (y / k).min(a.h - 1)))
 }
 
-/// light.picture: straight color and alpha, 0..1, as premultiplied bytes.
+/// Straight color and alpha, 0..1, as premultiplied bytes.
 pub fn picture(w: usize, h: usize, color: &Light, alpha: &[f32]) -> Img {
     let byte = |v: f32| (v * 255.0 + 0.5) as u8;
     let px = color
@@ -152,7 +151,7 @@ pub fn picture(w: usize, h: usize, color: &Light, alpha: &[f32]) -> Img {
     Img { w, h, px }
 }
 
-/// light.glow: light as a picture that adds it over what is under, over-bright bleeding white.
+/// Light as a picture that adds it over what is under, over-bright bleeding white.
 pub fn glow(w: usize, h: usize, light: &Light) -> Img {
     let mut color = Vec::with_capacity(light.len());
     let mut alpha = Vec::with_capacity(light.len());
@@ -304,7 +303,7 @@ impl Mask {
         }
     }
 
-    /// The mask as numpy has it after mask(): quantized to bytes.
+    /// The finished mask, rounded to whole bytes.
     pub fn done(self) -> Grid {
         self.0.map(|v| (v * 255.0 + 0.5).floor() / 255.0)
     }

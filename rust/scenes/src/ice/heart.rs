@@ -1,5 +1,5 @@
-//! The glass heart, ported from ice.py's `_sparks`, `_heart` and `_aurora_within`: glints gather
-//! and it forms; a prism of light sweeps it, it beats once, and at the end it melts into light.
+//! The glass heart: glints gather and it forms; a prism of light sweeps it, it beats once, and at
+//! the end it melts into light.
 
 use std::f64::consts::PI;
 

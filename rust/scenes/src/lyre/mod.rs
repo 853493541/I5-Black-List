@@ -1,10 +1,10 @@
-//! 竖琴清风 (blacklist_detect/love_scenes/lyre.py) on the graphics chip.
+//! 竖琴清风 on the graphics chip.
 //!
-//! As in Python, the scene's pictures (the band, the lit current, the lyre, leaves, feathers, birds...) are
-//! worked out per pixel once on the CPU (`img`, `raster`, `wind`, `sprites`, `lyre_art`, `birds`, with numpy's
-//! own generator in `npr`), and each frame lays them on, turned, squashed and faded, with soft dots, in the
-//! Python painter's order (`paint`); `gpu` shades every pixel of every frame in WGSL (`lyre.wgsl`).
-//! The scene brings its own marks (lyre.py's ring, badge, card, lead): see README.md for how far they are.
+//! The scene's pictures (the band, the lit current, the lyre, leaves, feathers, birds...) are worked out per
+//! pixel once on the CPU (`img`, `raster`, `wind`, `sprites`, `lyre_art`, `birds`, with numpy's own generator
+//! in `npr`), and each frame lays them on, turned, squashed and faded, with soft dots, from back to front
+//! (`paint`); `gpu` shades every pixel of every frame in WGSL (`lyre.wgsl`). The scene brings its own marks
+//! (ring, badge, card, lead): see README.md for how far they are.
 
 pub mod art;
 pub mod birds;
@@ -60,7 +60,7 @@ pub const REST: f64 = 22.0;
 pub const REST_REACH: f64 = 0.85;
 pub const LIFT: f64 = 6.5;
 
-/// The look the overlay gives the seats for this scene (lyre.py's LOOK); the scene draws its own marks.
+/// The look the overlay gives the seats for this scene; the scene draws its own marks.
 pub struct Look {
     pub glow: (u8, u8, u8),
     pub rim: &'static str,
@@ -106,7 +106,7 @@ impl Geo {
         Self { width, height, u: (width / DESIGN.0).min(height / DESIGN.1), gap }
     }
 
-    /// love_scenes.sample_stage: the sample lobby's button and the gap round it.
+    /// The sample lobby's button and the gap round it.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN.0;
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];

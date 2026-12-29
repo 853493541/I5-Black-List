@@ -9,7 +9,7 @@ use super::{rgb, BAND, INK, PRINT, TEAL};
 use crate::draw::Pt;
 use crate::pyrand::PyRandom;
 
-/// _band: the pale teal paper outside the frame's line, as four strips along the edges, each with
+/// The pale teal paper outside the frame's line, as four strips along the edges, each with
 /// its place (x, y, w, h in pixels): a fine grain, soft blotches, a little shade along its inner edge.
 pub fn band(width: f64, height: f64, inside: &[Pt], u: f64, scale: f64) -> Vec<([usize; 4], Canvas)> {
     let (w, h) = ((width * scale).ceil() as usize, (height * scale).ceil() as usize);
@@ -51,7 +51,7 @@ pub fn band(width: f64, height: f64, inside: &[Pt], u: f64, scale: f64) -> Vec<(
     out
 }
 
-/// _binder: a white enamel ring seen from the front, a torus lit from the top left, a soft shadow
+/// A white enamel ring seen from the front, a torus lit from the top left, a soft shadow
 /// on the paper and an inked rim.
 pub fn binder(shapes: &Shapes, radius: f64, scale: f64) -> Pic {
     let side = ((radius * 2.0 + 8.0) * scale).ceil() as usize;
@@ -97,7 +97,7 @@ pub fn binder(shapes: &Shapes, radius: f64, scale: f64) -> Pic {
     Pic { canvas, rect: [-size / 2.0, -size / 2.0, size, size] }
 }
 
-/// _paw_print: a paw print in pale pink, stamped, walking right, grainy where the stamp missed.
+/// A paw print in pale pink, stamped, walking right, grainy where the stamp missed.
 pub fn paw_print(shapes: &Shapes, s: f64, scale: f64) -> Pic {
     let shape = shapes.shape("paw.part0", s);
     let left = -s * 0.62;
@@ -116,7 +116,7 @@ pub fn paw_print(shapes: &Shapes, s: f64, scale: f64) -> Pic {
     Pic { canvas: Canvas::picture(&color, &alpha), rect: [-size / 2.0, -size / 2.0, size, size] }
 }
 
-/// _edge: the frame's ink line again across a cat's width, drawn in front of the cat behind it.
+/// The frame's ink line again across a cat's width, drawn in front of the cat behind it.
 pub fn edge(size: f64, seed: u32, u: f64) -> Shape {
     let mut rnd = PyRandom::new(seed);
     let points = even(&[[-0.66 * size, 0.0], [0.66 * size, 0.0]], 2.5 * u, false);

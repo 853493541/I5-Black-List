@@ -1,4 +1,4 @@
-//! What a cyber frame is: shapes in the Python painter's order, each with its clip, its blend and
+//! What a cyber frame is: shapes from back to front, each with its clip, its blend and
 //! the layer it is drawn into, built on the CPU for gfx to shade.
 
 use bytemuck::{Pod, Zeroable};
@@ -125,7 +125,7 @@ impl Canvas {
         self.clip = NO_CLIP;
     }
 
-    /// The state to come back to, as QPainter.save keeps it.
+    /// The state to come back to: opacity, clip and blend.
     pub fn save(&self) -> (f64, [f64; 4], Blend) {
         (self.opacity, self.clip, self.blend)
     }
@@ -240,7 +240,7 @@ impl Canvas {
     }
 
     /// A picture (src in texture tex) laid on dest (x, y, w, h), then turned by m (a, b, c, d, e, f:
-    /// x' = a x + c y + e, y' = b x + d y + f, as QTransform). tint: laid on as that color only.
+    /// x' = a x + c y + e, y' = b x + d y + f). tint: laid on as that color only.
     pub fn picture(&mut self, tex: u32, src: Src, dest: [f64; 4], m: [f64; 6], alpha: f64, tint: Option<[f32; 3]>) {
         if alpha * self.opacity <= 0.002 || dest[2] <= 0.0 || dest[3] <= 0.0 {
             return;
@@ -278,7 +278,7 @@ impl Canvas {
         self.picture(tex, src, dest, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], alpha, None);
     }
 
-    /// draw.star: a four-point star, its arms thin.
+    /// A four-point star, its arms thin.
     pub fn star(&mut self, x: f64, y: f64, r: f64, color: &str, alpha: f64) {
         if alpha <= 0.01 || r < 0.4 {
             return;

@@ -1,5 +1,5 @@
-//! lyre.py's own marks (ring, badge, card, lead) for the overlay: `marks`'s pictures, made once per size and
-//! sharpness as `_mark` keeps them, laid into the overlay's canvas with the soft dots of the ring's shimmer.
+//! 竖琴清风's own marks (ring, badge, card, lead) for the overlay: `marks`'s pictures, made once per size and
+//! sharpness, laid into the overlay's canvas with the soft dots of the ring's shimmer.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,7 @@ pub struct LyreMarks {
     made: Mutex<HashMap<String, Art>>,
 }
 
-/// The overlay's look for 竖琴清风: lyre.py's LOOK, its marks drawn by `LyreMarks`.
+/// The overlay's look for 竖琴清风; its marks drawn by `LyreMarks`.
 pub fn look() -> Look {
     Look {
         key: "lyre",
@@ -45,7 +45,7 @@ pub fn pixmap(pic: &Pic) -> Option<Pixmap> {
     Pixmap::from_vec(pic.px.iter().flatten().copied().collect(), size)
 }
 
-/// _sharpness: device pixels a point where the canvas draws.
+/// Device pixels a point where the canvas draws.
 fn sharpness(c: &Canvas) -> f64 {
     let t = c.transform();
     (f64::from(t.sx.hypot(t.ky)) * 100.0).round() / 100.0
@@ -63,7 +63,7 @@ fn lay(c: &mut Canvas, rect: [f64; 4], pm: &Pixmap, opacity: f32) {
     c.pixmap.draw_pixmap(0, 0, pm.as_ref(), &paint, at, c.clip.as_ref());
 }
 
-/// draw.soft_dot: a radial glow, alpha at the middle, 0.35 of it a third of the way out, none at the edge.
+/// A radial glow, alpha at the middle, 0.35 of it a third of the way out, none at the edge.
 pub fn soft_dot(c: &mut Canvas, x: f64, y: f64, r: f64, color: &str, alpha: f64) {
     if alpha <= 0.01 || r <= 0.2 {
         return;
@@ -129,8 +129,8 @@ impl MarkHook for LyreMarks {
         true
     }
 
-    /// A feather or a maple leaf, `size` pixels across (drawn unscaled by the overlay), from lyre.lead's
-    /// three-pixels-a-point picture.
+    /// A feather or a maple leaf, `size` pixels across (drawn unscaled by the overlay), from a picture
+    /// made at three pixels a point.
     fn lead(&self, size: f32, index: usize) -> Option<Option<Pixmap>> {
         let big = pixmap(&lead(f64::from(size), index))?;
         let n = size.ceil().max(1.0) as u32;

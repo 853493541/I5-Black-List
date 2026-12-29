@@ -1,11 +1,11 @@
-//! 演说家遇袭 (love_scenes/claw.py), drawn with wgpu: the 指挥家's fog rolls in, the names are lost in
-//! it as ???, notes drift; at three seconds three slashes rip across the middle with a flash, a jolt
-//! and pink smoke, the notice comes up top right; then it all clears.
+//! 演说家遇袭, drawn with wgpu: the 指挥家's fog rolls in, the names are lost in it as ???, notes drift; at
+//! three seconds three slashes rip across the middle with a flash, a jolt and pink smoke, the notice
+//! comes up top right; then it all clears.
 //!
-//! As claw.py: the pictures (fog, slashes and their frayed steps, cloud, notice) are made once on the
+//! The pictures (fog, slashes and their frayed steps, cloud, notice) are made once on the
 //! CPU, per pixel, with numpy's generator and the same seeds (`art`, `light`, `rng`); each frame is a
 //! list of shapes and pictures (`frame`) shaded per pixel on the chip (`gpu`, `claw.wgsl`). The marks
-//! it brings instead of a LOOK from ui_overlay (ring, badge, card, lead) are in `marks`.
+//! it brings instead of the overlay's shared ones (ring, badge, card, lead) are in `marks`.
 
 pub mod art;
 pub mod frame;
@@ -144,7 +144,7 @@ impl Claw {
         })
     }
 
-    /// The sample lobby's stage at width x height (love_scenes.sample_stage): its gap.
+    /// The sample lobby's stage at width x height: its gap.
     pub fn sample_gap(width: f64, height: f64) -> [f64; 4] {
         let s = width / 1635.0;
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -273,7 +273,7 @@ fn fog_level(t: f64) -> f64 {
     ease_out(win(t, FOG_IN.0, FOG_IN.1)) * (1.0 - ease_in_out(win(t, FOG_OUT.0, FOG_OUT.1)))
 }
 
-/// The sample stage's twelve name boxes at 1920x1080 (love_scenes.sample_stage(1920, 1080).names()).
+/// The sample stage's twelve name boxes at 1920x1080.
 pub fn seats_1920() -> [[f64; 4]; 12] {
     [
         [203.52, 525.96, 275.52, 43.2],

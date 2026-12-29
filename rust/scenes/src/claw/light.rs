@@ -1,5 +1,5 @@
-//! love_scenes/light.py: light worked out per pixel on the CPU (masks, blurs, noise, bloom) and kept
-//! as premultiplied 8-bit pictures, quantized where the Python scene turns arrays into QImages.
+//! Light worked out per pixel on the CPU (masks, blurs, noise, bloom) and kept as premultiplied 8-bit
+//! pictures.
 
 use super::rng::Pcg64;
 use crate::draw::hex;
@@ -14,7 +14,7 @@ pub struct Gray {
     pub v: Vec<f32>,
 }
 
-/// A picture: premultiplied RGBA bytes, as a QImage in Format_RGBA8888_Premultiplied.
+/// A picture: premultiplied RGBA bytes.
 #[derive(Clone)]
 pub struct Pic {
     pub w: usize,
@@ -51,7 +51,7 @@ impl Pic {
     }
 }
 
-/// Python's round(): halves to even.
+/// Rounds halves to even.
 pub fn pyround(x: f64) -> f64 {
     let r = x.round();
     if (x - x.trunc()).abs() == 0.5 && r % 2.0 != 0.0 {
@@ -100,7 +100,7 @@ pub fn blur(a: &Gray, sigma: f64) -> Gray {
     out
 }
 
-/// Smooth value noise, 0..1, from numpy's default_rng(seed), as light.noise.
+/// Smooth value noise, 0..1, from numpy's default_rng(seed).
 pub fn noise(w: usize, h: usize, scale: f64, octaves: u32, seed: u32) -> Gray {
     let mut rng = Pcg64::new(seed);
     let mut out = vec![0f32; w * h];
@@ -158,8 +158,8 @@ pub fn cover(p: Pt, poly: &[Pt]) -> f64 {
     }
 }
 
-/// light.mask: contours (in pixels) painted white on black, antialiased, each laid over the last;
-/// kept as bytes, as the Grayscale8 picture keeps them.
+/// Contours (in pixels) painted white on black, antialiased, each laid over the last;
+/// rounded to whole bytes.
 pub fn mask(w: usize, h: usize, shapes: &[Vec<Pt>]) -> Gray {
     let mut out = Gray::new(w, h);
     for poly in shapes {
@@ -180,7 +180,7 @@ pub fn mask(w: usize, h: usize, shapes: &[Vec<Pt>]) -> Gray {
     out.map(|v| (v * 255.0).round() / 255.0)
 }
 
-/// light.picture: straight color and alpha (0..1) to premultiplied bytes.
+/// Straight color and alpha (0..1) to premultiplied bytes.
 pub fn picture(w: usize, h: usize, color: impl Fn(usize) -> [f32; 3], alpha: impl Fn(usize) -> f32) -> Pic {
     let px = (0..w * h)
         .map(|i| {
@@ -199,7 +199,7 @@ pub fn straight(p: [f32; 4]) -> [f32; 3] {
     [p[0] / a, p[1] / a, p[2] / a]
 }
 
-/// light.bloom (with light.glow): core burns white at its middle, the tint spreads round it.
+/// A lit line: its core burns white at its middle, the tint spreads round it.
 pub fn bloom(core: &Gray, tint: &str, spread: &[(f64, f32)], white: f32) -> Pic {
     let color = rgb(tint);
     let mut halo = vec![0f32; core.v.len()];
@@ -245,7 +245,7 @@ pub fn load(path: &std::path::Path) -> Result<Pic, String> {
     Ok(Pic { w: img.width() as usize, h: img.height() as usize, px: px.collect() })
 }
 
-/// QImage.scaled(..., SmoothTransformation) when shrinking: each pixel the area-weighted average of
+/// A smaller picture: each pixel the area-weighted average of
 /// what it covers.
 pub fn shrink(src: &Pic, w: usize, h: usize) -> Pic {
     let f = src.floats();
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn noise_matches_numpy() {
-        // light.noise(8, 4, 3.0, 2, 7)[1, 2] and [3, 7], from the Python module.
+        // The Python app's noise for the same size and seed, at row 1 column 2 and row 3 column 7.
         let n = noise(8, 4, 3.0, 2, 7);
         assert!((n.at(2, 1) - 0.621_321_4).abs() < 1e-5, "{}", n.at(2, 1));
         assert!((n.at(7, 3) - 0.295_748_56).abs() < 1e-5, "{}", n.at(7, 3));

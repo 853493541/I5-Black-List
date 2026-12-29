@@ -1,6 +1,6 @@
-//! A frame as a list of shapes the shader fills pixel by pixel, in the order the Python painter
-//! draws them: each a shape (rect, circle, polygon, crescent, stroke, picture) and a paint (solid,
-//! linear or radial gradient, up to 4 stops, interpolated premultiplied as Qt does).
+//! A frame as a list of shapes the shader fills pixel by pixel, from back to front: each a shape
+//! (rect, circle, polygon, crescent, stroke, picture) and a paint (solid, linear or radial
+//! gradient, up to 4 stops, interpolated premultiplied as Qt does).
 
 use bytemuck::{Pod, Zeroable};
 
@@ -146,7 +146,7 @@ impl Frame {
         self.push(PICTURE, &Paint::Solid([1.0; 3], alpha), [1.0, 1.0, size[0] - 1.0, size[1] - 1.0], [f4(f64::from(layer), 0.0, 0.0, 0.0), gap, [0.0; 4]]);
     }
 
-    /// draw.soft_dot: a round glow, bright core, soft edge.
+    /// A round glow, bright core, soft edge.
     pub fn soft_dot(&mut self, x: f64, y: f64, r: f64, color: &str, alpha: f64) {
         if alpha <= 0.01 || r <= 0.2 {
             return;
@@ -154,7 +154,7 @@ impl Frame {
         self.circle(x, y, r, &Paint::Radial([x, y], r, stops(&[(0.0, color, alpha), (0.35, color, alpha * 0.35), (1.0, color, 0.0)])));
     }
 
-    /// draw.star: a four-point star, its arms `thin` of its radius.
+    /// A four-point star, its arms `thin` of its radius.
     pub fn star(&mut self, x: f64, y: f64, r: f64, color: [f32; 3], alpha: f64, thin: f64) {
         if alpha <= 0.01 || r < 0.4 {
             return;

@@ -1,6 +1,6 @@
-//! The pictures neon.py works out once per pixel for its sky and light: the night at the edges, the
+//! The pictures worked out once per pixel for the sky and light: the night at the edges, the
 //! storm clouds lit by lightning, a strike's side flash, the frame's glow, the street haze, a
-//! searchlight's beam, and the round glows (`_dot`).
+//! searchlight's beam, and the round glows.
 
 use super::raster::{blur, glow, noise, picture, round_even, smooth, Grid, Img, Light, Mask, Pt, Shape};
 use super::{rgb, Rect, CYAN, GLOW_BAND, INDIGO, MAGENTA, NIGHT, SOFT, VIOLET};
@@ -13,7 +13,7 @@ fn mul(a: [f32; 3], k: f32) -> [f32; 3] {
     [a[0] * k, a[1] * k, a[2] * k]
 }
 
-/// neon._field: x, y, how clear of the names and how near the edge, at a quarter of the size.
+/// Each pixel's x, y, how clear of the names and how near the edge, at a quarter of the size.
 pub struct Field {
     pub w: usize,
     pub h: usize,
@@ -39,7 +39,7 @@ pub fn field(width: f64, height: f64, u: f64) -> Field {
     Field { w, h, x, y, clear, rim }
 }
 
-/// neon._night: the night at the edges, smog, storm clouds, the city's glow in each bottom corner.
+/// The night at the edges, smog, storm clouds, the city's glow in each bottom corner.
 pub fn night(width: f64, height: f64, u: f64, sky: &Grid) -> Img {
     let f = field(width, height, u);
     let smog = noise(f.w, f.h, 110.0 * u * SOFT, 3, 9);
@@ -70,7 +70,7 @@ pub fn night(width: f64, height: f64, u: f64, sky: &Grid) -> Img {
     picture(f.w, f.h, &light, &alpha)
 }
 
-/// neon._cloud_flash: the clouds lit from inside near `at` (a share of the width); hardly any over the title.
+/// The clouds lit from inside near `at` (a share of the width); hardly any over the title.
 pub fn cloud_flash(width: f64, height: f64, u: f64, sky: &Grid, at: f64, title: Rect) -> (Rect, Img) {
     let rect = [0.0, 0.0, width, height * 0.42];
     let (h, w) = (round_even(rect[3] * SOFT).max(1.0) as usize, round_even(width * SOFT).max(1.0) as usize);
@@ -97,7 +97,7 @@ pub fn cloud_flash(width: f64, height: f64, u: f64, sky: &Grid, at: f64, title: 
     (rect, glow(w, h, &light))
 }
 
-/// neon._far_light: lightning far off in the clouds, two dim flickers.
+/// Lightning far off in the clouds, two dim flickers.
 pub fn far_light(age: f64) -> f64 {
     if !(0.0..=0.42).contains(&age) {
         return 0.0;
@@ -110,7 +110,7 @@ pub fn far_light(age: f64) -> f64 {
     0.4 * (1.0 - (age - 0.15) / 0.27).powi(2)
 }
 
-/// neon._strike_light: a flash, a dip, a second flash, then gone.
+/// A flash, a dip, a second flash, then gone.
 pub fn strike_light(age: f64) -> f64 {
     if !(0.0..=0.5).contains(&age) {
         return 0.0;
@@ -126,7 +126,7 @@ pub fn strike_light(age: f64) -> f64 {
     }
 }
 
-/// neon._flash: one side's edges lit by a strike, none over the names or the gap.
+/// One side's edges lit by a strike, none over the names or the gap.
 pub fn flash(width: f64, height: f64, gap: Rect, u: f64, side: i32) -> Img {
     let f = field(width, height, u);
     let wf = width as f32;
@@ -150,7 +150,7 @@ pub fn polyline(points: &[Pt], width: f64) -> Vec<Shape> {
     points.windows(2).map(|p| Shape::Line { a: p[0], b: p[1], half: width / 2.0, reach: 0.0, round: true }).collect()
 }
 
-/// neon._frame_glow: the light the two tubes throw, at a quarter of the size: cyan's, magenta's, both.
+/// The light the two tubes throw, at a quarter of the size: cyan's, magenta's, both.
 pub fn frame_glow(width: f64, height: f64, outer: &[Pt], inner: &[Pt], u: f64) -> [Img; 3] {
     let f = field(width, height, u);
     let (wf, hf) = (width as f32, height as f32);
@@ -176,14 +176,14 @@ pub fn frame_glow(width: f64, height: f64, outer: &[Pt], inner: &[Pt], u: f64) -
     [glow(f.w, f.h, &lights[0]), glow(f.w, f.h, &lights[1]), glow(f.w, f.h, &both)]
 }
 
-/// The pixel grid of a picture of rect, w by h, in points (neon._grid).
+/// The pixel grid of a picture of rect, w by h, in points.
 fn grid(rect: Rect, w: usize, h: usize) -> (Grid, Grid) {
     let x = Grid::from_fn(w, h, |i, _| rect[0] as f32 + (i as f32 + 0.5) * rect[2] as f32 / w as f32);
     let y = Grid::from_fn(w, h, |_, j| rect[1] as f32 + (j as f32 + 0.5) * rect[3] as f32 / h as f32);
     (x, y)
 }
 
-/// neon._haze: the street's glow in the mist round the towers' feet on one side, at half size.
+/// The street's glow in the mist round the towers' feet on one side, at half size.
 pub fn haze(width: f64, height: f64, gap: Rect, u: f64, side: i32) -> (Rect, Img) {
     let reach = 190.0 * u;
     let rect = if side < 0 { [-20.0 * u, height - reach, gap[0] + 20.0 * u, reach] } else { [gap[0] + gap[2], height - reach, width - gap[0] - gap[2] + 20.0 * u, reach] };
@@ -205,7 +205,7 @@ pub fn haze(width: f64, height: f64, gap: Rect, u: f64, side: i32) -> (Rect, Img
     (rect, glow(w, h, &light))
 }
 
-/// neon._beam: a searchlight's shaft up from its lamp at (0, 0), at half size.
+/// A searchlight's shaft up from its lamp at (0, 0), at half size.
 pub fn beam(height: f64, u: f64) -> (Rect, Img) {
     let reach = height * 1.08;
     let rect = [-80.0 * u, -reach, 160.0 * u, reach];
@@ -226,7 +226,7 @@ pub fn beam(height: f64, u: f64) -> (Rect, Img) {
     (rect, glow(w, h, &light))
 }
 
-/// neon._dot: a round glow, a hot middle going white by `white`, the tint round it fading out.
+/// A round glow, a hot middle going white by `white`, the tint round it fading out.
 pub fn dot(tint: [f32; 3], white: f32, side: usize) -> Img {
     let c = (side as f32 - 1.0) / 2.0;
     let light: Light = (0..side * side)

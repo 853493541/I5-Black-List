@@ -27,7 +27,7 @@ impl Lay {
         Self { region, m: [r[2] / f64::from(region[2]), 0.0, 0.0, r[3] / f64::from(region[3])], t: [r[0], r[1]], opacity, flags }
     }
 
-    /// _lay: a square picture centred on (x, y), r its half width.
+    /// A square picture centred on (x, y), r its half width.
     pub fn dot(region: Region, x: f64, y: f64, r: f64, opacity: f64, flags: u32) -> Self {
         Self::rect(region, [x - r, y - r, 2.0 * r, 2.0 * r], opacity, flags)
     }

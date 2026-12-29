@@ -1,6 +1,5 @@
-//! What 毛茸茸 draws at t seconds (fluffy.py's paint and _cat_pop), and the two full-frame layers it
-//! works out on the CPU while they change: the page (the paper band revealed behind the pens, the
-//! frame's lines) and the doodles.
+//! What 毛茸茸 draws at t seconds, and the two full-frame layers it works out on the CPU while they
+//! change: the page (the paper band revealed behind the pens, the frame's lines) and the doodles.
 
 use std::f64::consts::PI;
 
@@ -27,7 +26,7 @@ fn spring(seconds: f64, freq: f64, damp: f64) -> f64 {
     (-damp * seconds).exp() * (2.0 * PI * freq * seconds).cos()
 }
 
-/// _frame_lines: one pen's half of the frame, the ink line and a lighter one inside it, lifted
+/// One pen's half of the frame, the ink line and a lighter one inside it, lifted
 /// twice, stopping short of the gap.
 pub fn frame_lines(route: &[Pt], side: f64, rnd: &mut PyRandom, u: f64, gap: [f64; 4]) -> [Line; 2] {
     let at = along(route);
@@ -49,7 +48,7 @@ pub fn frame_lines(route: &[Pt], side: f64, rnd: &mut PyRandom, u: f64, gap: [f6
     [main, Line::new(strokes, CHALK, 4.0 * u)]
 }
 
-/// _ring_stops: each binder ring's height, and when it pops on, just after the pen passes it.
+/// Each binder ring's height, and when it pops on, just after the pen passes it.
 pub fn ring_stops(route: &[Pt], x: f64, top: f64, bottom: f64, step: f64) -> Vec<(f64, f64)> {
     let at = along(route);
     let count = (((bottom - top) / step) as usize + 1).max(1);
@@ -160,7 +159,7 @@ impl Fluffy {
         Shot { frame: f, page, doodles }
     }
 
-    /// _cat_pop: a cat peeking up over the frame, squashing as it lands, paws hopping onto the edge,
+    /// A cat peeking up over the frame, squashing as it lands, paws hopping onto the edge,
     /// breathing, blinking, swishing its tail; at the end it ducks back down.
     fn cat_pop(&self, f: &mut Frame, t: f64, index: usize, duck: f64, a: f64) {
         let sheet = Sheet { atlas: &self.atlas, screen: [self.width, self.height] };

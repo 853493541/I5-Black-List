@@ -1,6 +1,5 @@
-//! The equations in chalk (equation.py's _formula, _lit, _Formula, _written and _brace): set once
-//! as Qt sets them, their letters and glow kept in the atlas, written on left to right behind a
-//! nib of light, crumbling to chalk dust at the end.
+//! The equations in chalk: set once as Qt sets them, their letters and glow kept in the atlas,
+//! written on left to right behind a nib of light, crumbling to chalk dust at the end.
 
 use std::f64::consts::PI;
 
@@ -66,7 +65,7 @@ fn letters(atlas: &mut Atlas, shape: &Shape) -> Option<(Tile, [f64; 4])> {
     Some((atlas.add_mask(&cover, w as usize, h as usize), [x0, y0, w, h]))
 }
 
-/// Python's random.sample(range(n), k).
+/// k different numbers below n, picked as Python's random.sample picks them (the same seed, the same picks).
 fn sample(rnd: &mut PyRandom, n: usize, k: usize) -> Vec<usize> {
     let mut setsize = 21usize;
     if k > 5 {
@@ -106,7 +105,7 @@ pub struct Style {
     pub ends: bool,
 }
 
-/// _lit: letters already set as shapes, lit in chalk, with the dust they crumble into.
+/// Letters already set as shapes, lit in chalk, with the dust they crumble into.
 pub fn lit(fonts_px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut Atlas, rnd: &mut PyRandom) -> Formula {
     let px = fonts_px;
     let mut both = ink.clone();
@@ -131,7 +130,7 @@ pub fn lit(fonts_px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut
     Formula { ink, accent, bbox, glow, glow_box: gb, motes, start: style.start, end: style.end, tint: style.tint, mark: style.mark, left: 0.0, leaves: 4.2 }
 }
 
-/// _formula: an equation set px high, its baseline starting at `at` (ending there, if `ends`).
+/// An equation set px high, its baseline starting at `at` (ending there, if `ends`).
 pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atlas: &mut Atlas, rnd: &mut PyRandom) -> Formula {
     let (mut ink, mut accent) = (Shape::default(), Shape::default());
     let small = px * 0.62;
@@ -194,7 +193,7 @@ pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atl
     f
 }
 
-/// _brace: a left curly brace in a chalk line, its point at x's left, from top to bottom.
+/// A left curly brace in a chalk line, its point at x's left, from top to bottom.
 pub fn brace(x: f64, top: f64, bottom: f64, px: f64) -> Shape {
     let wide = px * 0.34;
     let middle = (top + bottom) / 2.0;
@@ -246,7 +245,7 @@ impl Formula {
             let front = g[0] + (g[2] + feather) * ease_in_out(write);
             let base = life * (1.0 - gone);
             let lift = 6.0 * u * gone;
-            // _written: all of it up to the front, the last of it fading in 4 slices.
+            // All of it up to the front, the last of it fading in 4 slices.
             let done = front - feather;
             if done >= g[0] + g[2] {
                 self.letters(f, t, base, lift, [-1e6, -1e6, 1e6, 1e6]);

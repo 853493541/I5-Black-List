@@ -1,7 +1,7 @@
-//! A frame as a list of shapes the shader fills pixel by pixel, in the order the Python painter draws
-//! them. Copied from crate::prim and grown for 玫瑰花边 and 经典 (the master unifies them later): strokes
-//! of several subpaths painted with any paint (a gold pen is a gradient), square caps, a clip that
-//! keeps a shape off the button's gap, reflected gradients, and pictures from the scene's own layers.
+//! A frame as a list of shapes the shader fills pixel by pixel, from back to front. Copied from
+//! crate::prim and grown for 玫瑰花边 and 经典 (the master unifies them later): strokes of several subpaths
+//! painted with any paint (a gold pen is a gradient), square caps, a clip that keeps a shape off the
+//! button's gap, reflected gradients, and pictures from the scene's own layers.
 
 use bytemuck::{Pod, Zeroable};
 
@@ -15,7 +15,7 @@ pub const PICTURE: u32 = 6;
 /// flags: the shape is clipped off a rounded rect (s2, radius s1.w), or kept inside a rect (s2).
 pub const CLIP_OUT_ROUNDED: u32 = 1;
 pub const CLIP_IN_RECT: u32 = 2;
-/// flags: a linear gradient reflects past its ends (QGradient.ReflectSpread).
+/// flags: a linear gradient reflects past its ends.
 pub const REFLECT: u32 = 4;
 /// Where a picture comes from: the lobby, the scene's layers drawn on the chip, its CPU-made atlas.
 pub const LOBBY: u32 = 0;
@@ -156,7 +156,7 @@ impl Frame {
         self.push(CIRCLE, paint, [x - r, y - r, x + r, y + r], [f4(x, y, r, 0.0), [0.0; 4], [0.0; 4]], 0);
     }
 
-    /// A filled polygon, odd-even, as a QPainterPath fills.
+    /// A filled polygon, odd-even.
     pub fn poly(&mut self, points: &[Pt], paint: &Paint) {
         let (s0, bb) = self.add_points(&[points.to_vec()]);
         self.push(POLY, paint, bb, [s0, [0.0; 4], [0.0; 4]], 0);
@@ -207,7 +207,7 @@ impl Frame {
         }
     }
 
-    /// draw.soft_dot: a round glow, bright core, soft edge.
+    /// A round glow, bright core, soft edge.
     pub fn soft_dot(&mut self, x: f64, y: f64, r: f64, color: &str, alpha: f64) {
         if alpha <= 0.01 || r <= 0.2 {
             return;
@@ -215,7 +215,7 @@ impl Frame {
         self.circle(x, y, r, &Paint::Radial([x, y], r, stops(&[(0.0, color, alpha), (0.35, color, alpha * 0.35), (1.0, color, 0.0)])));
     }
 
-    /// draw.star: a four-point star, its arms `thin` of its radius.
+    /// A four-point star, its arms `thin` of its radius.
     pub fn star(&mut self, x: f64, y: f64, r: f64, color: [f32; 3], alpha: f64, thin: f64) {
         if alpha <= 0.01 || r < 0.4 {
             return;
@@ -245,7 +245,7 @@ fn extend(s: &[Pt], h: f64) -> Vec<Pt> {
     out
 }
 
-/// A QPainter transform made of translations and rotations, in degrees as painter.rotate takes them.
+/// A transform made of translations and rotations, in degrees, clockwise on the screen.
 #[derive(Clone, Copy)]
 pub struct Xf {
     m: [f64; 6],
@@ -273,7 +273,7 @@ impl Xf {
     }
 }
 
-/// A QPainterPath flattened to polylines, curves cut fine enough to stay within 0.02 px.
+/// A path flattened to polylines, curves cut fine enough to stay within 0.02 px.
 #[derive(Default, Clone)]
 pub struct Path {
     pub subs: Vec<Vec<Pt>>,

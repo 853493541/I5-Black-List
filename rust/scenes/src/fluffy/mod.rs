@@ -1,9 +1,9 @@
-//! 毛茸茸保护协会, ported from blacklist_detect/love_scenes/fluffy.py: the screen becomes a teal
-//! notebook page doodled by hand, a name tab drops in, two pens draw the frame round the screen,
-//! binder rings pop on, fluffy cats peek over the frame's line, puffy ❖ stars and doodles, paw prints.
+//! 毛茸茸保护协会: the screen becomes a teal notebook page doodled by hand, a name tab drops in, two pens
+//! draw the frame round the screen, binder rings pop on, fluffy cats peek over the frame's line, puffy
+//! ❖ stars and doodles, paw prints.
 //!
-//! Every picture fluffy.py works out per pixel with numpy (the paper band, the fur, the stickers)
-//! is worked out the same way here on the CPU, numpy's own random numbers included (`pcg`); each
+//! The soft pictures (the paper band, the fur, the stickers) are worked out per pixel once on the
+//! CPU, with numpy's own random numbers (`pcg`), so they look as players know them; each
 //! frame lays them on the lobby on the graphics chip (`gpu`). The shapes Qt builds with its path
 //! booleans, strokes and fonts come from Qt once, at unit size (`shapes.txt`, gen_shapes.py).
 
@@ -42,7 +42,7 @@ const PRINT: &str = "#ffd9e2";
 const FACES: [&str; 3] = ["open", "blink", "flick"];
 const DESIGN: [f64; 2] = [1635.0, 848.0];
 
-/// light.rgb: a color as 0..1 floats.
+/// A color as 0..1 floats.
 fn rgb(color: &str) -> [f32; 3] {
     hex(color)
 }
@@ -88,7 +88,7 @@ pub struct Fluffy {
 }
 
 impl Fluffy {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -204,14 +204,14 @@ fn fur() -> Look {
     Look { soft: 0.0, gloss: 0.0, grain: 0.0, seed: 1, shadow: 0.0, fur: true, middle: None, blush: None, cut: None }
 }
 
-/// _fur for the paws and tails: parts, outline and toes from shapes.txt.
+/// The paws and tails in fur: parts, outline and toes from shapes.txt.
 fn fur_picture(shapes: &Shapes, key: &str, s: f64, scale: f64, look: Look) -> Pic {
     let b = shapes.points(&format!("{key}.box"), s);
     let rect = [b[0][0], b[0][1], b[1][0] - b[0][0], b[1][1] - b[0][1]];
     sticker(rect, scale, &parts(shapes, key, s), &look, &[outline(shapes, &format!("{key}.out0"), s)], &fills(shapes, key, s))
 }
 
-/// _cat: a chubby cat's head peeking over a line, its face open, blinking or with an ear flicked.
+/// A chubby cat's head peeking over a line, its face open, blinking or with an ear flicked.
 fn cat_picture(shapes: &Shapes, index: usize, face: &str, s: f64, scale: f64) -> Pic {
     let key = format!("cat{index}.{face}");
     let b = shapes.points(&format!("{key}.box"), s);
@@ -222,7 +222,7 @@ fn cat_picture(shapes: &Shapes, index: usize, face: &str, s: f64, scale: f64) ->
     sticker(rect, scale, &parts(shapes, &key, s), &look, &outlines, &fills(shapes, &key, s))
 }
 
-/// _star_sticker: a puffy ❖ in tint, outlined in ink.
+/// A puffy ❖ in tint, outlined in ink.
 fn star_sticker(shapes: &Shapes, r: f64, tint: &str, scale: f64) -> Pic {
     let part = Part { shape: shapes.shape("star.part0", r), color: rgb(tint), lift: 0.0 };
     let ink = Ink { shape: shapes.shape("star.out0", r), width: (r * 0.085).max(0.7), color: rgb(INK) };
@@ -231,7 +231,7 @@ fn star_sticker(shapes: &Shapes, r: f64, tint: &str, scale: f64) -> Pic {
     sticker([-r * 1.25, -r * 1.25, r * 2.5, r * 2.5], scale, &[part], &look, &[ink], &[])
 }
 
-/// _tab: the white paper name tab in an inked edge, 毛茸茸保护协会 on it between two ❖.
+/// The white paper name tab in an inked edge, 毛茸茸保护协会 on it between two ❖.
 fn tab_sticker(shapes: &Shapes, u: f64, scale: f64) -> Pic {
     let parts =
         [Part { shape: shapes.shape("tab.part0", u), color: rgb(PAPER), lift: 0.0 }, Part { shape: shapes.shape("tab.part1", u), color: rgb(MINT), lift: 0.8 }];

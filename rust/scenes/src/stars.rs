@@ -1,5 +1,5 @@
-//! 星河许愿 Starry Wish, ported from blacklist_detect/love_scenes/stars.py line for line: a dusk
-//! sky, a heart drawn in stars by two wishing stars, a crescent moon, shooting stars, gold dust.
+//! 星河许愿 Starry Wish: a dusk sky, a heart drawn in stars by two wishing stars, a crescent moon,
+//! shooting stars, gold dust.
 
 use std::f64::consts::PI;
 
@@ -12,7 +12,7 @@ const SILVER: &str = "#eef0ff";
 const LILAC: &str = "#b9a3ff";
 const GOLD: &str = "#f6d68a";
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
-/// love_scenes.DESIGN: the size a scene's unit is measured against.
+/// The size a scene's unit is measured against.
 const DESIGN: [f64; 2] = [1635.0, 848.0];
 
 type Rect = [f64; 4];
@@ -42,7 +42,7 @@ pub struct Stars {
 }
 
 impl Stars {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -76,7 +76,7 @@ impl Stars {
             (2.85, [w * 0.2, -h * 0.03], [w * 0.04, h * 0.2]),
             (3.25, [w * 0.6, -h * 0.03], [w * 0.46, h * 0.06]),
         ];
-        // 6.28 as the Python scene has it, not TAU: the same numbers come out of the same seed.
+        // 6.28, not TAU: the same seed must give the numbers players know the scene by.
         #[allow(clippy::approx_constant)]
         let dust = (0..36)
             .map(|_| {
@@ -88,7 +88,7 @@ impl Stars {
         Self { width, height, gap, u, sky, dust, meteors }
     }
 
-    /// The Milky Way, drawn once at full strength into its own picture (the Python scene's Wash).
+    /// The Milky Way, drawn once at full strength into its own picture.
     pub fn milky_way(&self) -> Frame {
         let (width, height, u) = (self.width, self.height, self.u);
         let title = [width * 0.38, height * 0.07, width * 0.3, height * 0.18];

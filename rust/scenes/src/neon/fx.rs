@@ -1,4 +1,4 @@
-//! What moves over the skyline each frame (neon.py): the rain, the flying cars' trails, the neon
+//! What moves over the skyline each frame: the rain, the flying cars' trails, the neon
 //! frame's spark and tubes, the lightning (leader, bolt, its light, rings) and the struck spire's arcs.
 
 use crate::draw::{clamp, ease_out, mix, partial, win};
@@ -27,7 +27,7 @@ pub struct Rain {
     pub front: bool,
 }
 
-/// neon._rain_drops, from numpy's generator seeded 31.
+/// The raindrops, from numpy's generator seeded 31.
 pub fn rain_drops(width: f64, height: f64, u: f64) -> Vec<Rain> {
     let mut rng = super::np::Rng::new(31u64);
     let layers = [(160.0, (850.0, 1100.0), (9.0, 16.0), 0.8, 0.26, false), (60.0, (1500.0, 1900.0), (22.0, 38.0), 1.2, 0.3, true)];
@@ -44,7 +44,7 @@ pub fn rain_drops(width: f64, height: f64, u: f64) -> Vec<Rain> {
         .collect()
 }
 
-/// neon._rain: streaks tinted by the neon, faint over the names, none in the gap, added.
+/// Streaks tinted by the neon, faint over the names, none in the gap, added.
 #[allow(clippy::too_many_arguments)]
 pub fn rain(f: &mut Frame, t: f64, layers: &[Rain], width: f64, height: f64, gap: Rect, names: Rect, u: f64, a: f64, flash: f64) {
     if a <= 0.0 {
@@ -74,7 +74,7 @@ pub fn rain(f: &mut Frame, t: f64, layers: &[Rain], width: f64, height: f64, gap
     f.plus = false;
 }
 
-/// draw.catmull: a smooth curve through points.
+/// A smooth curve through points.
 pub fn catmull(points: &[Pt], per: usize) -> Vec<Pt> {
     let mut pts = vec![points[0]];
     pts.extend_from_slice(points);
@@ -108,7 +108,7 @@ pub fn lane(points: &[(f64, f64)], width: f64, height: f64) -> Lane {
     Lane { points, cumulative }
 }
 
-/// draw.point_at: the point at a distance along the lane, and the direction there.
+/// The point at a distance along the lane, and the direction there.
 fn point_at(l: &Lane, distance: f64) -> (Pt, f64) {
     let c = &l.cumulative;
     let distance = distance.clamp(0.0, c[c.len() - 1]);
@@ -129,7 +129,7 @@ fn point_at(l: &Lane, distance: f64) -> (Pt, f64) {
 
 const CARS: [(usize, i32, f64, f64); 6] = [(0, 1, 0.5, 1.5), (1, -1, 1.0, 1.9), (0, -1, 1.8, 1.4), (1, 1, 2.45, 1.8), (0, 1, 3.1, 1.45), (1, -1, 3.55, 1.7)];
 
-/// neon._trails: flying cars, a hot head and a long light trail, added. `lights`: hot, cyan, violet.
+/// Flying cars, a hot head and a long light trail, added. `lights`: hot, cyan, violet.
 pub fn trails(f: &mut Frame, t: f64, lanes: &[Lane], lights: [usize; 3], height: f64, u: f64, a: f64) {
     if a <= 0.0 {
         return;
@@ -182,7 +182,7 @@ pub fn trails(f: &mut Frame, t: f64, lanes: &[Lane], lights: [usize; 3], height:
     f.plus = false;
 }
 
-/// neon._bolt_points: a jagged line, midpoints pushed sideways, less at each finer step.
+/// A jagged line, midpoints pushed sideways, less at each finer step.
 pub fn bolt_points(start: Pt, end: Pt, rnd: &mut PyRandom, rough: f64, levels: u32) -> Vec<Pt> {
     let mut points = vec![start, end];
     let mut spread = (end[0] - start[0]).hypot(end[1] - start[1]) * rough;
@@ -214,7 +214,7 @@ pub struct Bolt {
     pub light: Img,
 }
 
-/// neon._bolt_shapes: the flash and the restrike down the same channel, kept off the names and title.
+/// The flash and the restrike down the same channel, kept off the names and title.
 pub fn bolt_shapes(start: Pt, end: Pt, seed: u32, u: f64, keep: &[Rect]) -> [Bolt; 2] {
     let clear = |pts: &[Pt]| !pts.iter().any(|&q| keep.iter().any(|&r| contains(r, q)));
     let mut rnd = PyRandom::new(seed);
@@ -264,7 +264,7 @@ pub fn bolt_shapes(start: Pt, end: Pt, seed: u32, u: f64, keep: &[Rect]) -> [Bol
     })
 }
 
-/// neon._bolt_light: white where it burns, pale cyan close round it, cyan and violet spreading wide.
+/// White where it burns, pale cyan close round it, cyan and violet spreading wide.
 fn bolt_light(main: &[Pt], branches: &[Vec<Pt>], u: f64) -> (Rect, Img) {
     let (k, pad) = (0.25, 110.0 * u);
     let all = main.iter().chain(branches.iter().flatten());
@@ -298,7 +298,7 @@ fn bolt_light(main: &[Pt], branches: &[Vec<Pt>], u: f64) -> (Rect, Img) {
     (box_, glow(w, h, &light))
 }
 
-/// neon._strike: the leader feeling its way down, then the strike's light, core, flash and rings.
+/// The leader feeling its way down, then the strike's light, core, flash and rings.
 #[allow(clippy::too_many_arguments)]
 pub fn strike(f: &mut Frame, age: f64, start: Pt, end: Pt, bolts: &[Bolt; 2], light_ids: [usize; 2], lights: [usize; 3], u: f64) {
     if !(-LEAD..=0.55).contains(&age) {
@@ -341,7 +341,7 @@ pub fn strike(f: &mut Frame, age: f64, start: Pt, end: Pt, bolts: &[Bolt; 2], li
     f.plus = false;
 }
 
-/// neon._spire: a struck spire's tip glowing hot and cooling, little arcs crawling down it.
+/// A struck spire's tip glowing hot and cooling, little arcs crawling down it.
 pub fn spire(f: &mut Frame, age: f64, tip: Pt, lights: [usize; 3], u: f64, seed: u32) {
     if !(0.0..=0.9).contains(&age) {
         return;

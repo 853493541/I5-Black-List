@@ -1,15 +1,15 @@
-//! The 嘉宾 marks 演说家遇袭 draws itself, instead of a look from ui_overlay.LOOKS (claw.py's ring,
-//! badge, card and lead): a lilac rim round the button with claw marks at two corners that strike
+//! The 嘉宾 marks 演说家遇袭 draws itself, instead of the overlay's shared ones (ring, badge, card and
+//! lead): a lilac rim round the button with claw marks at two corners that strike
 //! again every 3.6 s, the 指挥家's role icon on a dark disc, misty glass with a glowing ♫, and a
 //! small claw mark before each name.
 //!
 //! How the overlay hands them over: each mark is painted into its own window's frame, in that
-//! window's points, with `scale` its pixels per point (devicePixelRatio times the painter's scale,
-//! rounded to 0.01, as claw._sharpness). `Marks::new` makes the pictures for the windows' sizes
-//! (the ring's cover, the badge's box, the card's rect, the names' size) once, `upload` puts them
-//! on the chip, and ring / badge / card / lead draw them t seconds after the marks showed (they move:
-//! MARKS_ANIMATED; redraw about 30 times a second). LOOK below still colors the shared ring and the
-//! card's names, scroll bar and fade.
+//! window's points, with `scale` its pixels per point (the screen's scale times the canvas's, rounded
+//! to 0.01). `Marks::new` makes the pictures for the windows' sizes (the ring's cover, the badge's
+//! box, the card's rect, the names' size) once, `upload` puts them on the chip, and ring / badge /
+//! card / lead draw them t seconds after the marks showed (they move: MARKS_ANIMATED; redraw about 30
+//! times a second). LOOK below still colors the shared ring and the card's names, scroll bar and
+//! fade.
 
 use super::art::{LILAC, PURPLE};
 use super::frame::Frame;
@@ -24,7 +24,7 @@ pub const MARKS_ANIMATED: bool = true;
 /// Room above the card body: the note on its corner rises above its top edge.
 pub const CARD_TOP: f64 = 20.0;
 
-/// claw.LOOK: ui_overlay.LoveLook's fields for what the marks above do not draw.
+/// The look of what the marks above do not draw.
 pub struct Look {
     pub glow: [u8; 3],
     pub rim: &'static str,

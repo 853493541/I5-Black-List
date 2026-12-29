@@ -1,4 +1,4 @@
-//! How far a Rust frame is from the Python one, and the side-by-side pictures.
+//! How far a frame is from the one the Python app drew, and the side-by-side pictures.
 
 use image::RgbaImage;
 

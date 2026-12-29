@@ -1,14 +1,14 @@
-//! What 玫瑰花边 draws its flowers with: lace.py's pale rose and leaf, and ui_overlay's flower, knot of
-//! flowers and sparkle, line for line.
+//! What 玫瑰花边 draws its flowers with: a pale rose and its leaf, the overlay's flower, a knot of flowers
+//! and a sparkle.
 
 use crate::draw::{hex, Pt};
 use crate::lace::prim::{solid, stops, Frame, Paint, Path, Xf};
 
-/// ui_overlay._FLOWER_TONES: (tip, middle, heart).
+/// A flower's tones: (tip, middle, heart).
 pub const PINK: [&str; 3] = ["#fff0f6", "#ff9cc4", "#ff6fa6"];
 pub const BLUE: [&str; 3] = ["#f2f9ff", "#a8d6ff", "#6fb4ff"];
 
-/// A filled path, then its outline with a pen, as QPainter.drawPath does with a brush and a pen.
+/// A filled path, then its outline with a pen.
 fn fill_and_stroke(f: &mut Frame, path: &Path, fill: &Paint, pen: &Paint, width: f64) {
     for sub in &path.subs {
         f.poly(sub, fill);
@@ -32,7 +32,7 @@ fn ellipse(c: Pt, rx: f64, ry: f64) -> Path {
     path
 }
 
-/// lace._rose: a pale rose seen from above, rings of rounded petals, deeper toward a closed bud.
+/// A pale rose seen from above, rings of rounded petals, deeper toward a closed bud.
 pub fn rose(f: &mut Frame, x: f64, y: f64, r: f64, turn: f64) {
     if r < 0.5 {
         return;
@@ -60,7 +60,7 @@ pub fn rose(f: &mut Frame, x: f64, y: f64, r: f64, turn: f64) {
     f.circle(x, y, r * 0.1, &solid("#c85d86", 1.0));
 }
 
-/// lace._leaf.
+/// A leaf `length` long from (x, y), turned by `angle` degrees.
 pub fn leaf(f: &mut Frame, x: f64, y: f64, length: f64, angle: f64) {
     let xf = Xf::at(x, y).rotate(angle);
     let mut leaf = Path::new([0.0, 0.0]);
@@ -69,7 +69,7 @@ pub fn leaf(f: &mut Frame, x: f64, y: f64, length: f64, angle: f64) {
     fill_and_stroke(f, &leaf.mapped(&xf), &solid("#f6d6c4", 0.6), &solid("#fff1e0", 0.7), 1.0);
 }
 
-/// ui_overlay._flower: five soft petals, deep at the heart and pale at the tips, in a glow of their own.
+/// Five soft petals, deep at the heart and pale at the tips, in a glow of their own.
 pub fn flower(f: &mut Frame, x: f64, y: f64, r: f64, tone: [&str; 3], turn: f64, halo: f64) {
     if r < 0.5 {
         return;
@@ -90,19 +90,19 @@ pub fn flower(f: &mut Frame, x: f64, y: f64, r: f64, tone: [&str; 3], turn: f64,
     f.circle(x, y, r * 0.2, &solid("#fff6d8", 1.0));
 }
 
-/// ui_overlay._knot: a knot of flowers, two pink and two blue, overlapping.
+/// A knot of flowers, two pink and two blue, overlapping.
 pub fn knot(f: &mut Frame, x: f64, y: f64, size: f64) {
     for (dx, dy, scale, which, turn) in [(-0.55, 0.15, 0.62, PINK, 12.0), (0.5, 0.05, 0.55, BLUE, 40.0), (0.0, -0.35, 0.75, PINK, 64.0), (0.1, 0.55, 0.38, BLUE, 25.0)] {
         flower(f, x + dx * size, y + dy * size, scale * size, which, turn, 2.2);
     }
 }
 
-/// ui_overlay._sparkle: a four-point glint with a small halo.
+/// A four-point glint with a small halo.
 pub fn sparkle(f: &mut Frame, x: f64, y: f64, r: f64, alpha: f64) {
     if alpha <= 0.01 || r < 0.5 {
         return;
     }
-    // QColor(255, 240, 250, round(140 * alpha)): the alpha is a whole byte.
+    // The alpha is a whole byte.
     let a = (140.0 * alpha).round_ties_even() / 255.0;
     let halo = vec![(0.0, [1.0, 240.0 / 255.0, 250.0 / 255.0], a), (1.0, hex("#ffc8e6"), 0.0)];
     f.circle(x, y, r * 1.6, &Paint::Radial([x, y], r * 1.6, halo));

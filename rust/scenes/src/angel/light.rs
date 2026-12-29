@@ -1,5 +1,5 @@
-//! The scene's other pictures, per pixel: the mote of light (angel._spark), the round window's shafts
-//! (_shafts, _wave, _box) and the gold-leaf feather (_feather).
+//! The scene's other pictures, per pixel: the mote of light, the round window's shafts
+//! and the gold-leaf feather.
 
 use std::f64::consts::PI;
 
@@ -19,7 +19,7 @@ pub fn spark() -> Pic {
     })
 }
 
-/// angel._wave: smooth value noise along one axis, 0..1, a new value every cell.
+/// Smooth value noise along one axis, 0..1, a new value every cell.
 fn wave(x: &[f32], cell: f64, rnd: &mut Pcg64) -> Vec<f64> {
     let (lo, hi) = x.iter().fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
     let low = (f64::from(lo) / cell).floor() as i64 - 1;
@@ -37,7 +37,7 @@ fn wave(x: &[f32], cell: f64, rnd: &mut Pcg64) -> Vec<f64> {
         .collect()
 }
 
-/// angel._box: 1 inside rect, 0 feather beyond it, smoothly between.
+/// 1 inside rect, 0 feather beyond it, smoothly between.
 fn inside(x: f32, y: f32, r: Rect, feather: f64) -> f32 {
     let (l, t, rr, b) = (r[0] as f32, r[1] as f32, (r[0] + r[2]) as f32, (r[1] + r[3]) as f32);
     let out = (l - x).max(x - rr).max((t - y).max(y - b));
@@ -85,7 +85,7 @@ pub fn shafts(width: f64, height: f64, gap: Rect, center: [f64; 2], radius: f64,
     (keep, layers)
 }
 
-/// angel._feather: a gold-leaf feather px pixels long, quill on the left; and where its quill is,
+/// A gold-leaf feather px pixels long, quill on the left; and where its quill is,
 /// as a share of its height.
 pub fn feather(px: usize) -> (Pic, f64) {
     let (broad, lead, bend) = (0.3f32, 0.42f32, 0.06f32);

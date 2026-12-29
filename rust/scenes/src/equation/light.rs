@@ -1,5 +1,5 @@
-//! love_scenes/light.py: light worked out per pixel once, on the CPU, and turned into pictures the
-//! chip lays on every frame. The same box blurs and the same glow curve, in f32 as numpy has them.
+//! Light worked out per pixel once, on the CPU, and turned into pictures the
+//! chip lays on every frame. Box blurs and a glow curve, in f32.
 
 /// A premultiplied RGBA8 picture.
 #[derive(Clone, Default)]
@@ -9,17 +9,17 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
-/// QColor's redF, greenF, blueF of "#rrggbb".
+/// "#rrggbb" as 0..1 floats.
 pub fn rgb(color: &str) -> [f32; 3] {
     crate::draw::hex(color)
 }
 
-/// Python's round(): halves to even.
+/// Rounds halves to even.
 pub fn round_even(x: f64) -> f64 {
     x.round_ties_even()
 }
 
-/// light.blur: three box blurs along each axis, radius round(sigma * 0.9), edges repeated.
+/// Three box blurs along each axis, radius round(sigma * 0.9), edges repeated.
 pub fn blur(a: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
     let r = round_even(sigma * 0.9).max(1.0) as i64;
     let n = (2 * r + 1) as f32;
@@ -46,7 +46,7 @@ pub fn blur(a: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
     out
 }
 
-/// light.glow: light (may run over 1) as a picture that adds it over what is under.
+/// Light (may run over 1) as a picture that adds it over what is under.
 pub fn glow(light: &[[f32; 3]], w: usize, h: usize) -> Image {
     let mut rgba = Vec::with_capacity(w * h * 4);
     for l in light {
@@ -64,7 +64,7 @@ pub fn glow(light: &[[f32; 3]], w: usize, h: usize) -> Image {
     Image { w, h, rgba }
 }
 
-/// light.bloom: a lit line, its core burning white and the tint spreading round it.
+/// A lit line, its core burning white and the tint spreading round it.
 pub fn bloom(core: &[f32], w: usize, h: usize, tint: &str, spread: &[(f64, f32)], white: f32) -> Image {
     let color = rgb(tint);
     let mut halo = vec![0f32; w * h];

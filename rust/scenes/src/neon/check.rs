@@ -1,4 +1,4 @@
-//! The port against Python's own frames (rust/scenes/neon/py_t*.png, from py_frames.py): each frame
+//! The scene against the Python app's own frames (rust/scenes/neon/py_t*.png, from py_frames.py): each frame
 //! must stay above the PSNR it reaches here. Skipped where there is no graphics adapter at all.
 
 use std::path::Path;

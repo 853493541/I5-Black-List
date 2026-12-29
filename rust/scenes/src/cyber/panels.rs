@@ -1,5 +1,5 @@
-//! What the two holographic panels show, still and moving: cyber._chrome, _radar, _mesh, _wire and
-//! _orbit. Lettering is left out (no font rasterizer here yet).
+//! What the two holographic panels show, still and moving: their edges, the radar, the wire mesh and
+//! the orbits. Lettering is left out (no font rasterizer here yet).
 
 use std::f64::consts::{PI, TAU};
 

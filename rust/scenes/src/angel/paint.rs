@@ -1,5 +1,4 @@
-//! Each frame of 金色传说, in the Python painter's order (angel.make's paint and the functions it
-//! calls): the warm wash, candlelight, shafts, dust, the round window, the gold, its pens, the
+//! Each frame of 金色传说, back to front: the warm wash, candlelight, shafts, dust, the round window, the gold, its pens, the
 //! keystone's flare, glints, feathers and motes.
 
 use std::f64::consts::PI;
@@ -36,8 +35,8 @@ impl Angel {
         [self.width, self.height]
     }
 
-    #[allow(clippy::too_many_arguments)] // angel._lay with the frame, the pictures and how it is laid
-    /// _lay: a mote of light; returns the opacity it left the painter at, if it drew.
+    #[allow(clippy::too_many_arguments)] // where it goes, how bright, and how it is laid
+    /// A mote of light; returns the opacity it left the painter at, if it drew.
     fn spark(&self, f: &mut Frame, art: &Art, x: f64, y: f64, r: f64, alpha: f64, flags: u32) -> Option<f64> {
         if alpha <= 0.01 || r <= 0.2 {
             return None;
@@ -46,8 +45,8 @@ impl Angel {
         Some(clamp(alpha))
     }
 
-    #[allow(clippy::too_many_arguments)] // angel._brighter with the frame, the picture and how it is laid
-    /// _brighter: a picture of light laid on at a, which may run up to 2.
+    #[allow(clippy::too_many_arguments)] // where it goes, how bright, and how it is laid
+    /// A picture of light laid on at a, which may run up to 2.
     fn brighter(&self, f: &mut Frame, region: Region, rect: [f64; 4], base: f64, a: f64, flags: u32, extra: impl Fn(&mut crate::prim::Prim)) {
         Lay::rect(region, rect, base * clamp(a), flags).put(f, self.size(), &extra);
         if a > 1.01 {
@@ -55,7 +54,7 @@ impl Angel {
         }
     }
 
-    /// The warm wash at the screen's edges (_warmth), drawn once into the still layer.
+    /// The warm wash at the screen's edges, drawn once into the still layer.
     pub fn warmth(&self) -> Frame {
         let (w, h, u) = (self.width, self.height, self.u);
         let mut f = Frame::new();

@@ -1,4 +1,4 @@
-//! equation.py's own 嘉宾 marks for the overlay: the button drawn to scale in chalk (extension lines, a ruler with a
+//! 数学公式's own 嘉宾 marks for the overlay: the button drawn to scale in chalk (extension lines, a ruler with a
 //! pink cursor, dimension lines with arrowheads and a pulse along them), an enamel dial with ∞ and a light running
 //! round it, blueprint paper with { 嘉宾 } on its top edge, a plotted point before each name.
 
@@ -28,7 +28,7 @@ pub struct EquationMarks {
     headings: Made<Heading>,
 }
 
-/// The overlay's look for 方程式: equation.LOOK, its marks drawn by `EquationMarks`.
+/// The overlay's look for 方程式; its marks drawn by `EquationMarks`.
 pub fn look() -> Look {
     Look {
         key: "equation",
@@ -55,12 +55,12 @@ fn image(i: Image) -> Option<Pixmap> {
     pixmap(i.w, i.h, i.rgba)
 }
 
-/// light.picture: straight colour and alpha to premultiplied bytes.
+/// Straight colour and alpha to premultiplied bytes.
 fn picture(w: usize, h: usize, color: impl Fn(usize) -> [f32; 3], alpha: impl Fn(usize) -> f32) -> Option<Pixmap> {
     kit::picture(w, h, color, alpha)
 }
 
-/// equation._ratio: device pixels to the point, at least 1.
+/// Device pixels to the point, at least 1.
 fn ratio(c: &Canvas) -> f64 {
     kit::sharpness(c).max(1.0)
 }
@@ -69,7 +69,7 @@ fn rect_f(x: f64, y: f64, w: f64, h: f64) -> RectF {
     RectF::new(x as f32, y as f32, w as f32, h as f32)
 }
 
-/// QPen(color, width): square ends, bevelled joins.
+/// A pen as Qt's default one: square ends, bevelled joins.
 fn qpen(width: f64) -> Stroke {
     kit::pen(width, LineCap::Square, LineJoin::Bevel)
 }
@@ -84,7 +84,7 @@ fn ellipse(cx: f64, cy: f64, r: f64) -> Option<Path> {
     PathBuilder::from_circle(cx as f32, cy as f32, r as f32)
 }
 
-/// equation._arrow: a slim drafting arrowhead at `tip`, pointing along `toward` (a unit vector).
+/// A slim drafting arrowhead at `tip`, pointing along `toward` (a unit vector).
 fn arrow(c: &mut Canvas, tip: (f64, f64), toward: (f64, f64), length: f64, color: &str, alpha: f64) {
     let side = (-toward.1 * length * 0.3, toward.0 * length * 0.3);
     let back = (tip.0 - toward.0 * length, tip.1 - toward.1 * length);
@@ -103,7 +103,7 @@ fn line_on(c: &mut Canvas, a: (f64, f64), b: (f64, f64), color: &str, alpha: f64
 
 type Edge = ((f64, f64), (f64, f64), f64);
 
-/// equation._ring_lines: the button's edges run on past the corners, the dimension lines 4.5 points out, and a ruler
+/// The button's edges run on past the corners, the dimension lines 4.5 points out, and a ruler
 /// of ticks along the top: (from, to, strength).
 fn ring_lines(cover: RectF) -> Vec<Edge> {
     let (left, top, right, bottom) = (f64::from(cover.x) + 0.5, f64::from(cover.y) + 0.5, f64::from(cover.right()) - 0.5, f64::from(cover.bottom()) - 0.5);
@@ -137,7 +137,7 @@ fn ring_still(window: RectF, cover: RectF, ratio: f64) -> Option<Vec<Pixmap>> {
     image(bloom(&core.coverage(), w, h, CHALK, &[(1.5 * ratio, 0.95), (4.0 * ratio, 0.6)], 0.6)).map(|p| vec![p])
 }
 
-/// equation._lemniscate: Bernoulli's ∞, `reach` from its middle to either end, as count + 1 points round it.
+/// Bernoulli's ∞, `reach` from its middle to either end, as count + 1 points round it.
 fn lemniscate(centre: (f64, f64), reach: f64, count: usize) -> Vec<(f64, f64)> {
     (0..=count).map(|i| {
         let s = 2.0 * PI * i as f64 / count as f64;
@@ -223,7 +223,7 @@ fn fonts() -> Option<&'static Fonts> {
     FONTS.get_or_init(|| Fonts::load().ok()).as_ref()
 }
 
-/// equation._heading: { 嘉宾 } `px` high.
+/// The heading { 嘉宾 }, `px` high.
 fn heading(px: f64) -> Option<Heading> {
     let fonts = fonts()?;
     let (mut ink, mut accent) = (Shape::default(), Shape::default());
@@ -326,7 +326,7 @@ fn card_still(rect: RectF, ratio: f64, gap: f64) -> Option<Vec<Pixmap>> {
     picture(w, h, color, |i| (within[i] * 0.95 + rim[i] * 0.05).clamp(0.0, 1.0)).map(|p| vec![p])
 }
 
-/// equation.lead: a plotted point, fine chalk crosshairs and a glowing dot on them, pink and gold in turn; `size`
+/// A plotted point, fine chalk crosshairs and a glowing dot on them, pink and gold in turn; `size`
 /// canvas pixels.
 fn plotted(size: f64, index: usize) -> Pixmap {
     kit::drawn(size, 1.0, |c| {

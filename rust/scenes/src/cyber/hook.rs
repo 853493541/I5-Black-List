@@ -1,4 +1,4 @@
-//! cyber.py's own 嘉宾 marks for the overlay: neon brackets locking onto the button with dashes running round it, a
+//! 赛博朋克（一）'s own 嘉宾 marks for the overlay: neon brackets locking onto the button with dashes running round it, a
 //! smoked-glass hexagon chip with a stuttering magenta bolt, a HUD panel with a header and blinking cursor, a lit cyan
 //! chevron before each name.
 
@@ -36,7 +36,7 @@ pub struct CyberMarks {
     cards: Made<(Pixmap, RectF)>,
 }
 
-/// The overlay's look for 赛博: cyber.LOOK, its marks drawn by `CyberMarks`.
+/// The overlay's look for 赛博; its marks drawn by `CyberMarks`.
 pub fn look() -> Look {
     Look {
         key: "cyber",
@@ -74,12 +74,12 @@ fn pen_on(c: &mut Canvas, path: &Path, color: Color, pen: &Stroke, blend_mode: B
     c.pixmap.stroke_path(path, &paint, pen, at, c.clip.as_ref());
 }
 
-/// light.mask over `w` by `h` pixels at `scale` pixels to the point.
+/// What the marks cover of `w` by `h` pixels at `scale` pixels to the point.
 fn mask(w: usize, h: usize, scale: f64, marks: &[(&Path, Option<Stroke>)]) -> Plane {
     Plane { w, h, v: kit::coverage(w, h, Transform::from_scale(scale as f32, scale as f32), marks) }
 }
 
-/// cyber._hum: a mark's neon stuttering on, then a faint hum.
+/// A mark's neon stuttering on, then a faint hum.
 fn hum(t: f64, on: f64) -> f64 {
     let age = t - on;
     if age < 0.0 {
@@ -93,14 +93,14 @@ fn hum(t: f64, on: f64) -> f64 {
     0.93 + 0.07 * (t * 19.0).sin() * (t * 6.1).sin()
 }
 
-/// cyber._tube: a lit neon tube along `path`, its coloured glass and then its white-hot middle.
+/// A lit neon tube along `path`, its coloured glass and then its white-hot middle.
 fn tube(c: &mut Canvas, path: &Path, tint: &str, level: f64, width: f64) {
     let round = |w: f64| kit::pen(w, LineCap::Round, LineJoin::Round);
     pen_on(c, path, col(tint, 0.5 * level), &round(width), BlendMode::SourceOver);
     pen_on(c, path, rgba(mix(tint, "#ffffff", 0.75), 0.95 * level), &round(width * 3.0 / 7.0), BlendMode::SourceOver);
 }
 
-/// cyber._ring_glow: magenta along the button's edge, violet further out, cyan where the brackets hold its corners.
+/// Magenta along the button's edge, violet further out, cyan where the brackets hold its corners.
 fn ring_glow(w: f64, h: f64) -> Option<Vec<Pixmap>> {
     let m = 9.0;
     let (sw, sh) = ((w + 2.0 * m).round_ties_even() as usize, (h + 2.0 * m).round_ties_even() as usize);
@@ -135,7 +135,7 @@ fn hexagon(cx: f64, cy: f64, r: f64) -> Vec<(f64, f64)> {
     }).collect()
 }
 
-/// cyber._badge_pictures: the chip (dark glass graded down, a bevel lit along its upper edges, grain, faint traces,
+/// The chip (dark glass graded down, a bevel lit along its upper edges, grain, faint traces,
 /// the cyan neon rim in its bloom), the bolt in its own bloom, and the bolt's red and blue ghosts.
 fn badge_pictures(side: f64, scale: f64) -> Option<Vec<Pixmap>> {
     let m = 9.0;
@@ -198,7 +198,7 @@ fn badge_pictures(side: f64, scale: f64) -> Option<Vec<Pixmap>> {
     Some(vec![body.pixmap, pixmap(bolt_light)?, red, blue])
 }
 
-/// cyber._card_outline: the top left and bottom right corners cut, the others only nicked.
+/// The top left and bottom right corners cut, the others only nicked.
 fn card_outline(w: f64, h: f64) -> Vec<(f64, f64)> {
     let (c, n) = (9.0, 2.5);
     vec![(c, 0.0), (w - n, 0.0), (w, n), (w, h - c), (w - c, h), (n, h), (0.0, h - n), (0.0, c), (c, 0.0)]
@@ -229,8 +229,8 @@ fn header(c: &mut Canvas, x: f64, baseline: f64, color: Color) -> f64 {
     at
 }
 
-/// cyber._card_pictures: smoked glass graded down, grain, a sheen, scan lines, a faint magenta glow behind the names,
-/// a cyan light inside its edge; its edge, header and small marks drawn sharp. And where the cursor blinks.
+/// Smoked glass graded down, grain, a sheen, scan lines, a faint magenta glow behind the names, a cyan light inside
+/// its edge; its edge, header and small marks drawn sharp. And where the cursor blinks.
 fn card_pictures(w: f64, h: f64, scale: f64) -> Option<(Pixmap, RectF)> {
     let (width, height) = (((w * scale).ceil() as usize).max(2), ((h * scale).ceil() as usize).max(2));
     let pane: Vec<(f64, f64)> = card_outline(w - 0.5, h - 0.5).into_iter().map(|(x, y)| (x + 0.25, y + 0.25)).collect();
@@ -285,10 +285,10 @@ fn card_pictures(w: f64, h: f64, scale: f64) -> Option<(Pixmap, RectF)> {
     Some((c.pixmap, cursor))
 }
 
-/// cyber._chevron: a bright cyan chevron with a fainter one behind it, both in their glow, `size` pixels.
+/// A bright cyan chevron with a fainter one behind it, both in their glow, `size` pixels.
 fn chevron(size: f64) -> Option<Pixmap> {
     let n = (size.round_ties_even() as usize).max(4);
-    // Python draws it at 3 pixels to the point of an 18-point lead: its blurs are in those points.
+    // Designed as an 18-point mark: its blurs are in those points.
     let px = size / 18.0;
     let pen = kit::pen(size * 0.12, LineCap::Square, LineJoin::Miter);
     let shape = |dx: f64| kit::polyline(&[(size * (0.36 + dx), size * 0.24), (size * (0.62 + dx), size * 0.5), (size * (0.36 + dx), size * 0.76)], false);

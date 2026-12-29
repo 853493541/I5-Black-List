@@ -127,7 +127,7 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
     }
 
-    /// Draws the scene's still layer (the paper) once, as the Python Wash does.
+    /// Draws the scene's still layer (the paper) once; every frame lays it on.
     pub fn set_paper(&self, frame: &Frame) {
         self.draw(frame, &self.galaxy, &self.blank);
     }

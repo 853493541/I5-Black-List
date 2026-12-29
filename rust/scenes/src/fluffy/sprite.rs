@@ -1,7 +1,7 @@
-//! Pictures laid on the frame as QPainter lays them: an affine transform (translate, rotate, scale
-//! as the painter's are combined), bilinear sampling where the picture is turned or sized (Qt's
-//! SmoothPixmapTransform), whole pixels where it is only moved, and clip rects. All the scene's
-//! pictures share one atlas, uploaded once.
+//! Pictures laid on the frame: an affine transform (translate, rotate, scale, each in the
+//! coordinates of the one before), bilinear sampling where the picture is turned or sized, whole
+//! pixels where it is only moved, and clip rects. All the scene's pictures share one atlas,
+//! uploaded once.
 
 use super::pixels::Canvas;
 use crate::prim::{Frame, Prim};
@@ -27,7 +27,7 @@ impl Affine {
         self.then(Self([1.0, 0.0, x, 0.0, 1.0, y]))
     }
 
-    /// QTransform.rotate: degrees, clockwise on a screen; 0 leaves it as it is.
+    /// Turned by degrees, clockwise on a screen; 0 leaves it as it is.
     pub fn rotate(self, degrees: f64) -> Self {
         if degrees == 0.0 {
             return self;
@@ -171,7 +171,7 @@ impl Sheet<'_> {
         f.prims.push(p);
     }
 
-    /// _place: a picture whose box is `rect` (points round its pivot) put at `at`, turned and sized.
+    /// A picture whose box is `rect` (points round its pivot) put at `at`, turned and sized.
     pub fn place(&self, f: &mut Frame, (id, rect): Pic, at: [f64; 2], angle: f64, size: f64, opacity: f64) {
         if size <= 0.01 {
             return;

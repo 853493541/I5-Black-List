@@ -1,5 +1,5 @@
-//! Every picture 竖琴清风 lays on, made once for a stage (lyre.py's jobs and _Pictures, all made ahead,
-//! the gap round the button faded out of the band and the current as _cut_gap does), and where the
+//! Every picture 竖琴清风 lays on, made once for a stage and all ahead of time
+//! (the gap round the button faded out of the band and the current), and where the
 //! drifting things sit.
 
 use super::img::Pic;
@@ -47,7 +47,7 @@ pub struct Art {
     pub open_run: Vec<bool>,
     pub strands: Vec<Line>,
     pub band: Laid,
-    /// The current's squares as Python cuts them: (left, top, right, bottom) and the route's points near each.
+    /// The current's squares: (left, top, right, bottom) and the route's points near each.
     pub tiles: Vec<([f64; 4], Vec<usize>)>,
     pub border: Laid,
     pub strand_pics: Vec<Laid>,
@@ -80,7 +80,7 @@ fn byte_mul(x: u8, a: u8) -> u8 {
     ((t + (t >> 8) + 0x80) >> 8) as u8
 }
 
-/// _cut_gap / _bare: the picture faded into the gap round the button.
+/// The picture faded into the gap round the button.
 fn bared(mut p: Placed, g: &Geo, scale: f64) -> Placed {
     let [gl, gt, gw, _] = g.gap;
     for y in 0..p.pic.h {
@@ -211,7 +211,7 @@ impl Art {
     }
 }
 
-/// _border's squares: each strip cut in 128-pixel squares from its corner, the empty left out, and the points
+/// The current's squares: each strip cut in 128-pixel squares from its corner, the empty left out, and the points
 /// of the current within 90 points of each (to show it as the current is drawn).
 fn border_tiles(art: &Art, pic: &Pic) -> Vec<([f64; 4], Vec<usize>)> {
     let (g, scale, u) = (art.g, art.scale, art.g.u);

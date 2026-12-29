@@ -1,10 +1,10 @@
-//! 玫瑰花边, the app's first 嘉宾 border, ported from blacklist_detect/love_scenes/lace.py line for line
-//! (it stays exactly as it is): sheer silk swags drop in across the top from knots of flowers, a thin
-//! rose-gold frame with curls draws itself out from the middle of each edge and parts round the
-//! button, roses bloom in the bottom corners, glints blink and drift down, the sides glow pink.
+//! 玫瑰花边, the app's first 嘉宾 border (it stays exactly as it is): sheer silk swags drop in across the top
+//! from knots of flowers, a thin rose-gold frame with curls draws itself out from the middle of each
+//! edge and parts round the button, roses bloom in the bottom corners, glints blink and drift down, the
+//! sides glow pink.
 //!
 //! The drawing engine here (prim, gpu, scene.wgsl) is crate::prim / crate::gpu grown for this scene and
-//! 经典; `check` compares frames with Python's. 经典 uses them from here until the master unifies them.
+//! 经典; `check` compares frames with the Python app's. 经典 uses them from here until the master unifies them.
 
 pub mod check;
 pub mod flowers;
@@ -20,9 +20,9 @@ use crate::pyrand::PyRandom;
 
 pub const DURATION: f64 = 4.6;
 /// By then the frame, the roses and the knots have settled; from there they are laid on from two
-/// layers drawn once (Python's cached pictures) and only the silk and the glints are drawn again.
+/// layers drawn once and only the silk and the glints are drawn again.
 pub const SETTLED: f64 = 1.6;
-/// love_scenes.DESIGN.
+/// The size a scene's unit is measured against.
 const DESIGN: [f64; 2] = [1635.0, 848.0];
 /// sag, width, color, alpha.
 const SILK: [(f64, f64, [u8; 3], f64); 5] = [
@@ -57,12 +57,12 @@ pub struct Lace {
     /// The bare area round the button, x, y, w, h.
     pub gap: Rect,
     u: f64,
-    /// x, y, speed, period, phase, r: random.Random(3), as every Python frame draws them.
+    /// x, y, speed, period, phase, r: from seed 3, the same in every frame.
     glints: Vec<[f64; 6]>,
 }
 
 impl Lace {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -253,8 +253,8 @@ mod tests {
         assert!(s.paint(2.0).prims.len() < s.paint(1.0).prims.len());
     }
 
-    /// Every frame Python drew (py_frames.py, run first; skipped when its frames are missing) is matched to at least 47 dB PSNR; skipped without a
-    /// Vulkan, Metal or DX12 adapter.
+    /// Every frame the Python app drew (py_frames.py, run first; skipped when its frames are missing) is matched to at
+    /// least 47 dB PSNR; skipped without a Vulkan, Metal or DX12 adapter.
     #[test]
     fn matches_the_python_frames() {
         use crate::lace::{check, gpu::Renderer};

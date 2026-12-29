@@ -1,6 +1,6 @@
-//! The birds, cut out of the friend's picture (blacklist_detect/assets/birds, read as lyre.py's _bird does):
-//! halved a step at a time while more than twice as wide as wanted, then made wide pixels across and
-//! BIRD_TALL taller, smoothly, in premultiplied color.
+//! The birds, cut out of the friend's picture (blacklist_detect/assets/birds): halved a step at a time while
+//! more than twice as wide as wanted, then made wide pixels across and BIRD_TALL taller, smoothly, in
+//! premultiplied color.
 
 use image::imageops::{flip_horizontal, resize, FilterType};
 use image::RgbaImage;

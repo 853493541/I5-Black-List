@@ -181,7 +181,7 @@ impl Frame {
         self.push(PICTURE, &Paint::Solid([1.0; 3], alpha), bbox, s);
     }
 
-    /// draw.soft_dot.
+    /// A round glow, bright core, soft edge.
     pub fn soft_dot(&mut self, x: f64, y: f64, r: f64, color: [f32; 3], alpha: f64) {
         if alpha <= 0.01 || r <= 0.2 {
             return;
@@ -190,7 +190,7 @@ impl Frame {
         self.circle(x, y, r, &Paint::Radial([x, y], r, list));
     }
 
-    /// draw.star: a four-point star, arms 0.12 of its radius.
+    /// A four-point star, arms 0.12 of its radius.
     pub fn star(&mut self, x: f64, y: f64, r: f64, color: [f32; 3], alpha: f64) {
         if alpha <= 0.01 || r < 0.4 {
             return;

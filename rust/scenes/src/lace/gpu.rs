@@ -1,6 +1,6 @@
 //! Draws a scene's frames on the graphics chip with wgpu, offscreen. Copied from crate::gpu and grown
-//! for 玫瑰花边 and 经典: two layers the scene draws once and lays on later (Python's cached
-//! pictures), and an atlas of pictures the scene works out on the CPU (Python's numpy light).
+//! for 玫瑰花边 and 经典: two layers the scene draws once and lays on later, and an atlas of pictures the
+//! scene works out on the CPU.
 
 use wgpu::util::DeviceExt;
 
@@ -127,7 +127,7 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
     }
 
-    /// Draws a still layer (0 or 1) once, onto transparency, as Python paints its cached pictures.
+    /// Draws a still layer (0 or 1) once, onto transparency.
     pub fn set_layer(&self, which: usize, frame: &Frame) {
         self.draw(frame, &self.layers[which], false);
     }

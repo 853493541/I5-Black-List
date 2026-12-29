@@ -142,7 +142,7 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
     }
 
-    /// Draws the scene's still layer (the warm wash) once, as the Python Wash does.
+    /// Draws the scene's still layer (the warm wash) once; every frame lays it on.
     pub fn set_galaxy(&self, frame: &Frame) {
         self.draw(frame, &self.galaxy, &self.blank);
     }

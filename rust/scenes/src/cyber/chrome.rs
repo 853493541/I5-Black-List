@@ -1,4 +1,4 @@
-//! A holographic panel's edge (cyber._chrome) and ease_back from love_scenes/draw.py.
+//! A holographic panel's edge, and `ease_back`, an ease that runs a little past its end and settles.
 
 use super::canvas::{col, Canvas, Paint};
 use super::hud::sq_line;

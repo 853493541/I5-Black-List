@@ -1,6 +1,6 @@
-//! What the scenes' own 嘉宾 marks (ring, badge, card, lead) draw with on the overlay's canvas: QPainter's few
-//! calls they use (love_scenes/draw.py's soft_dot, star, gold_pen; drawRoundedRect; QPainterPath.pointAtPercent;
-//! drawImage), and a store of pictures made once per size and sharpness, as each scene's `_made` keeps them.
+//! What the scenes' own 嘉宾 marks (ring, badge, card, lead) draw with on the overlay's canvas: soft dots, stars,
+//! the gold pen, rounded rectangles, points along an outline, pictures, and a store of pictures made once per size
+//! and sharpness.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -36,13 +36,13 @@ impl<T> Made<T> {
     }
 }
 
-/// `_sharpness`: device pixels to a point where the canvas draws.
+/// Device pixels to a point where the canvas draws.
 pub fn sharpness(c: &Canvas) -> f64 {
     let t = c.transform();
     (f64::from(t.sx.hypot(t.ky)) * 100.0).round() / 100.0
 }
 
-/// QColor with an alpha (draw.col).
+/// A color with an alpha.
 pub fn col(color: &str, alpha: f64) -> Color {
     hex(color, alpha.clamp(0.0, 1.0) as f32)
 }
@@ -63,7 +63,7 @@ pub fn lay_as(c: &mut Canvas, rect: RectF, pm: &Pixmap, opacity: f32, blend_mode
     c.pixmap.draw_pixmap(0, 0, pm.as_ref(), &paint, at, c.clip.as_ref());
 }
 
-/// draw.soft_dot: a round glow, `alpha` at the middle, 0.35 of it a third of the way out, none at the edge.
+/// A round glow, `alpha` at the middle, 0.35 of it a third of the way out, none at the edge.
 pub fn soft_dot(c: &mut Canvas, x: f64, y: f64, r: f64, color: &str, alpha: f64) {
     if alpha <= 0.01 || r <= 0.2 {
         return;
@@ -76,7 +76,7 @@ pub fn soft_dot(c: &mut Canvas, x: f64, y: f64, r: f64, color: &str, alpha: f64)
     c.fill(&path, shader);
 }
 
-/// draw.star: a four-point star, its arms `thin` of its reach wide.
+/// A four-point star, its arms `thin` of its reach wide.
 pub fn star(c: &mut Canvas, x: f64, y: f64, r: f64, color: &str, alpha: f64, thin: f64) {
     if alpha <= 0.01 || r < 0.4 {
         return;
@@ -93,7 +93,7 @@ pub fn star(c: &mut Canvas, x: f64, y: f64, r: f64, color: &str, alpha: f64, thi
     }
 }
 
-/// A round gradient from `centre` out to `r` through (at, color) stops (QRadialGradient).
+/// A round gradient from `centre` out to `r` through (at, color) stops.
 pub fn radial(centre: (f64, f64), r: f64, stops: &[(f32, Color)]) -> Shader<'static> {
     let list = stops.iter().map(|&(at, c)| GradientStop::new(at, c)).collect();
     let p = Point::from_xy(centre.0 as f32, centre.1 as f32);
@@ -107,13 +107,13 @@ pub fn gradient(a: (f64, f64), b: (f64, f64), stops: &[(f32, Color)], spread: Sp
         .unwrap_or(Shader::SolidColor(stops[0].1))
 }
 
-/// draw.gold_pen's paint: champagne gold that catches the light every so often along the line.
+/// The gold pen's paint: champagne gold that catches the light every so often along the line.
 pub fn gold(alpha: f64, span: f64) -> Shader<'static> {
     let stops = [(0.0, col("#b98a55", alpha)), (0.45, col("#e2c08d", alpha)), (0.55, col("#fbecd0", alpha)), (1.0, col("#e2c08d", alpha))];
     gradient((0.0, 0.0), (span, span * 0.35), &stops, SpreadMode::Reflect)
 }
 
-/// A pen along `path`: `width` wide, with Qt's end (QPen's default square, or round).
+/// A pen along `path`: `width` wide, its ends square (Qt's default) or round.
 pub fn stroke(c: &mut Canvas, path: &Path, shader: Shader<'_>, width: f64, cap: LineCap) {
     let paint = Paint { shader, anti_alias: true, ..Paint::default() };
     let stroke = Stroke { width: width as f32, line_cap: cap, ..Stroke::default() };
@@ -147,14 +147,14 @@ pub fn polygon(points: &[(f64, f64)]) -> Option<Path> {
     pb.finish()
 }
 
-/// QRectF.adjusted.
+/// The rect with its left, top, right and bottom edges moved by these.
 pub fn adjusted(r: RectF, dx1: f32, dy1: f32, dx2: f32, dy2: f32) -> RectF {
     RectF::new(r.x + dx1, r.y + dy1, r.w - dx1 + dx2, r.h - dy1 + dy2)
 }
 
 const KAPPA: f64 = 0.552_284_75;
 
-/// QPainterPath.addRoundedRect's outline (radius in points, at most half a side), as Qt lays it: from the left
+/// A rounded rectangle's outline (radius in points, at most half a side), as Qt lays it: from the left
 /// side's top end, clockwise on the screen: over the top left corner, along the top, down the right, back along the
 /// bottom and up the left.
 fn rounded_segments(r: RectF, radius: f64) -> Vec<[(f64, f64); 4]> {
@@ -174,7 +174,7 @@ fn rounded_segments(r: RectF, radius: f64) -> Vec<[(f64, f64); 4]> {
     ]
 }
 
-/// QPainter.drawRoundedRect's outline as a path.
+/// A rounded rectangle as a path.
 pub fn rounded(r: RectF, radius: f64) -> Option<Path> {
     let parts = rounded_segments(r, radius);
     let mut pb = PathBuilder::new();
@@ -202,7 +202,7 @@ fn rounded_points(r: RectF, radius: f64) -> Vec<(f64, f64)> {
     out
 }
 
-/// QPainterPath.pointAtPercent on the rounded outline: the point `share` of its length along it.
+/// The point on the rounded outline `share` of its length along it.
 pub fn along_rounded(r: RectF, radius: f64, share: f64) -> (f64, f64) {
     let points = rounded_points(r, radius);
     let steps: Vec<f64> = points.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).collect();
@@ -218,7 +218,7 @@ pub fn along_rounded(r: RectF, radius: f64, share: f64) -> (f64, f64) {
     points[0]
 }
 
-/// light.mask: what white pens (or fills, for None) cover of each of `w` by `h` pixels, 0..1, drawn through `at`.
+/// What white pens (or fills, for None) cover of each of `w` by `h` pixels, 0..1, drawn through `at`.
 pub fn coverage(w: usize, h: usize, at: Transform, marks: &[(&Path, Option<Stroke>)]) -> Vec<f32> {
     let Some(mut ink) = Ink::new(w, h, at) else { return vec![0.0; w * h] };
     for (path, pen) in marks {
@@ -230,7 +230,7 @@ pub fn coverage(w: usize, h: usize, at: Transform, marks: &[(&Path, Option<Strok
     ink.coverage()
 }
 
-/// A mask being drawn as light.mask's painter draws it: white pens and fills at an alpha through `at`, cut with
+/// A mask being drawn: white pens and fills at an alpha through `at`, cut with
 /// Clear; then how much of each pixel it covers.
 pub struct Ink {
     pm: Pixmap,
@@ -266,7 +266,7 @@ impl Ink {
     }
 }
 
-/// A pen `width` wide with these ends and joins (QPen).
+/// A pen `width` wide with these ends and joins.
 pub fn pen(width: f64, line_cap: LineCap, line_join: LineJoin) -> Stroke {
     Stroke { width: width as f32, line_cap, line_join, ..Stroke::default() }
 }
@@ -294,7 +294,7 @@ pub fn lengths(points: &[(f64, f64)]) -> Vec<f64> {
     out
 }
 
-/// draw.point_at: the point `distance` along a polyline (held at its ends).
+/// The point `distance` along a polyline (held at its ends).
 pub fn point_at(points: &[(f64, f64)], run: &[f64], distance: f64) -> (f64, f64) {
     let d = distance.clamp(0.0, run[run.len() - 1]);
     let i = run.partition_point(|&r| r < d).clamp(1, run.len() - 1);
@@ -303,7 +303,7 @@ pub fn point_at(points: &[(f64, f64)], run: &[f64], distance: f64) -> (f64, f64)
     (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
 }
 
-/// light.picture: straight colour per pixel and alpha, both 0..1, as a premultiplied picture `w` by `h`.
+/// Straight colour per pixel and alpha, both 0..1, as a premultiplied picture `w` by `h`.
 pub fn picture(w: usize, h: usize, color: impl Fn(usize) -> [f32; 3], alpha: impl Fn(usize) -> f32) -> Option<Pixmap> {
     let mut px = Vec::with_capacity(w * h * 4);
     for i in 0..w * h {

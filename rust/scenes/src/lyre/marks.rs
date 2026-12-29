@@ -1,4 +1,4 @@
-//! 竖琴清风's own marks (lyre.py's ring, badge, card, lead): the pictures, made once for each size and
+//! 竖琴清风's own marks (ring, badge, card, lead): the pictures, made once for each size and
 //! sharpness, and the ring's shimmer as soft dots. Rects are (left, top, width, height) in points.
 
 use super::img::{self, light_of, noise, over, picture, relief, rgb, scale3, smooth, Color, Map, Pic};
@@ -64,7 +64,7 @@ fn ring_outline(x: f64, y: f64, w: f64, h: f64, r: f64) -> Vec<Pt> {
     pts
 }
 
-/// _ring_art: the wind ribbon round the button; also where it runs (points and their arc length).
+/// The wind ribbon round the button; also where it runs (points and their arc length).
 pub fn ring_art(cover: [f64; 4], scale: f64) -> ([f64; 4], Pic, Vec<Pt>, Vec<f64>) {
     let area = [cover[0] - 9.0, cover[1] - 9.0, cover[2] + 18.0, cover[3] + 18.0];
     let r = cover[3] * 0.32;
@@ -121,7 +121,7 @@ pub fn ring_shimmer(pts: &[Pt], s: &[f64], t: f64) -> (f64, Vec<Dot>) {
     (0.85 + 0.15 * (t * 2.0).sin(), dots)
 }
 
-/// _card_art: deep-jade glass with a mint edge and a faint white line inside it.
+/// Deep-jade glass with a mint edge and a faint white line inside it.
 pub fn card_art(rect: [f64; 4], scale: f64) -> Pic {
     let body = [rect[0] + 0.65, rect[1] + super::CARD_TOP + 0.65, rect[2] - 1.3, rect[3] - super::CARD_TOP - 1.3];
     let radius = 12.0f64.min(body[3] / 3.0);
@@ -150,7 +150,7 @@ pub fn card_art(rect: [f64; 4], scale: f64) -> Pic {
     picture(&color, &alpha)
 }
 
-/// _badge_art: a small Der Frühling on a jade disc lit from the upper left.
+/// A small Der Frühling on a jade disc lit from the upper left.
 pub fn badge_art(box_w: f64, box_h: f64, scale: f64) -> Pic {
     let (w, h) = (cells(box_w * scale), cells(box_h * scale));
     let radius = box_w.min(box_h) * 0.375;
@@ -195,7 +195,7 @@ pub fn badge_art(box_w: f64, box_h: f64, scale: f64) -> Pic {
     image
 }
 
-/// _ink_middle: the middle of the crossbar and horns across, of all of it down, as fractions.
+/// The middle of the crossbar and horns across, of all of it down, as fractions.
 fn ink_middle(p: &Pic) -> (f64, f64) {
     let shows = |x: usize, y: usize| p.px[y * p.w + x][3] > 40;
     let rows: Vec<usize> = (0..p.h).filter(|&y| (0..p.w).any(|x| shows(x, y))).collect();

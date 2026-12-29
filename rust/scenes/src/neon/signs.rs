@@ -1,4 +1,4 @@
-//! The billboards' pictures (neon._sign_art): made-up glyphs, or the screen's ring and bars, lit in
+//! The billboards' pictures: made-up glyphs, or the screen's ring and bars, lit in
 //! neon with their bloom, framed, and the panel's hologram light in scan lines.
 
 use super::raster::{blur, glow, Img, Light, Pt, Shape};
@@ -10,7 +10,7 @@ fn line(a: Pt, b: Pt, half: f64, square: bool) -> Vec<Shape> {
     vec![Shape::Line { a, b, half, reach: if square { half } else { 0.0 }, round: false }]
 }
 
-/// neon._glyph: three or four strokes on a three by three grid, each its own line.
+/// Three or four strokes on a three by three grid, each its own line.
 fn glyph(cell: Rect, rnd: &mut PyRandom, half: f64, out: &mut Vec<Vec<Shape>>) {
     let (x0, x1, y0, y1) = (cell[0], cell[0] + cell[2], cell[1], cell[1] + cell[3]);
     let (xm, ym) = (cell[0] + cell[2] / 2.0, cell[1] + cell[3] / 2.0);
@@ -19,7 +19,7 @@ fn glyph(cell: Rect, rnd: &mut PyRandom, half: f64, out: &mut Vec<Vec<Shape>>) {
         (x0, y0, xm, ym), (x1, y0, x0, y1), (xm, ym, x1, y1), (x0, ym, xm, y1), (xm, y0, x1, ym),
     ];
     let k = rnd.choice(&[3, 3, 4]);
-    // random.sample(strokes, k), by its pool method.
+    // k different strokes, picked as Python's random.sample does, so the same seed gives the same glyphs.
     let mut pool = strokes.to_vec();
     let n = pool.len();
     for i in 0..k {

@@ -1,5 +1,5 @@
-//! claw.py's own marks (ring, badge, card, lead) for the overlay: `marks` drawn through `Pen` into the
-//! overlay's tiny-skia canvas, the pictures made once per size and sharpness as claw.py keeps them.
+//! 演说家遇袭's own marks (ring, badge, card, lead) for the overlay: `marks` drawn through `Pen` into the
+//! overlay's tiny-skia canvas, the pictures made once per size and sharpness.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -128,7 +128,7 @@ impl Pen for Sk<'_> {
 /// Marks made for one set of sizes and sharpness, with their pictures as pixmaps.
 type Made = Arc<(Marks, Vec<Pixmap>)>;
 
-/// claw.py's marks for the overlay, made per size and sharpness on first use.
+/// The marks for the overlay, made per size and sharpness on first use.
 pub struct ClawMarks {
     assets: PathBuf,
     made: Mutex<HashMap<String, Made>>,
@@ -139,7 +139,7 @@ impl ClawMarks {
         Self { assets, made: Mutex::new(HashMap::new()) }
     }
 
-    /// Marks made for these sizes (one mark's size given, the rest at claw.py's usual), with their pixmaps.
+    /// Marks made for these sizes (one mark's size given, the rest at their usual), with their pixmaps.
     fn marks(&self, sizes: Sizes, scale: f64) -> Option<Made> {
         let key = format!("{} {} {:?} {} {scale}", sizes.cover_h, sizes.badge, sizes.card, sizes.lead);
         let mut made = self.made.lock().ok()?;
@@ -196,7 +196,7 @@ impl MarkHook for ClawMarks {
     }
 }
 
-/// The overlay's look for 演说家遇袭: claw.LOOK, its marks drawn by `ClawMarks` (assets: role_conductor.png).
+/// The overlay's look for 演说家遇袭; its marks drawn by `ClawMarks` (assets: role_conductor.png).
 pub fn look(assets: PathBuf) -> Look {
     let [f0, f1] = LOOK.flowers;
     Look {

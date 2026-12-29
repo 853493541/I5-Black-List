@@ -1,11 +1,11 @@
-//! 经典, the default 嘉宾 welcome, ported from blacklist_detect/love_scenes/classic.py line for line:
-//! the edges dim and a warm light falls from the top, a champagne-gold double frame draws itself round
-//! the screen from the top middle with a spark at its head, brackets and diamonds in the corners,
-//! parted round the button; 心动嘉宾 in gold in its top line with a sheen; gold motes drift up.
+//! 经典, the default 嘉宾 welcome: the edges dim and a warm light falls from the top, a champagne-gold
+//! double frame draws itself round the screen from the top middle with a spark at its head, brackets
+//! and diamonds in the corners, parted round the button; 心动嘉宾 in gold in its top line with a sheen;
+//! gold motes drift up.
 //!
-//! The soft layers (numpy in Python) are worked out on the CPU in `soft` and laid on from an atlas;
-//! the rest is shapes the chip shades per pixel (crate::lace's engine). The title's words come in as a
-//! mask from the app's text engine (TitleMask): the only thing this scene does not draw itself.
+//! The soft layers are worked out on the CPU in `soft` and laid on from an atlas; the rest is shapes
+//! the chip shades per pixel (crate::lace's engine). The title's words come in as a mask from the
+//! app's text engine (TitleMask): the only thing this scene does not draw itself.
 
 pub mod hook;
 pub mod soft;
@@ -39,7 +39,7 @@ fn contains(r: Rect, p: Pt) -> bool {
     r[0] <= p[0] && p[0] <= r[0] + r[2] && r[1] <= p[1] && p[1] <= r[1] + r[3]
 }
 
-/// draw.gold_pen: champagne gold catching the light every so often along the line.
+/// Champagne gold catching the light every so often along the line.
 fn gold_pen(alpha: f64, span: f64) -> Paint {
     let list = stops(&[(0.0, "#b98a55", alpha), (0.45, "#e2c08d", alpha), (0.55, "#fbecd0", alpha), (1.0, "#e2c08d", alpha)]);
     Paint::Linear([0.0, 0.0], [span, span * 0.35], list)
@@ -99,7 +99,7 @@ pub struct Classic {
 }
 
 impl Classic {
-    /// love_scenes.sample_stage(width, height): the sample lobby's button gap at this size.
+    /// The sample lobby's button gap at this size.
     pub fn sample(width: f64, height: f64, title: &TitleMask) -> Self {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
@@ -359,8 +359,8 @@ mod tests {
         assert!(s.paint(2.0).prims.len() > 40);
     }
 
-    /// Every frame Python drew (py_frames.py, run first; skipped when its frames are missing) is matched to at least 53 dB PSNR; skipped without a
-    /// Vulkan, Metal or DX12 adapter.
+    /// Every frame the Python app drew (py_frames.py, run first; skipped when its frames are missing) is matched to at
+    /// least 53 dB PSNR; skipped without a Vulkan, Metal or DX12 adapter.
     #[test]
     fn matches_the_python_frames() {
         use crate::lace::{check, gpu::Renderer};

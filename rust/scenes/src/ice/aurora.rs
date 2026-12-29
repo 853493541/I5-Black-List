@@ -1,7 +1,7 @@
-//! The aurora, ported from ice.py's `_soft_aurora` and `_aurora`: three curtains of thin vertical
-//! rays, bright at their lower hem and fading upward, cut into folds and finer rays by a horizontal
-//! mask, each with a soft haze band and a glow along its hem. The numbers are worked out here per
-//! frame; aurora.wgsl shades every pixel of the half-size picture they make.
+//! The aurora: three curtains of thin vertical rays, bright at their lower hem and fading upward,
+//! cut into folds and finer rays by a horizontal mask, each with a soft haze band and a glow along
+//! its hem. The numbers are worked out here per frame; aurora.wgsl shades every pixel of the
+//! half-size picture they make.
 
 use super::{blend, spectrum, WHITE};
 use crate::draw::{ease_out, hex, win};

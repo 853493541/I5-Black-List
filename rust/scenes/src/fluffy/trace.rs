@@ -119,7 +119,7 @@ pub fn ellipse(centre: Pt, rx: f64, ry: f64, turn: f64, count: usize) -> Shape {
     vec![(1.0, poly)]
 }
 
-/// A rounded rectangle (QPainterPath.addRoundedRect) as a polygon; `reverse` goes the other way round.
+/// A rounded rectangle as a polygon; `reverse` goes the other way round.
 pub fn rounded(rect: [f64; 4], r: f64, reverse: bool) -> Shape {
     let r = r.min(rect[2] / 2.0).min(rect[3] / 2.0).max(0.0);
     let (l, t, rt, b) = (rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]);
@@ -136,7 +136,7 @@ pub fn rounded(rect: [f64; 4], r: f64, reverse: bool) -> Shape {
     vec![(1.0, poly)]
 }
 
-/// Each polygon's points moved: a QTransform's map.
+/// Each polygon's points moved by `f`.
 pub fn mapped(shape: &Shape, f: impl Fn(Pt) -> Pt) -> Shape {
     shape.iter().map(|(s, poly)| (*s, poly.iter().map(|&p| f(p)).collect())).collect()
 }
@@ -174,7 +174,7 @@ mod tests {
         let whole = grid.trace(&grid.fill(&disc));
         assert_eq!(whole.len(), 1);
         assert!((area(&whole) - std::f64::consts::PI * 100.0).abs() < 2.0, "{}", area(&whole));
-        // A crescent: the disc less a disc over its top right, as _leaf_path is.
+        // A crescent: the disc less a disc over its top right, as the sprout's leaf is.
         let bite = ellipse([4.0, -4.0], 7.0, 7.0, 0.0, 120);
         let (a, b) = (grid.fill(&disc), grid.fill(&bite));
         let moon: Vec<f32> = a.iter().zip(&b).map(|(a, b)| a * (1.0 - b)).collect();
