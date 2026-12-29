@@ -1,4 +1,4 @@
-//! summary_text: what the export says about this computer and the app's settings. Counts only, no names.
+//! What the export says about this computer and the app's settings. Counts only, no names.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +9,7 @@ use chrono::NaiveDateTime;
 pub struct Settings {
     pub safe_mode: bool,
     pub auto_capture: bool,
-    pub stream_mode: String,
+    pub stream_mode: bool,
     pub hotkey: String,
     pub entries: usize,
     pub likes: usize,
@@ -21,7 +21,7 @@ impl Settings {
         Settings {
             safe_mode: store.settings.safe_mode,
             auto_capture: store.settings.auto_capture,
-            stream_mode: store.settings.stream_mode.clone(),
+            stream_mode: store.settings.stream_mode,
             hotkey: store.settings.hotkey.clone(),
             entries: store.entries.len(),
             likes: store.likes.len(),
@@ -30,7 +30,8 @@ impl Settings {
     }
 }
 
-fn py_bool(value: bool) -> &'static str {
+/// How the report writes a setting that is on or off.
+fn true_or_false(value: bool) -> &'static str {
     if value {
         "True"
     } else {
@@ -60,9 +61,9 @@ pub fn summary_text(version: &str, now: NaiveDateTime, machine: &str, screens: &
         format!("Recognition on {device}"),
         format!(
             "基础模式 {}, 自动检查 {}, 直播模式 {}, hotkey {}",
-            py_bool(s.safe_mode),
-            py_bool(s.auto_capture),
-            py_bool(!s.stream_mode.is_empty()),
+            true_or_false(s.safe_mode),
+            true_or_false(s.auto_capture),
+            true_or_false(s.stream_mode),
             s.hotkey
         ),
         format!("黑名单 {} people, 嘉宾 {} people, 记录 {} lobbies", s.entries, s.likes, s.scans),

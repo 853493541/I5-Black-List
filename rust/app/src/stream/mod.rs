@@ -176,7 +176,7 @@ pub fn listed(name: &str, eye_closed: bool, stream_mode: bool) -> String {
 /// What the app must do for the stream UI; app-wiring performs these.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StreamAction {
-    /// Save `stream_mode` ("on" / "") and open or close 直播画面; start or stop watching 直播姬 every [`WATCH_MS`].
+    /// Save `stream_mode` and open or close 直播画面; start or stop watching 直播姬 every [`WATCH_MS`].
     SetStreamMode(bool),
     /// Save `stream_guided = true` (the guide has been shown once).
     MarkGuided,

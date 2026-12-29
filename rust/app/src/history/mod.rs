@@ -160,7 +160,7 @@ fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>, S
     let listed = entries(store.entries.iter().map(|entry| entry.name.clone()));
     let likes = entries(store.likes.iter().map(|like| like.name.clone()));
     let me = entries(std::iter::once(store.settings.player_name.clone()).filter(|name| !name.is_empty()));
-    let streaming = !store.settings.stream_mode.is_empty() && store.settings.stream_mode != "off";
+    let streaming = store.settings.stream_mode;
     scan.names
         .iter()
         .map(|seat| {
@@ -246,7 +246,7 @@ pub fn copy(store: &Store, scan: usize, seat: usize) -> Option<(String, String)>
         cut if cut.is_empty() => read.clone(),
         cut => cut,
     };
-    let streaming = !store.settings.stream_mode.is_empty() && store.settings.stream_mode != "off";
+    let streaming = store.settings.stream_mode;
     let say = if tone == Tone::Hit && streaming { crate::list::model::masked_name(&text) } else { text.clone() };
     Some((text, format!("已复制「{say}」")))
 }

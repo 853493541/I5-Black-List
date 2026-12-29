@@ -1,11 +1,10 @@
-//! Unpacking the update zip for the launcher, and the files the launcher and the app leave each other
-//! (updater.stage, staged_version, launcher_result, note_restart, confirm_started).
+//! Unpacking the update zip for the launcher, and the files the launcher and the app leave each other.
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 
-use super::{parse_version, py, UpdateError};
+use super::{parse_version, UpdateError};
 
 pub const FOLDER: &str = "BlackListDetect";
 pub const STAGED: &str = "update.new";
@@ -16,13 +15,14 @@ pub const PENDING: &str = "update.check";
 pub const VERSION_FILE: &str = ".version";
 pub const RESULT: &str = "update.result";
 pub const TRIES: &str = "update.tries";
-pub const MAX_TRIES: i64 = 2;
+pub const MAX_TRIES: u32 = 2;
 pub const TRIES_FORGET_S: f64 = 600.0;
-/// names.LAUNCHERS and names.PROCESSES: what an update may put in the folder besides the app.
+/// The launcher's and the app's file names, old and new: what an update may put in the folder besides the app.
 pub use common::names::{LAUNCHERS, PROCESSES};
 const ALLOWED_DIR: &str = "blacklist_detect";
 
-/// PurePosixPath(name).parts: "/" for a leading slash, then the parts, without empty ones and ".".
+/// A zip entry's name cut at its slashes, without empty parts and "."; a leading slash is a part of its own, so
+/// `allowed` can refuse it.
 fn posix_parts(name: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     if name.starts_with("//") && !name.starts_with("///") {
@@ -39,7 +39,7 @@ pub fn allowed(rel: &[&str]) -> bool {
     if rel.is_empty() || rel.contains(&"..") || rel[0].starts_with('/') {
         return false;
     }
-    // Not in Python (which joins on a POSIX path): a part Windows would read as a drive or a stream.
+    // A part Windows would read as a drive (C:) or a stream (file:name).
     if rel.iter().any(|part| part.contains(':')) {
         return false;
     }
@@ -81,7 +81,7 @@ fn unpack(zip_path: &Path, partial: &Path, version: &str) -> Result<(), UpdateEr
         // below 2 (make_rust_release.py update_method).
         let lzma = bundle.by_index_raw(index).map_err(|_| UpdateError::Broken)?.compression() == zip::CompressionMethod::Lzma;
         let mut item = if lzma { bundle.by_index_raw(index) } else { bundle.by_index(index) }.map_err(|_| UpdateError::Broken)?;
-        // zipfile on Windows reads \ as /, and ends a name at a NUL.
+        // Some zip tools write \ between folders; a name ends at a NUL.
         let name = item.name().split('\0').next().unwrap_or_default().replace('\\', "/");
         if name.ends_with('/') {
             continue;
@@ -133,7 +133,7 @@ fn unlzma(raw: &mut impl std::io::Read, size: u64, out: &mut std::fs::File) -> R
 pub fn staged_version(root: Option<&Path>) -> String {
     root.and_then(|root| std::fs::read(root.join(STAGED).join(VERSION_FILE)).ok())
         .and_then(|bytes| String::from_utf8(bytes).ok())
-        .map(|text| py::strip(&text).to_string())
+        .map(|text| text.trim().to_string())
         .unwrap_or_default()
 }
 
@@ -146,40 +146,35 @@ pub fn launcher_result(root: Option<&Path>) -> String {
     if std::fs::remove_file(&path).is_err() {
         return String::new();
     }
-    py::strip(&said).to_string()
+    said.trim().to_string()
 }
 
-fn read_json(path: &Path) -> Option<Value> {
-    serde_json::from_str(&String::from_utf8(std::fs::read(path).ok()?).ok()?).ok()
+/// update.tries: how often the app has restarted into a version, and when it last did (seconds since 1970).
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Tries {
+    version: String,
+    count: u32,
+    at: f64,
+}
+
+/// What update.tries says; a file that is missing or does not read counts no restart.
+fn read_tries(root: &Path) -> Tries {
+    std::fs::read(root.join(TRIES)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 
 /// Count a restart into version, at `now` (seconds since 1970). False when it has been tried MAX_TRIES
 /// times lately: the launcher could not lay it over the folder, and restarting again would only loop.
 pub fn note_restart(root: Option<&Path>, version: &str, now: f64) -> bool {
     let Some(root) = root else { return true };
-    let path = root.join(TRIES);
-    let count = read_json(&path)
-        .and_then(|saved| {
-            let saved = saved.as_object()?;
-            let same = saved.get("version").and_then(Value::as_str) == Some(version);
-            let at = saved.get("at").map_or(Some(0.0), py::float_of)?;
-            if same && now - at < TRIES_FORGET_S {
-                py::int_of(saved.get("count")?)
-            } else {
-                Some(0)
-            }
-        })
-        .unwrap_or(0);
+    let saved = read_tries(root);
+    let count = if saved.version == version && now - saved.at < TRIES_FORGET_S { saved.count } else { 0 };
     if count >= MAX_TRIES {
         return false;
     }
-    let text = format!(
-        "{{\"version\": {}, \"count\": {}, \"at\": {}}}",
-        super::mirrors::quoted(version),
-        count + 1,
-        py::float_repr(now)
-    );
-    let _ = std::fs::write(&path, text);
+    if let Ok(text) = serde_json::to_string(&Tries { version: version.to_string(), count: count + 1, at: now }) {
+        let _ = std::fs::write(root.join(TRIES), text);
+    }
     true
 }
 
@@ -187,10 +182,7 @@ pub fn note_restart(root: Option<&Path>, version: &str, now: f64) -> bool {
 /// to be told. The restart count goes once the version it counts has gone in.
 pub fn confirm_started(root: Option<&Path>, current: &str) -> bool {
     let Some(root) = root else { return false };
-    let saved = read_json(&root.join(TRIES))
-        .and_then(|saved| py::str_of(saved.as_object()?.get("version").unwrap_or(&Value::String(String::new()))))
-        .unwrap_or_default();
-    if parse_version(&saved) <= parse_version(current) {
+    if parse_version(&read_tries(root).version) <= parse_version(current) {
         let _ = std::fs::remove_file(root.join(TRIES));
     }
     if !root.join(PENDING).exists() {

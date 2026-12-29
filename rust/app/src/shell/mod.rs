@@ -131,9 +131,9 @@ impl ShellModel {
             hotkey: shown_key,
             hotkey_waiting: false,
             hotkey_note: String::new(),
-            stream_on: !settings.stream_mode.is_empty(),
+            stream_on: settings.stream_mode,
             stream: None,
-            dark: win::theme::wants_dark(&settings.appearance, win::theme::system_is_dark),
+            dark: settings.appearance.is_dark(win::theme::system_is_dark),
             version: String::new(),
         }
     }

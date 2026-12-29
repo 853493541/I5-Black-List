@@ -1,7 +1,7 @@
 //! Every section and row of 设置 as blacklist_detect/ui.py `_settings_page` builds them: wording, controls, and
 //! each dropdown's choices with its default first. `golden.json` (tools/rust_golden_settings_ui.py) proves it.
 
-use data::store::settings::Settings;
+use data::store::settings::{Appearance, Settings};
 
 /// A section of the catalog: key, title, icon (kit.slint `Icon` names).
 pub const SECTIONS: [(&str, &str, &str); 3] = [("general", "常规", "settings"), ("help", "帮助", "help"), ("about", "关于", "info")];
@@ -97,7 +97,7 @@ pub struct SettingsState {
     pub sound_muted: bool,
     /// 直播画面: no 黑名单 card for viewers (v1.0.1's way).
     pub stream_card_off: bool,
-    pub appearance: String,
+    pub appearance: Appearance,
     /// `__version__`, e.g. "v1.0.1"; shown without the v.
     pub version: String,
     /// What 检查更新 found, in gray before the button; empty for none.
@@ -117,7 +117,7 @@ impl SettingsState {
             close_to_tray: settings.close_to_tray,
             sound_muted: settings.sound_muted,
             stream_card_off: settings.stream_card_off,
-            appearance: settings.appearance.clone(),
+            appearance: settings.appearance,
             version: version.to_string(),
             update_note: String::new(),
             update_warn: false,
@@ -145,9 +145,23 @@ impl SettingsState {
                     "players"
                 }
             }
-            APPEARANCE => &self.appearance,
+            APPEARANCE => match self.appearance {
+                Appearance::Light => "light",
+                Appearance::Dark => "dark",
+                Appearance::System => "system",
+            },
             _ => "",
         }
+    }
+}
+
+/// 主题's choice by its key in the dropdown; None for a key that is none.
+pub fn appearance_of(key: &str) -> Option<Appearance> {
+    match key {
+        "light" => Some(Appearance::Light),
+        "dark" => Some(Appearance::Dark),
+        "system" => Some(Appearance::System),
+        _ => None,
     }
 }
 

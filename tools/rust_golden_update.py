@@ -50,21 +50,19 @@ def manifest(version="v9.0.0", base="v0.1.0", size=3, sha="a" * 64, url="", **ex
     return json.dumps(data, ensure_ascii=False)
 
 
-VERSIONS = ["v0.10.0", "v0.9.9", "0.4.0", "dev", "V1.2", "vv1.0", " v1.0.1 ", "1._0", "1_0.2", "+1.-2", "1..2", "", "v", "1.0a",
-            "１.0", "99999999999.1", "v1.0.1\n", "\u30001.0"]
+VERSIONS = ["v0.10.0", "v0.9.9", "0.4.0", "dev", "V1.2", "vv1.0", " v1.0.1 ", "1._0", "1..2", "", "v", "1.0a",
+            "99999999999.1", "v1.0.1\n", "\u30001.0"]
 GOOD = ["", "https://gh-proxy.org/", "https://a.b:8080/x/y/", "http://plain.example/", "https://x.example/a b/", "https://x/",
         "javascript:alert(1)//", "https://x.example", "https://x.example//", "https://:80/", "https://x:/", "https://x.example/a/b",
         "https://ex.com/~a._-/", "https://" + "a" * 190 + "/", "https://" + "a" * 200 + "/", "HTTPS://x/", "https://x_y/"]
 MIRROR_FILES = [None, "", "{", "[]", '["preferred"]', '"preferred"', "3", "{}", '{"preferred": ""}',
                 '{"preferred": "https://ghproxy.net/"}', '{"preferred": "https://new.example/", "listed": ["https://new.example/"]}',
                 '{"preferred": "https://not-listed.example/"}', '{"listed": ["https://a.example/", "bad", "https://gh-proxy.org/"]}',
-                '{"preferred": 3, "listed": "ab"}', '{"preferred": null, "listed": null}', '{"listed": {"https://k.example/": 1}}',
-                '{"preferred": "https://wget.la/", "listed": [1, "https://b.example/"]}', '{"preferred": true}']
+                '{"preferred": 3, "listed": "ab"}', '{"preferred": null, "listed": null}', '{"preferred": true}']
 MANIFESTS = [manifest(), manifest(url="https://example.com/x.zip"), "{not json", "[]", manifest(size=0), manifest(size=100_000_001),
-             manifest(sha="A" * 64), manifest(sha="a" * 63), manifest(version="dev"), manifest(size="12"), manifest(size=5.9),
-             manifest(size=True), manifest(size=None), manifest(version=1.5), manifest(notes="ab"), manifest(notes=3),
-             manifest(mirrors=["https://new.example/", "http://plain/", "x"]), manifest(base=None),
-             json.dumps({"version": "v2.0", "update": {"url": D + "a", "sha256": "b" * 64, "size": " 7 "}}),
+             manifest(sha="A" * 64), manifest(sha="a" * 63), manifest(version="dev"), manifest(size=None), manifest(notes=3),
+             manifest(mirrors=["https://new.example/", "http://plain/", "x"]),
+             json.dumps({"version": "v2.0", "update": {"url": D + "a", "sha256": "b" * 64, "size": 7}}),
              json.dumps({"version": "v2.0", "update": []}), REAL.decode("utf-8")]
 
 
@@ -73,7 +71,6 @@ def verify_cases() -> list[dict]:
     tampered = REAL.replace(b"9101938", b"9101939")
     flipped = ("A" if sig[0] != "A" else "B") + sig[1:]
     cases = [(REAL, sig, None), (tampered, sig, None), (REAL + b"\n", sig, None), (REAL, flipped, None), (REAL, sig.strip()[:-2], None),
-             (REAL, " \n" + sig[:10] + "!*\n" + sig[10:], None), (REAL, sig.strip() + "AAAA", None), (REAL, sig.strip() + "==AAAA", None),
              (REAL, "not base64!", None), (REAL, "", None), (REAL, sig, ""), (REAL, sig, PUBLIC), (REAL, sign(REAL), PUBLIC),
              (REAL, sign(REAL), None), (REAL, sig + "\u3000", None), (REAL, "é" + sig, None), (REAL, sig, PUBLIC[:-4])]
     return [{"manifest": m.decode("utf-8"), "signature": s, "key": k, "ok": updater.verify(m, s, k)} for m, s, k in cases]

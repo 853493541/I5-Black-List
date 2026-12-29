@@ -1,5 +1,6 @@
 use super::render::{draw, render_all, shots, Shot};
 use super::*;
+use data::store::settings::Appearance;
 
 #[test]
 fn pages_in_header_order() {
@@ -34,9 +35,9 @@ fn the_stream_row_says_what_live_hime_shows() {
 
 #[test]
 fn system_theme_is_read_for_follow_system_only() {
-    let settings = Settings { appearance: "dark".into(), ..Default::default() };
+    let settings = Settings { appearance: Appearance::Dark, ..Default::default() };
     assert!(ShellModel::from_settings(&settings).dark);
-    let settings = Settings { appearance: "system".into(), ..Default::default() };
+    let settings = Settings { appearance: Appearance::System, ..Default::default() };
     assert_eq!(ShellModel::from_settings(&settings).dark, win::theme::system_is_dark());
 }
 
@@ -68,7 +69,7 @@ fn model_from_settings_follows_the_store() {
     assert!(model.safe_mode && !model.stream_on);
     settings.auto_capture = true;
     settings.safe_mode = false;
-    settings.stream_mode = "on".into();
+    settings.stream_mode = true;
     let model = ShellModel::from_settings(&settings);
     assert_eq!((model.status_text.as_str(), model.tone, model.status_key.as_str()), ("自动检查中", Tone::WatchOn, ""));
     assert!(model.stream_on);

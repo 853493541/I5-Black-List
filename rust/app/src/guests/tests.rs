@@ -51,7 +51,7 @@ fn case(item: &Value) -> Case {
             .iter()
             .map(|s| Scan {
                 at: text(&s["at"]),
-                elapsed: Value::Null,
+                elapsed: None,
                 names: s["names"]
                     .as_array()
                     .unwrap()
@@ -222,7 +222,7 @@ fn shots_lists() -> Case {
         player_name: "测试主播".into(),
         scans: vec![Scan {
             at: golden()["now"].as_str().unwrap().into(),
-            elapsed: Value::Null,
+            elapsed: None,
             names: seats
                 .iter()
                 .enumerate()

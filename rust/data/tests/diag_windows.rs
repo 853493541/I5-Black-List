@@ -56,5 +56,5 @@ fn a_real_report_has_every_field_filled() {
     for field in ["==== 电脑和设置 ====", "模仿者小工具 v1.0.1", "导出于 ", "CPU ", "RAM ", "GPU ", "Screens: ", "Recognition on cpu", "==== 最近一次环境测试 ===="] {
         assert!(written.contains(field), "{field} missing");
     }
-    assert!(written.contains("\r\n"), "the export is written with Windows line ends, as Python's text mode does");
+    assert!(written.contains("\r\n"), "the export is written with Windows line ends");
 }

@@ -1,14 +1,27 @@
-//! What the app changes in the store, each saved as storage.py saves it.
+//! What the app changes in the store, each saved at once.
 
-use super::py::{cut, strip};
-use super::scans::{self, Seat};
-use super::settings::{Settings, DEFAULT_COLUMN_WIDTHS};
+use super::scans::{self, Recorded, Seat};
+use super::settings::{Settings, MAX_CUSTOM_TAGS};
 use super::sounds::Scenes;
-use super::text::{clean_nickname, clean_stored_name, clean_tag, coerce_tags, fold, merge_reason, order_tags, tags_and_reason, MAX_NAME, MAX_NOTE, TAGS};
+use super::text::{clean_nickname, clean_stored_name, clean_tag, coerce_tags, fold, kept_name, kept_note, merge_reason, order_tags, tags_and_reason};
+use super::text::{MAX_NAME, TAGS};
 use super::{Combo, Entry, Like, Store};
+use common::text::head;
 use std::io;
 
-const MAX_CUSTOM_TAGS: usize = 24;
+/// What became of renaming a tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagRename {
+    Renamed,
+    /// The new name is the old one.
+    Same,
+    /// No such tag to rename.
+    Missing,
+    /// The new name is no tag.
+    Empty,
+    /// The new name is a tag already, or there is no room for one more.
+    Taken,
+}
 
 impl Store {
     pub fn tag_catalog(&self) -> Vec<String> {
@@ -48,21 +61,21 @@ impl Store {
         Ok(true)
     }
 
-    /// Rename a tag on the list and on every name: renamed, same, missing, empty, or taken.
-    pub fn rename_tag(&mut self, old_raw: &str, new_raw: &str) -> io::Result<&'static str> {
+    /// Rename a tag on the list and on every name.
+    pub fn rename_tag(&mut self, old_raw: &str, new_raw: &str) -> io::Result<TagRename> {
         let (old, new) = (clean_tag(old_raw), clean_tag(new_raw));
         let catalog = self.tag_catalog();
         if old.is_empty() || !catalog.contains(&old) {
-            return Ok("missing");
+            return Ok(TagRename::Missing);
         }
         if new.is_empty() {
-            return Ok("empty");
+            return Ok(TagRename::Empty);
         }
         if new == old {
-            return Ok("same");
+            return Ok(TagRename::Same);
         }
         if catalog.contains(&new) {
-            return Ok("taken");
+            return Ok(TagRename::Taken);
         }
         let s: &mut Settings = &mut self.settings;
         let builtin = |t: &str| TAGS.contains(&t);
@@ -79,7 +92,7 @@ impl Store {
             } else {
                 s.custom_tags.push(old);
             }
-            return Ok("taken");
+            return Ok(TagRename::Taken);
         } else {
             s.custom_tags.push(new.clone());
         }
@@ -100,7 +113,7 @@ impl Store {
         if changed {
             self.save_entries()?;
         }
-        Ok("renamed")
+        Ok(TagRename::Renamed)
     }
 
     fn remember_tags(&mut self, tags: &[String]) -> io::Result<Vec<String>> {
@@ -130,7 +143,7 @@ impl Store {
 
     /// Add one name; None when it has no letters or digits, or is on the list already.
     pub fn add(&mut self, name: &str, reason: &str, tags: &[String]) -> io::Result<Option<Entry>> {
-        let cleaned = cut(&clean_stored_name(name), MAX_NAME);
+        let cleaned = kept_name(name);
         if cleaned.is_empty() || self.contains_name(&cleaned) {
             return Ok(None);
         }
@@ -148,7 +161,7 @@ impl Store {
         let mut taken: Vec<String> = self.entries.iter().map(|e| fold(&e.name)).collect();
         let (mut added, mut merged) = (0, 0);
         for (name, tags, reason, target) in rows {
-            let cleaned = cut(&clean_stored_name(name), MAX_NAME);
+            let cleaned = kept_name(name);
             let key = fold(&cleaned);
             if key.is_empty() {
                 continue;
@@ -189,7 +202,7 @@ impl Store {
         if index >= self.entries.len() {
             return Ok(false);
         }
-        let cleaned = cut(&clean_stored_name(name), MAX_NAME);
+        let cleaned = kept_name(name);
         let key = fold(&cleaned);
         if cleaned.is_empty() || self.entries.iter().enumerate().any(|(i, o)| i != index && fold(&o.name) == key) {
             return Ok(false);
@@ -249,13 +262,13 @@ impl Store {
 
     /// Add one name to 嘉宾; None when it has no letters or digits, or is there already.
     pub fn add_like(&mut self, name: &str, nickname: &str, reason: &str, scenes: &Scenes) -> io::Result<Option<Like>> {
-        let cleaned = cut(&clean_stored_name(name), MAX_NAME);
+        let cleaned = kept_name(name);
         if cleaned.is_empty() || self.like_index(&cleaned).is_some() {
             return Ok(None);
         }
         let like = Like {
             name: cleaned,
-            reason: cut(strip(reason), MAX_NOTE),
+            reason: kept_note(reason),
             added_at: self.clock.utc_stamp(),
             nickname: clean_nickname(nickname),
             scenes: Scenes::of(&scenes.keys, scenes.random),
@@ -269,14 +282,14 @@ impl Store {
         if index >= self.likes.len() {
             return Ok(false);
         }
-        let cleaned = cut(&clean_stored_name(name), MAX_NAME);
+        let cleaned = kept_name(name);
         if cleaned.is_empty() || self.like_index(&cleaned).is_some_and(|found| found != index) {
             return Ok(false);
         }
         let current = self.likes[index].clone();
         self.likes[index] = Like {
             name: cleaned.clone(),
-            reason: cut(strip(reason), MAX_NOTE),
+            reason: kept_note(reason),
             added_at: current.added_at,
             nickname: clean_nickname(nickname),
             scenes: Scenes::of(&scenes.keys, scenes.random),
@@ -329,12 +342,12 @@ impl Store {
         self.save_likes()
     }
 
-    /// added, refreshed, filled, or skipped; the same minute keeps the first record.
-    pub fn add_scan(&mut self, names: &[Seat], elapsed: Option<f64>) -> &'static str {
-        let names: Vec<Seat> = names.iter().map(|s| Seat { name: cut(&s.name, MAX_NAME), ..s.clone() }).collect();
+    /// A check into 记录, saved; the same minute keeps the first record.
+    pub fn add_scan(&mut self, names: &[Seat], elapsed: Option<f64>) -> Recorded {
+        let names: Vec<Seat> = names.iter().map(|s| Seat { name: head(&s.name, MAX_NAME).into(), ..s.clone() }).collect();
         let result = scans::add(&mut self.scans, &names, elapsed, self.clock.local());
-        if result != "skipped" && !self.save_scans() {
-            return "unsaved";
+        if result != Recorded::Skipped && !self.save_scans() {
+            return Recorded::Unsaved;
         }
         result
     }
@@ -358,7 +371,7 @@ impl Store {
         self.combos.clear();
         self.me = Scenes::default();
         self.scans.clear();
-        self.settings = Settings { column_widths: DEFAULT_COLUMN_WIDTHS.to_vec(), ..Settings::default() };
+        self.settings = Settings::default();
         let _ = std::fs::remove_dir_all(self.sound_dir());
         self.load_warning.clear();
         self.save_entries()?;

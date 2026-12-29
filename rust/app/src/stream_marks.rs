@@ -163,7 +163,7 @@ impl WithStream {
     }
 
     fn streaming(&self) -> bool {
-        !self.store.borrow().settings.stream_mode.is_empty()
+        self.store.borrow().settings.stream_mode
     }
 
     /// 直播画面 up while 直播模式 is on, so 直播姬 can find it before the first check, and gone once it is off.
@@ -695,7 +695,7 @@ mod tests {
     fn streaming() -> (WithStream, Feed) {
         crate::shots::init();
         let mut store = crate::list::render::seeded("normal");
-        store.settings.stream_mode = "on".into();
+        store.settings.stream_mode = true;
         let feed = Feed::default();
         let stream = WithStream::new(Box::new(Quiet), Rc::new(RefCell::new(store)), AppLog::none(), feed.clone());
         (stream, feed)
@@ -900,20 +900,20 @@ mod tests {
     #[test]
     fn turning_on_the_stream_mirrors_the_marks_already_up() {
         let (mut stream, _feed) = streaming();
-        stream.store.borrow_mut().settings.stream_mode.clear();
+        stream.store.borrow_mut().settings.stream_mode = false;
         stream.tick();
         assert!(!stream.open);
         stream.show(Rect { x: 700, y: 900, w: 500, h: 90 }, &hit_lobby(false), Look::Liked, Target::Screen);
         // 直播模式 turned on with the marks still up: they show at once, not at the next check.
-        stream.store.borrow_mut().settings.stream_mode = "on".into();
+        stream.store.borrow_mut().settings.stream_mode = true;
         stream.tick();
         assert!(stream.open);
         assert_eq!(marks(&stream).len(), 1, "the ring");
         // Taken down meanwhile: nothing to mirror next time.
-        stream.store.borrow_mut().settings.stream_mode.clear();
+        stream.store.borrow_mut().settings.stream_mode = false;
         stream.tick();
         stream.hide();
-        stream.store.borrow_mut().settings.stream_mode = "on".into();
+        stream.store.borrow_mut().settings.stream_mode = true;
         stream.tick();
         assert!(marks(&stream).is_empty());
     }

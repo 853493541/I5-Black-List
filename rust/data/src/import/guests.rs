@@ -1,4 +1,4 @@
-//! guests.py: which 嘉宾场景 greet the 嘉宾 in a lobby.
+//! Which 嘉宾场景 greet the 嘉宾 in a lobby.
 //!
 //! A combination whose 嘉宾 are all in the lobby wins, the one with the most of them first (the earlier one on a
 //! tie). Else the 嘉宾 highest on the list with scenes ticked decides; else the highest on 随机: any scene. One on
@@ -9,10 +9,10 @@ use std::collections::{HashMap, HashSet};
 use super::model::{Combo, Entry, Scenes};
 use super::text::fold;
 
-/// love_scenes.KEYS: the scenes this version plays.
+/// The scenes this version plays.
 pub const KEYS: [&str; 11] = ["classic", "lace", "ice", "stars", "cyber", "neon", "angel", "equation", "fluffy", "claw", "lyre"];
 
-/// love_scenes.shown: a scene that was replaced is its replacement.
+/// A scene that was replaced is its replacement.
 pub fn shown(choice: &str) -> &str {
     if choice == "champagne" { "angel" } else { choice }
 }
@@ -21,7 +21,7 @@ fn plays(key: &str) -> bool {
     KEYS.contains(&key)
 }
 
-/// A choice as love_scenes.choose takes it: a key ("random", "off" included), or keys to pick one of.
+/// A choice of 场景: a key ("random", "off" included), or keys to pick one of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     One(String),

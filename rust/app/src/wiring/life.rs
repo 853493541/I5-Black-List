@@ -204,7 +204,7 @@ pub fn mode_of(settings: &Settings) -> Mode {
     Mode {
         auto: settings.auto_capture,
         safe: settings.safe_mode,
-        stream: !settings.stream_mode.is_empty(),
+        stream: settings.stream_mode,
         disclaimer: settings.disclaimer_accepted,
     }
 }
@@ -235,11 +235,10 @@ pub fn set_safe(settings: &mut Settings, safe: bool) -> bool {
     before != (settings.safe_mode, settings.auto_capture, settings.auto_resume)
 }
 
-/// 直播模式 (_set_stream_mode): stored as "on" or "".
+/// 直播模式 picked. Returns whether 设置 changed.
 pub fn set_stream(settings: &mut Settings, on: bool) -> bool {
-    let value = if on { "on" } else { "" };
-    let changed = settings.stream_mode != value;
-    settings.stream_mode = value.into();
+    let changed = settings.stream_mode != on;
+    settings.stream_mode = on;
     changed
 }
 

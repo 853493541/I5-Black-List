@@ -4,7 +4,7 @@
 use std::io;
 
 use data::store::text::clean_tag;
-use data::store::{Entry, Store};
+use data::store::{Entry, Store, TagRename};
 
 use super::model::masked_name;
 use super::ListAction;
@@ -56,7 +56,7 @@ impl Undo {
 
 /// 黑名单 names masked: by the eye, or always while 直播模式 is on (ui._names_hidden).
 pub fn names_hidden(store: &Store) -> bool {
-    store.settings.names_hidden || !store.settings.stream_mode.is_empty()
+    store.settings.names_hidden || store.settings.stream_mode
 }
 
 /// A name for a toast or a question, masked whenever the page masks it (ui._listed).
@@ -161,12 +161,12 @@ pub fn apply(store: &mut Store, undo: &mut Undo, action: &ListAction) -> io::Res
                 return Ok(Some(Outcome::default()));
             }
             match store.rename_tag(old, &renamed)? {
-                "taken" => Outcome::say("标签已存在"),
-                "renamed" => {
+                TagRename::Taken => Outcome::say("标签已存在"),
+                TagRename::Renamed => {
                     undo.drop_it();
                     Outcome { pick_tag: Some(renamed), ..Outcome::default() }
                 }
-                _ => Outcome::default(),
+                TagRename::Same | TagRename::Missing | TagRename::Empty => Outcome::default(),
             }
         }
         ListAction::RemoveTag(tag) => {

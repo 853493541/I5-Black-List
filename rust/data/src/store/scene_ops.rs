@@ -1,76 +1,71 @@
-//! 场景管理: each 场景's own 音量 and the player's songs for it, as storage.py changes and saves them.
+//! 场景管理: each 场景's own 音量 and the player's songs for it, changed and saved.
 
-use super::sounds::{self, scene_volume, SceneSound, Song, MAX_SONGS};
+use super::sounds::{scene_volume, SceneSound, Song, MAX_SONGS};
 use super::Store;
-use serde_json::json;
 use std::io;
 use std::path::PathBuf;
 
 impl Store {
     /// A 场景's sound: the song chosen (None for 默认, the scene's own) and its 音量.
     pub fn scene_sound(&self, key: &str) -> (Option<PathBuf>, i64) {
-        let entry = sounds::get(&self.settings.scene_sounds, key).cloned().unwrap_or_default();
-        let file = entry.chosen.filter(|f| !f.is_empty()).map(|f| self.sound_dir().join(f));
-        (file, scene_volume(&json!(entry.volume)))
+        let sound = self.sound_of(key);
+        (sound.chosen.map(|file| self.sound_dir().join(file)), sound.volume)
     }
 
     pub fn scene_songs(&self, key: &str) -> Vec<Song> {
-        sounds::get(&self.settings.scene_sounds, key).map(|e| e.songs.clone()).unwrap_or_default()
+        self.sound_of(key).songs
     }
 
-    fn set_scene_sound(&mut self, key: &str, entry: SceneSound) {
-        if entry.is_default() {
-            self.settings.scene_sounds.retain(|(k, _)| k != key);
+    fn sound_of(&self, key: &str) -> SceneSound {
+        self.settings.scene_sounds.get(key).cloned().unwrap_or_default()
+    }
+
+    fn set_scene_sound(&mut self, key: &str, sound: SceneSound) {
+        if sound.is_default() {
+            self.settings.scene_sounds.shift_remove(key);
         } else {
-            sounds::set(&mut self.settings.scene_sounds, key, entry);
+            self.settings.scene_sounds.insert(key.to_string(), sound);
         }
     }
 
     /// A 场景's 音量, not saved yet: 场景管理's slider saves it as it is let go.
     pub fn set_scene_volume(&mut self, key: &str, volume: i64) {
-        let mut entry = sounds::get(&self.settings.scene_sounds, key).cloned().unwrap_or_default();
-        entry.volume = scene_volume(&json!(volume));
-        self.set_scene_sound(key, entry);
+        let sound = SceneSound { volume: scene_volume(volume), ..self.sound_of(key) };
+        self.set_scene_sound(key, sound);
     }
 
     /// A song kept for a 场景 (its file already in custom_sounds), the one it plays from now on; past MAX_SONGS the
     /// oldest goes, its file too.
     pub fn add_scene_song(&mut self, key: &str, song: Song) -> io::Result<()> {
-        let mut entry = sounds::get(&self.settings.scene_sounds, key).cloned().unwrap_or_default();
-        let mut songs: Vec<Song> = entry.songs.into_iter().filter(|k| k.file != song.file).collect();
-        songs.push(song.clone());
-        let extra = songs.len().saturating_sub(MAX_SONGS);
-        for gone in songs.drain(..extra) {
+        let mut sound = self.sound_of(key);
+        sound.songs.retain(|kept| kept.file != song.file);
+        sound.chosen = Some(song.file.clone());
+        sound.songs.push(song);
+        let extra = sound.songs.len().saturating_sub(MAX_SONGS);
+        for gone in sound.songs.drain(..extra) {
             let _ = std::fs::remove_file(self.sound_dir().join(gone.file));
         }
-        entry.songs = songs;
-        entry.chosen = Some(song.file);
-        self.set_scene_sound(key, entry);
+        self.set_scene_sound(key, sound);
         self.save_settings()
     }
 
     /// A 场景's song gone from its list (its file is the caller's); 默认 plays if it was the one chosen.
     pub fn remove_scene_song(&mut self, key: &str, file: &str) -> io::Result<()> {
-        let mut entry = sounds::get(&self.settings.scene_sounds, key).cloned().unwrap_or_default();
-        entry.songs.retain(|s| s.file != file);
-        entry.chosen = if entry.songs.is_empty() {
-            None
-        } else {
-            Some(entry.chosen.filter(|c| c != file).unwrap_or_default())
-        };
-        self.set_scene_sound(key, entry);
+        let mut sound = self.sound_of(key);
+        sound.songs.retain(|song| song.file != file);
+        sound.chosen = sound.chosen.filter(|chosen| chosen != file);
+        self.set_scene_sound(key, sound);
         self.save_settings()
     }
 
     /// The sound a 场景 plays: one of its songs by its file, or "" (or one that is none) for 默认.
     pub fn choose_scene_song(&mut self, key: &str, file: &str) -> io::Result<()> {
-        let Some(mut entry) = sounds::get(&self.settings.scene_sounds, key).cloned() else { return Ok(()) };
-        if entry.songs.is_empty() {
+        let mut sound = self.sound_of(key);
+        if sound.songs.is_empty() {
             return Ok(());
         }
-        let found = entry.songs.iter().any(|s| s.file == file);
-        entry.chosen = Some(if found { file.to_string() } else { String::new() });
-        self.set_scene_sound(key, entry);
+        sound.chosen = sound.has(file).then(|| file.to_string());
+        self.set_scene_sound(key, sound);
         self.save_settings()
     }
 }

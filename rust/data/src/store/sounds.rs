@@ -1,15 +1,19 @@
-//! 嘉宾 scenes (model.Scenes, as likes.json keeps them) and 场景管理's sounds (as settings.json keeps them), with every
-//! older form storage.py still reads.
+//! 嘉宾 scenes, as likes.json keeps them, and 场景管理's sounds, as settings.json keeps them, with every older form that is
+//! still read.
 
-use super::py::{cut, float, num, plain_int, round_even, strip};
+use super::saved::Fields;
 use super::text::{shown, MAX_NAME, SCENE_KEYS};
-use serde_json::{json, Map, Value};
+use common::text::head;
+use indexmap::IndexMap;
+use serde::ser::{Serialize, SerializeStruct, Serializer};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const MAX_SCENES: usize = 64;
+const MAX_KEY: usize = 40;
 pub const MAX_SONGS: usize = 3;
 
-/// model.Scenes: the keys ticked and whether 随机. Neither is 不放.
+/// The 场景 a 嘉宾 or a 组合 is greeted with: the keys ticked and whether 随机. Neither is 不放.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Scenes {
     pub keys: Vec<String>,
@@ -25,15 +29,10 @@ impl Scenes {
         !self.random && self.keys.is_empty()
     }
 
-    /// storage._scenes: each key once (a replaced one as its replacement), at most 64.
-    pub fn cleaned(keys: &[Value], random: bool) -> Self {
+    /// Each key once (a replaced scene as its replacement), at most MAX_SCENES.
+    pub fn of(keys: &[String], random: bool) -> Self {
         let mut kept: Vec<String> = Vec::new();
-        for key in keys.iter().filter_map(Value::as_str) {
-            let key = strip(key);
-            if key.is_empty() {
-                continue;
-            }
-            let key = shown(&cut(key, 40));
+        for key in keys.iter().map(|key| scene_key(key)).filter(|key| !key.is_empty()) {
             if !kept.contains(&key) {
                 kept.push(key);
             }
@@ -42,61 +41,67 @@ impl Scenes {
         Scenes { keys: kept, random }
     }
 
-    pub fn of(keys: &[String], random: bool) -> Self {
-        Self::cleaned(&keys.iter().map(|k| Value::String(k.clone())).collect::<Vec<_>>(), random)
-    }
-
-    /// storage._saved_scenes: "scenes" and "random"; up to v0.9.14 "no_scene"; up to v0.9.13 one "theme".
-    pub fn saved(item: &Map<String, Value>) -> Self {
-        let list = |v: Option<&Value>| v.and_then(Value::as_array).cloned().unwrap_or_default();
-        if item.contains_key("random") {
-            return Self::cleaned(&list(item.get("scenes")), item.get("random") == Some(&Value::Bool(true)));
+    /// The scenes of a row in likes.json. v0.9.14 had no "random" but "no_scene", and no key ticked was 随机; before it
+    /// there was one "theme", "" for 随机.
+    pub fn read(saved: &Fields) -> Self {
+        let keys = saved.texts("scenes");
+        if let Some(random) = saved.get("random") {
+            return Self::of(&keys.unwrap_or_default(), random);
         }
-        // Up to v0.9.13 one "theme"; "no_scene" (v0.9.14) only beside "scenes".
-        let keys = if item.contains_key("scenes") {
-            list(item.get("scenes"))
-        } else {
-            item.get("theme").filter(|t| t.is_string()).cloned().into_iter().collect()
+        let keys = match keys {
+            Some(_) if saved.get("no_scene") == Some(true) => return Scenes::default(),
+            Some(keys) => keys,
+            None => saved.get("theme").into_iter().collect(),
         };
-        if item.contains_key("scenes") && item.get("no_scene") == Some(&Value::Bool(true)) {
-            return Scenes::default();
-        }
-        let scenes = Self::cleaned(&keys, false);
+        let scenes = Self::of(&keys, false);
         if scenes.keys.is_empty() { Scenes::any() } else { scenes }
-    }
-
-    /// storage._scenes_saved, "no_scene" still written for v0.9.14.
-    pub fn save_into(&self, map: &mut Map<String, Value>) {
-        map.insert("scenes".into(), json!(self.keys));
-        map.insert("random".into(), json!(self.random));
-        map.insert("no_scene".into(), json!(self.off()));
     }
 }
 
-/// One of a 场景's songs: its file in custom_sounds, the file it came from, the part kept.
-#[derive(Debug, Clone, PartialEq)]
+/// "no_scene" is still written, so v0.9.14 reads the file back the same.
+impl Serialize for Scenes {
+    fn serialize<S: Serializer>(&self, out: S) -> Result<S::Ok, S::Error> {
+        let mut saved = out.serialize_struct("Scenes", 3)?;
+        saved.serialize_field("scenes", &self.keys)?;
+        saved.serialize_field("random", &self.random)?;
+        saved.serialize_field("no_scene", &self.off())?;
+        saved.end()
+    }
+}
+
+fn scene_key(saved: &str) -> String {
+    shown(head(saved.trim(), MAX_KEY))
+}
+
+/// One of a 场景's songs: its file in custom_sounds, the file it came from, the part kept (in seconds).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Song {
     pub file: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
 }
 
 impl Song {
-    fn to_value(&self) -> Map<String, Value> {
-        let mut map = Map::new();
-        map.insert("file".into(), json!(self.file));
-        map.insert("name".into(), json!(self.name));
-        for (field, seconds) in [("start", self.start), ("length", self.length)] {
-            if let Some(s) = seconds {
-                map.insert(field.into(), float(s));
-            }
+    /// None unless its file is in the folder.
+    fn read(saved: &Fields, folder: &Path) -> Option<Song> {
+        let file: String = saved.get("file").filter(|file: &String| !file.contains(['/', '\\', ':']))?;
+        if !folder.join(&file).is_file() {
+            return None;
         }
-        map
+        let name: String = saved.get("name").unwrap_or_default();
+        let seconds = |key: &str| saved.get(key).filter(within_a_day);
+        Some(Song { file, name: head(name.trim(), MAX_NAME * 4).into(), start: seconds("start"), length: seconds("length") })
     }
 }
 
-/// A 场景's own 音量 and the player's songs, with the one chosen ("" for 默认). `chosen` is None with no songs.
+fn within_a_day(seconds: &f64) -> bool {
+    (0.0..86400.0).contains(seconds)
+}
+
+/// A 场景's own 音量 and the player's songs for it, with the file of the one it plays (None for 默认, the scene's own).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneSound {
     pub volume: i64,
@@ -115,124 +120,104 @@ impl SceneSound {
         self.songs.is_empty() && self.volume == 100
     }
 
-    /// storage._scene_sound_saved: the chosen song copied beside the songs, for v0.9.15.
-    pub fn to_value(&self) -> Value {
-        let mut saved = Map::new();
-        saved.insert("volume".into(), json!(self.volume));
-        if !self.songs.is_empty() {
-            let chosen = self.chosen.clone().unwrap_or_default();
-            if let Some(song) = self.songs.iter().find(|s| Some(&s.file) == self.chosen.as_ref()) {
-                saved.extend(song.to_value());
+    pub fn has(&self, file: &str) -> bool {
+        self.songs.iter().any(|song| song.file == file)
+    }
+
+    /// Up to v0.9.15 a 场景 had one song, its own "file", and played it.
+    fn read(saved: &Fields, folder: &Path) -> SceneSound {
+        let (rows, chosen) = match saved.get("songs") {
+            Some(rows) => (rows, saved.get("chosen")),
+            None => (vec![saved.clone()], saved.get("file")),
+        };
+        let mut sound = SceneSound { volume: saved.get("volume").map_or(100, scene_volume), ..Default::default() };
+        for song in rows.iter().filter_map(|row| Song::read(row, folder)) {
+            if !sound.has(&song.file) {
+                sound.songs.push(song);
             }
-            saved.insert("songs".into(), Value::Array(self.songs.iter().map(|s| Value::Object(s.to_value())).collect()));
-            saved.insert("chosen".into(), json!(chosen));
         }
-        Value::Object(saved)
+        sound.songs.truncate(MAX_SONGS);
+        sound.chosen = chosen.filter(|file: &String| sound.has(file));
+        sound
     }
 }
 
-/// storage._volume: 0 to 100 in steps of 5, else 100.
-pub fn volume(value: &Value) -> i64 {
-    match (value, num(value)) {
-        (Value::Number(_), Some(v)) if (0.0..=100.0).contains(&v) => round_even(v / 5.0) as i64 * 5,
-        _ => 100,
+/// The song it plays is written beside the list too, as v0.9.15 kept its one song.
+impl Serialize for SceneSound {
+    fn serialize<S: Serializer>(&self, out: S) -> Result<S::Ok, S::Error> {
+        #[derive(serde::Serialize)]
+        struct Listed<'a> {
+            #[serde(flatten)]
+            playing: Option<&'a Song>,
+            songs: &'a [Song],
+            chosen: &'a str,
+        }
+        #[derive(serde::Serialize)]
+        struct Saved<'a> {
+            volume: i64,
+            #[serde(flatten)]
+            listed: Option<Listed<'a>>,
+        }
+        let chosen = self.chosen.as_deref().unwrap_or_default();
+        let playing = self.songs.iter().find(|song| song.file == chosen);
+        let listed = (!self.songs.is_empty()).then_some(Listed { playing, songs: &self.songs, chosen });
+        Saved { volume: self.volume, listed }.serialize(out)
     }
 }
 
-/// storage._scene_volume: 1 to 4 kept, which only folding in v0.9.14's 声音 leaves.
-pub fn scene_volume(value: &Value) -> i64 {
-    match plain_int(value) {
-        Some(v) if 0 < v && v < 5 => v,
-        _ => volume(value),
-    }
+/// 0 to 100 in steps of 5, as the slider sets it; anything else is 100.
+pub fn volume(saved: i64) -> i64 {
+    if (0..=100).contains(&saved) { (saved + 2) / 5 * 5 } else { 100 }
 }
 
-/// storage._folded: a 场景's 音量 with v0.9.14's 声音 taken in, never louder, never 0 from two above 0.
+/// A 场景's 音量: 1 to 4 are kept, which only folding in v0.9.14's 声音 leaves.
+pub fn scene_volume(saved: i64) -> i64 {
+    if (1..5).contains(&saved) { saved } else { volume(saved) }
+}
+
+/// A 场景's 音量 with v0.9.14's 声音 taken in: never louder, and never 0 from two above 0.
 pub fn folded(own: i64, sound: i64) -> i64 {
     let level = (own * sound).div_euclid(500) * 5;
     if level == 0 && own > 0 && sound > 0 {
-        return (round_even(own as f64 * sound as f64 / 100.0) as i64).max(1);
+        return ((own * sound) as f64 / 100.0).round_ties_even().max(1.0) as i64;
     }
     level
 }
 
-/// storage._seconds: 0 up to a day, as a float.
-pub fn seconds(value: &Value) -> Option<f64> {
-    match (value, num(value)) {
-        (Value::Number(_), Some(v)) if (0.0..86400.0).contains(&v) => Some(v),
-        _ => None,
+/// Each 场景's sound by its key, in the order they were set.
+pub type Sounds = IndexMap<String, SceneSound>;
+
+/// settings.json's "scene_sounds", the default ones left out, and "scene_songs": true, which says that every song in the
+/// folder is on its 场景's list.
+pub fn save<S: Serializer>(sounds: &Sounds, out: S) -> Result<S::Ok, S::Error> {
+    #[derive(serde::Serialize)]
+    struct Saved<'a> {
+        scene_sounds: IndexMap<&'a String, &'a SceneSound>,
+        scene_songs: bool,
     }
+    Saved { scene_sounds: sounds.iter().filter(|(_, sound)| !sound.is_default()).collect(), scene_songs: true }.serialize(out)
 }
 
-fn song(value: &Value, folder: &Path) -> Option<Song> {
-    let item = value.as_object()?;
-    let file = item.get("file")?.as_str()?;
-    let bare = Path::new(file).file_name().and_then(|n| n.to_str()) == Some(file) && !file.contains(['/', '\\']);
-    if file.is_empty() || !bare || file.contains(':') || !folder.join(file).is_file() {
-        return None;
-    }
-    let name = item.get("name").and_then(Value::as_str).map(|n| cut(strip(n), MAX_NAME * 4)).unwrap_or_default();
-    let get = |k: &str| item.get(k).and_then(seconds);
-    Some(Song { file: file.into(), name, start: get("start"), length: get("length") })
-}
-
-/// storage._scene_sound: None when all default, or not a sound. Up to v0.9.15 one song, its "file", always chosen.
-pub fn scene_sound(value: &Value, folder: &Path) -> Option<SceneSound> {
-    let item = value.as_object()?;
-    let mut entry = SceneSound { volume: scene_volume(item.get("volume").unwrap_or(&Value::Null)), ..Default::default() };
-    let listed = item.contains_key("songs");
-    let saved: Vec<Value> = if listed {
-        item.get("songs").and_then(Value::as_array).cloned().unwrap_or_default()
-    } else {
-        vec![value.clone()]
-    };
-    for s in saved.iter().filter_map(|s| song(s, folder)) {
-        if entry.songs.iter().all(|kept| kept.file != s.file) {
-            entry.songs.push(s);
+/// The sounds settings.json lists. A replaced scene's go to its replacement, unless that has its own.
+pub fn read(saved: &Fields, folder: &Path) -> Sounds {
+    let mut sounds = Sounds::new();
+    let listed: Fields = saved.get("scene_sounds").unwrap_or_default();
+    for saved_key in listed.keys() {
+        let key = scene_key(saved_key);
+        let Some(row) = listed.get(saved_key) else { continue };
+        let sound = SceneSound::read(&row, folder);
+        let taken = key != *saved_key && listed.keys().any(|other| *other == key);
+        if !key.is_empty() && !taken && !sound.is_default() {
+            sounds.insert(key, sound);
         }
     }
-    if !entry.songs.is_empty() {
-        entry.songs.truncate(MAX_SONGS);
-        let chosen = if listed { item.get("chosen").cloned().unwrap_or(Value::Null) } else { json!(entry.songs[0].file) };
-        let found = entry.songs.iter().any(|s| Some(s.file.as_str()) == chosen.as_str());
-        entry.chosen = Some(if found { chosen.as_str().unwrap_or_default().to_string() } else { String::new() });
-    }
-    if entry.is_default() { None } else { Some(entry) }
-}
-
-pub type Sounds = Vec<(String, SceneSound)>;
-
-pub fn set(sounds: &mut Sounds, key: &str, entry: SceneSound) {
-    match sounds.iter_mut().find(|(k, _)| k == key) {
-        Some(slot) => slot.1 = entry,
-        None => sounds.push((key.to_string(), entry)),
-    }
-}
-
-pub fn get<'a>(sounds: &'a Sounds, key: &str) -> Option<&'a SceneSound> {
-    sounds.iter().find(|(k, _)| k == key).map(|(_, e)| e)
-}
-
-/// storage._scene_sounds: by scene key; a replaced scene's is its replacement's unless that has its own.
-pub fn scene_sounds(value: Option<&Value>, folder: &Path, unlisted: bool) -> Sounds {
-    let mut sounds: Sounds = Vec::new();
-    if let Some(Value::Object(map)) = value {
-        for (raw, saved) in map {
-            let key = shown(&cut(strip(raw), 40));
-            if let Some(entry) = scene_sound(saved, folder) {
-                if !key.is_empty() && !(key != *raw && map.contains_key(&key)) {
-                    set(&mut sounds, &key, entry);
-                }
-            }
-        }
-    }
-    if unlisted {
-        unlisted_songs(&mut sounds, folder);
+    if saved.get("scene_songs") != Some(true) {
+        list_songs(&mut sounds, folder);
     }
     sounds
 }
 
-/// storage._wav_seconds: frames over rate, as Python's wave module reads a PCM WAV.
+/// How long a PCM WAV plays: its frames over their rate. None for a file that is no such WAV, or a day and longer.
 pub fn wav_seconds(path: &Path) -> Option<f64> {
     let bytes = std::fs::read(path).ok()?;
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
@@ -255,53 +240,46 @@ pub fn wav_seconds(path: &Path) -> Option<f64> {
             format = Some((channels * width, rate));
         } else if id == b"data" {
             let (frame, rate) = format?;
-            return seconds(&float((size / frame) as f64 / rate));
+            return Some((size / frame) as f64 / rate).filter(within_a_day);
         }
         at += 8 + size + (size & 1);
     }
     None
 }
 
-/// storage._unlisted_songs: songs in the folder (<key>-<n>.wav) the settings do not list, back in their 场景's.
-fn unlisted_songs(sounds: &mut Sounds, folder: &Path) {
-    let mut found: Vec<(String, Vec<(u64, String)>)> = Vec::new();
-    let mut names: Vec<String> = std::fs::read_dir(folder)
-        .map(|dir| dir.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
-        .unwrap_or_default();
-    names.sort();
+/// The 场景 and the number in the name of a song the app kept: <key>-<n>.wav.
+fn song_file(name: &str) -> Option<(&str, u64)> {
+    let (key, number) = name.strip_suffix(".wav")?.split_once('-')?;
+    let numbered = number.bytes().all(|digit| digit.is_ascii_digit());
+    (numbered && SCENE_KEYS.contains(&key)).then_some((key, number.parse().ok()?))
+}
+
+/// Songs in the folder that no list has, back on their 场景's: v0.9.15 dropped them from the settings, never from the
+/// folder, and a broken settings file loses every list.
+pub fn list_songs(sounds: &mut Sounds, folder: &Path) {
+    let mut found: BTreeMap<String, Vec<(u64, String)>> = BTreeMap::new();
+    let names = std::fs::read_dir(folder).into_iter().flatten().filter_map(|entry| entry.ok()?.file_name().into_string().ok());
     for name in names {
-        let Some((key, n)) = name.strip_suffix(".wav").and_then(|stem| stem.split_once('-')) else { continue };
-        let lower = !key.is_empty() && key.chars().all(|c| c.is_ascii_lowercase());
-        if !lower || n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) || !SCENE_KEYS.contains(&key) {
-            continue;
-        }
-        let Ok(number) = n.parse::<u64>() else { continue };
-        match found.iter_mut().find(|(k, _)| k == key) {
-            Some((_, list)) => list.push((number, name.clone())),
-            None => found.push((key.to_string(), vec![(number, name.clone())])),
+        if let Some((key, number)) = song_file(&name) {
+            found.entry(key.to_string()).or_default().push((number, name));
         }
     }
-    for (key, mut numbered) in found {
-        let mut entry = get(sounds, &key).cloned().unwrap_or_default();
-        numbered.sort();
-        for (_, file) in &numbered {
-            if entry.songs.iter().all(|s| &s.file != file) {
-                let length = wav_seconds(&folder.join(file)).map_or(Value::Null, float);
-                if let Some(s) = song(&json!({"file": file, "length": length}), folder) {
-                    entry.songs.push(s);
-                }
+    for (key, mut files) in found {
+        files.sort();
+        let mut sound = sounds.get(&key).cloned().unwrap_or_default();
+        for (_, file) in &files {
+            let path = folder.join(file);
+            if !sound.has(file) && path.is_file() {
+                sound.songs.push(Song { file: file.clone(), name: String::new(), start: None, length: wav_seconds(&path) });
             }
         }
-        let order = |file: &str| numbered.iter().find(|(_, f)| f == file).map_or(-1, |(n, _)| *n as i128);
-        entry.songs.sort_by_key(|s| order(&s.file));
-        let chosen = entry.chosen.clone().unwrap_or_default();
-        while entry.songs.len() > MAX_SONGS {
-            let Some(at) = entry.songs.iter().rposition(|s| s.file != chosen) else { break };
-            entry.songs.remove(at);
+        sound.songs.sort_by_key(|song| files.iter().find(|(_, file)| *file == song.file).map(|(number, _)| *number));
+        while sound.songs.len() > MAX_SONGS {
+            let Some(last) = sound.songs.iter().rposition(|song| Some(&song.file) != sound.chosen.as_ref()) else { break };
+            sound.songs.remove(last);
         }
-        if !entry.songs.is_empty() {
-            entry.chosen = Some(chosen);
-            set(sounds, &key, entry);
+        if !sound.songs.is_empty() {
+            sounds.insert(key, sound);
         }
     }
 }

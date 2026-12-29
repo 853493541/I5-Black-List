@@ -2,7 +2,6 @@
 //! piece of one is offered as a 标签 on import (设置 › 游戏词).
 
 use super::suggest::is_game_word;
-use super::text::{len, lower};
 
 /// How many the player can add, and how long each can be: the game's own words are 2 to 5 字.
 pub const MAX_WORDS: usize = 60;
@@ -16,7 +15,7 @@ pub fn clean_game_word(raw: &str) -> String {
 /// Adds a word to `words` and returns it as kept, or why not in the words 设置 shows (empty: nothing typed).
 pub fn add_game_word(words: &mut Vec<String>, raw: &str) -> Result<String, &'static str> {
     let word = clean_game_word(raw);
-    let size = len(&word);
+    let size = word.chars().count();
     if size == 0 {
         return Err("");
     }
@@ -26,11 +25,11 @@ pub fn add_game_word(words: &mut Vec<String>, raw: &str) -> Result<String, &'sta
     if size > MAX_WORD {
         return Err("最多 8 个字");
     }
-    let folded = lower(&word);
+    let folded = word.to_lowercase();
     if is_game_word(&folded) {
         return Err("内置游戏词里已经有了");
     }
-    if words.iter().any(|w| lower(w) == folded) {
+    if words.iter().any(|w| w.to_lowercase() == folded) {
         return Err("已经加过了");
     }
     if words.len() >= MAX_WORDS {
@@ -58,5 +57,5 @@ pub fn read_game_words<'a>(raw: impl IntoIterator<Item = &'a str>) -> Vec<String
 
 /// Whether a phrase is a game word, built-in or the player's, or a piece of one.
 pub fn is_game_word_among(phrase: &str, own: &[String]) -> bool {
-    is_game_word(phrase) || own.iter().any(|word| lower(word).contains(phrase))
+    is_game_word(phrase) || own.iter().any(|word| word.to_lowercase().contains(phrase))
 }

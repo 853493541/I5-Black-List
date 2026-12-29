@@ -2,6 +2,7 @@
 //! settings.json only when there are some.
 
 use data::import::{add_game_word, read_game_words, remove_game_word, suggest_tags, suggest_tags_with, Record, MAX_WORDS};
+use data::store::settings::Theme;
 use data::store::{Clock, Store};
 use serde_json::{json, Value};
 
@@ -92,7 +93,7 @@ fn a_v101_settings_file_opens_with_no_words_and_keeps_everything_else() {
     assert!(store.settings.game_words.is_empty());
     store.set_game_words(vec!["刷分狗".into()]).unwrap();
     let again = open(work.path());
-    assert_eq!((again.settings.hotkey.as_str(), again.settings.theme.as_str()), ("Alt+F11", "紫色"));
+    assert_eq!((again.settings.hotkey.as_str(), again.settings.theme), ("Alt+F11", Theme::Purple));
     assert_eq!(again.settings.custom_tags, ["不尊重底牌还骂人"]);
     assert_eq!(again.settings.game_words, ["刷分狗"]);
 }
@@ -105,7 +106,7 @@ fn odd_words_in_the_file_are_left_out_not_failed() {
         std::fs::write(work.path().join("settings.json"), serde_json::to_vec(&json!({"theme": "绿色", "game_words": odd})).unwrap()).unwrap();
         let store = open(work.path());
         assert_eq!(store.load_warning, "", "{odd}");
-        assert_eq!(store.settings.theme, "绿色", "{odd}: the rest is read");
+        assert_eq!(store.settings.theme, Theme::Green, "{odd}: the rest is read");
         let want: Vec<String> = if odd.is_array() { vec!["刷分狗".into()] } else { Vec::new() };
         assert_eq!(store.settings.game_words, want, "{odd}");
     }

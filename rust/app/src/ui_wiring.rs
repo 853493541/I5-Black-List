@@ -122,16 +122,17 @@ pub fn changes_pages(event: &UiEvent) -> bool {
 }
 
 /// The 检查 panel's choices as v1.0.1 makes them: 显示 takes 自动检查 along (_set_safe_mode), 方式 offers no 自动 in
-/// 基础模式 (_on_auto_mode), 直播模式 is "on" or "" (_set_stream_mode). Returns whether 设置 changed.
+/// 基础模式 (_on_auto_mode), and 直播模式 is on or off. Returns whether 设置 changed.
 pub fn choose(settings: &mut data::store::settings::Settings, event: &UiEvent) -> bool {
     use app::wiring::life;
+    use data::store::settings::Consent;
     match event {
         UiEvent::Shell(ShellAction::SetSafeMode(safe)) => life::set_safe(settings, *safe),
         UiEvent::Shell(ShellAction::AgreeFullMode) => {
             // _consent: asked once, then kept, so 完整模式 stays after a restart (the store falls back without it).
-            let new = !settings.consented.iter().any(|c| c == "full");
+            let new = !settings.consented.contains(&Consent::Full);
             if new {
-                settings.consented.push("full".into());
+                settings.consented.push(Consent::Full);
             }
             life::set_safe(settings, false) || new
         }
@@ -352,7 +353,7 @@ mod tests {
         assert!(choose(&mut settings, &UiEvent::Shell(ShellAction::SetSafeMode(false))));
         assert!(!settings.safe_mode && settings.auto_capture && !settings.auto_resume);
         assert!(choose(&mut settings, &UiEvent::Stream(StreamAction::SetStreamMode(true))));
-        assert_eq!(settings.stream_mode, "on");
+        assert!(settings.stream_mode);
     }
 
     #[test]

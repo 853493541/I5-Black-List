@@ -1,7 +1,7 @@
 //! 设置 against the Python widgets (golden.json, from tools/rust_golden_settings_ui.py), the store's part of each
 //! action, the first-run card's model, and every section and card state drawn without error and fitting its room.
 
-use data::store::settings::Settings;
+use data::store::settings::{Appearance, Settings};
 use data::store::{Clock, Store};
 use serde_json::Value;
 
@@ -66,7 +66,7 @@ fn every_choice_lists_its_default_first() {
 #[test]
 fn rows_follow_the_state() {
     let mut state = SettingsState::new(
-        &Settings { close_to_tray: false, sound_muted: true, appearance: "system".into(), ..Settings::default() },
+        &Settings { close_to_tray: false, sound_muted: true, appearance: Appearance::System, ..Settings::default() },
         true,
         true,
         "v2.3.4",
@@ -97,7 +97,7 @@ fn actions_from_choices_and_buttons() {
     assert_eq!(action("close_mode", Some("退出程序")), Some(Action::SetCloseToTray(false)));
     assert_eq!(action("mute", Some("静音")), Some(Action::SetMuted(true)));
     assert_eq!(action("mute", Some("播放")), Some(Action::SetMuted(false)));
-    assert_eq!(action("appearance", Some("深色")), Some(Action::SetAppearance("dark".into())));
+    assert_eq!(action("appearance", Some("深色")), Some(Action::SetAppearance(Appearance::Dark)));
     assert_eq!(action("appearance", Some("紫色")), None);
     assert_eq!(action("env_test", None), Some(Action::RunEnvironmentTest));
     assert_eq!(action("export_logs", None), Some(Action::ExportLogs));
@@ -114,11 +114,11 @@ fn store_actions_are_saved_in_the_settings_file() {
     assert_eq!(apply(&mut store, Action::SetCloseToTray(false)).unwrap(), Applied::Saved);
     // 静音 is saved and handed on too: the player is muted at once, not only after a restart.
     assert_eq!(apply(&mut store, Action::SetMuted(true)).unwrap(), Applied::SavedForApp(Action::SetMuted(true)));
-    assert_eq!(apply(&mut store, Action::SetAppearance("dark".into())).unwrap(), Applied::Saved);
+    assert_eq!(apply(&mut store, Action::SetAppearance(Appearance::Dark)).unwrap(), Applied::Saved);
     assert_eq!(apply(&mut store, Action::AskReset).unwrap(), Applied::ForApp(Action::AskReset));
     let again = Store::open(Some(folder.path().to_path_buf()), Clock::default());
     let s = &again.settings;
-    assert_eq!((s.close_to_tray, s.sound_muted, s.appearance.as_str()), (false, true, "dark"));
+    assert_eq!((s.close_to_tray, s.sound_muted, s.appearance), (false, true, Appearance::Dark));
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(again.settings_path()).unwrap()).unwrap();
     assert_eq!((saved["close_to_tray"].clone(), saved["sound_muted"].clone()), (Value::Bool(false), Value::Bool(true)));
 }

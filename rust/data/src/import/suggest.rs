@@ -1,4 +1,4 @@
-//! importing.suggest_tags: phrases several 原因 share, offered as 标签 for those records.
+//! Phrases several 原因 share, offered as 标签 for those records.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
@@ -6,7 +6,6 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::tags::MAX_TAG;
-use super::text::{len, lower};
 use super::words::is_game_word_among;
 
 /// A phrase seen in this many 原因 or more is offered as a 标签.
@@ -55,7 +54,7 @@ fn phrases(reason: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for run in RUNS.find_iter(reason).map(|m| m.as_str()) {
         if run.is_ascii() {
-            found.insert(lower(run));
+            found.insert(run.to_lowercase());
             continue;
         }
         let chars: Vec<char> = run.chars().collect();
@@ -86,10 +85,10 @@ pub fn suggest_tags_with(rows: &[Record], catalog: &[String], own_words: &[Strin
             seen.entry(phrase).or_default().insert(index);
         }
     }
-    let known: Vec<String> = catalog.iter().map(|tag| lower(tag)).collect();
+    let known: Vec<String> = catalog.iter().map(|tag| tag.to_lowercase()).collect();
     let mut candidates: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for (phrase, place) in &seen {
-        if place.len() < SUGGEST_MIN_ROWS || len(phrase) > MAX_TAG {
+        if place.len() < SUGGEST_MIN_ROWS || phrase.chars().count() > MAX_TAG {
             continue;
         }
         let is_known = known.contains(phrase);
@@ -101,7 +100,7 @@ pub fn suggest_tags_with(rows: &[Record], catalog: &[String], own_words: &[Strin
             continue;
         }
         let lacking: BTreeSet<usize> =
-            place.iter().copied().filter(|&index| !rows[index].1.iter().any(|tag| lower(tag) == *phrase)).collect();
+            place.iter().copied().filter(|&index| !rows[index].1.iter().any(|tag| tag.to_lowercase() == *phrase)).collect();
         if lacking.len() >= SUGGEST_MIN_ROWS || (is_known && !lacking.is_empty()) {
             candidates.insert(phrase.clone(), lacking);
         }
@@ -118,10 +117,10 @@ pub fn suggest_tags_with(rows: &[Record], catalog: &[String], own_words: &[Strin
             kept.push((phrase, place));
         }
     }
-    kept.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(len(b.0).cmp(&len(a.0))).then(a.0.cmp(b.0)));
+    kept.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(b.0.chars().count().cmp(&a.0.chars().count())).then(a.0.cmp(b.0)));
     let mut by_lower: HashMap<String, &String> = HashMap::new();
     for tag in catalog {
-        by_lower.insert(lower(tag), tag);
+        by_lower.insert(tag.to_lowercase(), tag);
     }
     kept.into_iter()
         .take(SUGGEST_LIMIT)

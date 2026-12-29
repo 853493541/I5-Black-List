@@ -143,7 +143,6 @@ fn a_panic_is_logged_with_its_thread_and_the_next_start_calls_it_a_crash() {
 
 #[test]
 fn a_pc_that_slept_is_no_freeze() {
-    // tests/test_logs.py's case, step for step.
     let mut now = 100.0;
     let mut dog = Watchdog::new(now, 30.0, 10.0, 20.0);
     let mut said = Vec::new();

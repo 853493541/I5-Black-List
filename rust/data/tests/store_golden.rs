@@ -29,7 +29,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// Every file under a folder, by its path inside it; CRLF read as LF (Python's write_text gives CRLF on Windows).
+/// Every file under a folder, by its path inside it; CRLF read as LF (the app writes CRLF on Windows).
 fn files(root: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -84,7 +84,7 @@ fn steps(store: &mut Store) {
     store.add_scan(&lobby, Some(1.005));
     store.add_scan(&[Seat { seat: 5, name: "心动小鹿改名".into(), unclear: false }], Some(0.5));
     store.settings.hotkey = "Ctrl+F9".into();
-    store.settings.theme = "绿色".into();
+    store.settings.theme = data::store::settings::Theme::Green;
     store.settings.names_hidden = true;
     store.save_settings().unwrap();
 }
@@ -176,7 +176,7 @@ fn backups_keep_a_week() {
 fn a_broken_file_is_set_aside_with_its_warning() {
     let work = tempfile::tempdir().unwrap();
     fs::write(work.path().join("blacklist.json"), "{not json").unwrap();
-    fs::write(work.path().join("history.json"), r#"{"scans": [{"names": [{"seat": "x"}]}]}"#).unwrap();
+    fs::write(work.path().join("history.json"), r#"{"scans": [{"names": "x"}]}"#).unwrap();
     let store = Store::open(Some(work.path().to_path_buf()), clock());
     assert_eq!(store.load_warning, "黑名单文件坏了，已备份，先用空名单；记录文件坏了，已备份，先用空记录");
     assert!(work.path().join("blacklist.unreadable-20261118-093005.json").exists());

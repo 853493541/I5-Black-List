@@ -1,14 +1,14 @@
-//! importing.read_paste and plan_import: every person in a paste, and what importing each one does.
+//! Reading a paste: every person in it, and what importing each one does.
 
 use std::collections::{HashMap, HashSet};
 
 use super::model::Entry;
 use super::paste::{
-    pieces, sections, split_names, split_spaced, width_halves, JOINED_NAMES, KEEP_SPACE, NAME_MAX, NAME_NOTE,
+    pieces, sections, split_names, width_halves, JOINED_NAMES, KEEP_SPACE, NAME_MAX, NAME_NOTE,
     OPEN, OTHER, REASON_LABEL, REASON_WORDS, TITLE,
 };
 use super::tags::{is_shared, merge_reason, order_tags, parse_shared, tags_and_reason, MAX_NAME, MAX_NOTE};
-use super::text::{clean_stored_name, fold, head, is_digits, len, strip, strip_chars};
+use super::text::{clean_stored_name, fold, head, is_digits, splitlines};
 
 /// A name this long or longer that starts another is the same person, cut short by the game.
 const SAME_PREFIX: usize = 4;
@@ -25,7 +25,7 @@ pub enum Status {
 }
 
 impl Status {
-    /// The name importing.py gives it.
+    /// Its name in words.
     pub fn key(self) -> &'static str {
         match self {
             Status::New => "new",
@@ -62,11 +62,11 @@ fn contains_tag(word: &str, catalog: &[String]) -> bool {
 
 /// A line without brackets: names, or one name with 标签 and 原因 after it.
 fn read_plain(text: &str, catalog: &[String], pairs: bool) -> Vec<Person> {
-    let spaced = split_spaced(text);
+    let spaced: Vec<&str> = text.split_whitespace().collect();
     if spaced.len() == 2 && !clean(spaced[0]).is_empty() && !contains_tag(spaced[1], catalog) && (pairs || REASON_WORDS.is_match(spaced[1])) {
         return vec![(clean(spaced[0]), Vec::new(), head(spaced[1], MAX_NOTE).to_string())];
     }
-    if let Some(joined) = JOINED_NAMES.captures(strip(text)) {
+    if let Some(joined) = JOINED_NAMES.captures(text.trim()) {
         let (tags, reason) = tags_and_reason(&joined[2], catalog);
         return split_names(&joined[1])
             .iter()
@@ -85,7 +85,7 @@ fn read_plain(text: &str, catalog: &[String], pairs: bool) -> Vec<Person> {
     let mut names: Vec<String> = Vec::new();
     let mut tags: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
-    for word in split_names(strip_chars(text, "）")) {
+    for word in split_names(text.trim_matches('）')) {
         let detail = !tags.is_empty() || !notes.is_empty();
         if catalog.contains(&word) {
             if !tags.contains(&word) {
@@ -94,7 +94,7 @@ fn read_plain(text: &str, catalog: &[String], pairs: bool) -> Vec<Person> {
         } else if !names.is_empty()
             && (detail || word.contains([':', '：']) || contains_tag(&word, catalog) || width_halves(&clean(&word)) > 2 * NAME_MAX)
         {
-            let note = strip_chars(&OTHER.replace(&word, ""), ":： ").to_string();
+            let note = OTHER.replace(&word, "").trim_matches([':', '：', ' ']).to_string();
             if !note.is_empty() {
                 notes.push(note);
             }
@@ -121,8 +121,8 @@ fn read_plain(text: &str, catalog: &[String], pairs: bool) -> Vec<Person> {
 
 /// Whether this paste is 名字 原因, line by line: most of its two-word lines carry a 标签.
 fn mostly_pairs(lines: &[&str], catalog: &[String]) -> bool {
-    let two: Vec<Vec<&str>> =
-        lines.iter().filter(|line| !line.contains(OPEN)).map(|line| split_spaced(line)).filter(|w| w.len() == 2).collect();
+    let words = lines.iter().filter(|line| !line.contains(OPEN)).map(|line| line.split_whitespace().collect());
+    let two: Vec<Vec<&str>> = words.filter(|words: &Vec<&str>| words.len() == 2).collect();
     let tagged = two.iter().filter(|words| contains_tag(words[1], catalog)).count();
     two.len() >= 2 && tagged * 2 >= two.len()
 }
@@ -134,7 +134,7 @@ fn read(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>, String, boo
     }
     let mut people = Vec::new();
     let blocks = sections(text, catalog);
-    let all_lines: Vec<&str> = blocks.iter().flat_map(|(block, _)| super::text::splitlines(block)).collect();
+    let all_lines: Vec<&str> = blocks.iter().flat_map(|(block, _)| splitlines(block)).collect();
     let pairs = mostly_pairs(&all_lines, catalog);
     for (block, heading) in &blocks {
         let mut found: Vec<(String, Vec<String>, String, bool)> = Vec::new();
@@ -144,8 +144,8 @@ fn read(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>, String, boo
                 continue;
             };
             let unlabelled = REASON_LABEL.replace(&note, "");
-            let (tags, reason) = tags_and_reason(strip_chars(&unlabelled, " :：，,"), catalog);
-            for name in split_names(strip_chars(&names, " :：-—－~～\t）")) {
+            let (tags, reason) = tags_and_reason(unlabelled.trim_matches([' ', ':', '：', '，', ',']), catalog);
+            for name in split_names(names.trim_matches([' ', ':', '：', '-', '—', '－', '~', '～', '\t', '）'])) {
                 let name = clean(&name);
                 if !name.is_empty() {
                     found.push((name, tags.clone(), reason.clone(), header));
@@ -171,7 +171,6 @@ pub fn read_paste(text: &str, catalog: &[String]) -> Vec<Person> {
     read(text, catalog).into_iter().map(|(name, tags, reason, _)| (name, tags, reason)).collect()
 }
 
-/// The entry this name is: the same name, or one of the two is the other cut short.
 /// The entry this name is: the same comparison form, else one of 4 or more that starts the other (the game cut it).
 /// `keys` are the entries' comparison forms, worked out once for the whole paste: a list of thousands would fold
 /// every name again for every row.
@@ -179,17 +178,15 @@ fn find(key: &str, keys: &[String]) -> i64 {
     if let Some(index) = keys.iter().position(|other| other == key) {
         return index as i64;
     }
-    for (index, other) in keys.iter().enumerate() {
-        let (short, long) = if len(other) < len(key) { (other.as_str(), key) } else { (key, other.as_str()) };
-        if len(short) >= SAME_PREFIX && long.starts_with(short) {
-            return index as i64;
-        }
-    }
-    -1
+    let long_enough = |name: &str| name.chars().count() >= SAME_PREFIX;
+    let cut = |other: &String| {
+        (other.starts_with(key) && long_enough(key)) || (key.starts_with(other.as_str()) && long_enough(other))
+    };
+    keys.iter().position(cut).map_or(-1, |index| index as i64)
 }
 
 fn adds_to(row: &ImportRow, entry: &Entry) -> bool {
-    let longer = len(&fold(&row.name)) > len(&fold(&entry.name));
+    let longer = fold(&row.name).chars().count() > fold(&entry.name).chars().count();
     row.tags.iter().any(|tag| !entry.tags.contains(tag)) || merge_reason(&entry.reason, &row.reason) != entry.reason || longer
 }
 

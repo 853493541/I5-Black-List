@@ -10,7 +10,6 @@ use data::store::{Clock, Store};
 use slint::platform::software_renderer::MinimalSoftwareWindow;
 use slint::platform::WindowAdapter;
 use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
-use serde_json::json;
 
 use super::bind::Page;
 use crate::ListWindow;
@@ -67,7 +66,7 @@ pub fn seeded(data: &str) -> Store {
         store.scans = (0..40)
             .map(|index: i64| Scan {
                 at: (now - Duration::hours(index * 7) - Duration::minutes(index * 3)).format("%Y-%m-%dT%H:%M:%S%:z").to_string(),
-                elapsed: json!(0.3),
+                elapsed: Some(0.3),
                 names: (0..12)
                     .map(|i: i64| {
                         let read = (i + index) % 5 != 0;

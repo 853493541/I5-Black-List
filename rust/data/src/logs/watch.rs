@@ -1,5 +1,5 @@
-//! The main thread's watch (logs.Watchdog), as a clock-driven state: beat() from the window's thread,
-//! tick() from the watch's own. The stack dump to crash.log is the win crate's (faulthandler's part).
+//! The main thread's watch, as a clock-driven state: beat() from the window's thread,
+//! tick() from the watch's own. The stack dump to crash.log is the win crate's.
 
 pub const BEAT_S: f64 = 2.0;
 pub const DUMP_S: f64 = 30.0;
@@ -26,7 +26,7 @@ impl Watchdog {
     }
 
     /// On the watch's thread, every period. Returns the warning to log, if any; `since` formats the
-    /// local wall time the beat stopped (time.strftime("%H:%M:%S") in Python) from seconds ago.
+    /// local wall time the beat stopped ("%H:%M:%S") from seconds ago.
     pub fn tick(&mut self, now: f64, since: impl Fn(f64) -> String) -> Option<String> {
         let gap = now - self.last_tick;
         self.last_tick = now;

@@ -137,7 +137,7 @@ fn delete_clear_and_undo_with_toasts() {
     ops::apply(&mut store, &mut undo, &ListAction::Undo).unwrap();
     assert_eq!(store.entries.len(), 5);
     // 直播模式 masks the name in the toast; the clipboard still gets the name itself.
-    store.settings.stream_mode = "on".into();
+    store.settings.stream_mode = true;
     assert_eq!(
         ops::copy_name(&store, 0),
         Some(ListAction::Copy { text: "示例坏人".into(), say: "已复制「示***」".into() })

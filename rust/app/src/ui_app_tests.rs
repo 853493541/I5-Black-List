@@ -482,7 +482,7 @@ fn a_column_edge_dragged_and_a_header_moved_are_kept() {
 fn following_the_system_turns_the_window_and_its_dialogs_dark() {
     use slint::Global;
     let (ui, store) = ui_with_store();
-    store.borrow_mut().settings.appearance = "system".into();
+    store.borrow_mut().settings.appearance = Appearance::System;
     ui.system_turned(false);
     ui.refresh();
     assert!(!ui.window.get_dark());
@@ -500,7 +500,7 @@ fn following_the_system_turns_the_window_and_its_dialogs_dark() {
     let current = ui.current.borrow();
     assert!(current.as_ref().and_then(|o| o.dialog::<crate::SceneManagerDialog>()).expect("场景管理").get_dark(), "opened dark");
     drop(current);
-    store.borrow_mut().settings.appearance = "light".into();
+    store.borrow_mut().settings.appearance = Appearance::Light;
     ui.system_turned(false);
     ui.system_turned(true);
     assert!(!ui.window.get_dark(), "浅色 chosen: Windows' dark does not matter");

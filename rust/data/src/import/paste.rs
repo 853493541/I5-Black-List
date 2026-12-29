@@ -1,29 +1,23 @@
-//! How a paste is cut into blocks and pieces: importing._sections, _table_row and _pieces.
+//! How a paste is cut into blocks and pieces: blocks under a heading, table rows, and names with their （原因）.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::text::{len, splitlines, split_ws, strip, strip_chars};
+use super::text::splitlines;
 
 pub const OPEN: char = '（';
 pub const CLOSE: char = '）';
 /// Longer than this is not a player name: the game's names are short.
 pub const NAME_MAX: usize = 8;
 
-fn re(pattern: &str) -> Regex {
-    // Python's \s also takes \x1c-\x1f; Rust's does not.
-    let pattern = pattern.replace(r"\S", r"[^\s\x1c-\x1f]").replace(r"\s", r"[\s\x1c-\x1f]");
-    Regex::new(&pattern).unwrap()
-}
-
 macro_rules! regex {
     ($name:ident, $pattern:expr) => {
-        pub static $name: LazyLock<Regex> = LazyLock::new(|| re($pattern));
+        pub static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pattern).unwrap());
     };
 }
 
-// The third choice stands for \d{1,3}\s+(?=\S): list_mark checks what follows.
+// The third choice, a bare number and spaces, counts only with something after it: list_mark checks that.
 regex!(LIST_MARK, r"^\s*(?:\d{1,3}\s*[.、．)）:：]\s*|[①-⑳]\s*[.、．)）:：]?\s*|(\d{1,3}\s+)|[-•·*●▪]\s*)");
 regex!(STAMP, r"\d{4}\s*[/.\-年]\s*\d{1,2}\s*[/.\-月]\s*\d{1,2}日?|\d{1,2}:\d{2}(?::\d{2})?");
 regex!(NAME_SPLIT, r"[，,、；;/|\s]+");
@@ -43,17 +37,16 @@ const HEADER_CELLS: [&str; 17] =
 /// Not whitespace to the name splitter, so a space between two English words survives the split.
 pub const KEEP_SPACE: char = '\u{e000}';
 
-/// _LIST_MARK.sub("", text, count=1): a list number or bullet in front taken off.
+/// text with a list number or bullet in front taken off.
 pub fn list_mark(text: &str) -> &str {
     match LIST_MARK.captures(text) {
-        // (?=\S): the number and its spaces count only with something after them.
-        Some(caps) if caps.get(1).is_some() && caps.get(0).unwrap().end() == text.len() => text,
-        Some(caps) => &text[caps.get(0).unwrap().end()..],
+        Some(caps) if caps.get(1).is_some() && caps[0].len() == text.len() => text,
+        Some(caps) => &text[caps[0].len()..],
         None => text,
     }
 }
 
-/// _BRACKETS: ( ) 【 】 [ ] read as （ ）.
+/// ( ) 【 】 [ ] read as （ ）.
 pub fn brackets(text: &str) -> String {
     text.chars()
         .map(|ch| match ch {
@@ -64,7 +57,7 @@ pub fn brackets(text: &str) -> String {
         .collect()
 }
 
-/// _LATIN_SPACE.sub(_KEEP_SPACE, text): Lucky Star stays one name.
+/// A space between two English words or numbers as KEEP_SPACE: Lucky Star stays one name.
 fn keep_latin_spaces(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let latin = |at: Option<&char>| at.is_some_and(|ch| ch.is_ascii_alphanumeric());
@@ -90,7 +83,7 @@ pub fn ends_colon(text: &str) -> bool {
 
 /// The 标签 when text is nothing but 标签, else None.
 fn tags_only(text: &str, catalog: &[String]) -> Option<Vec<String>> {
-    let words = split_words(strip_chars(text, " :："));
+    let words = split_words(text.trim_matches([' ', ':', '：']));
     if words.is_empty() || !words.iter().all(|w| catalog.iter().any(|t| t == w)) {
         return None;
     }
@@ -105,14 +98,14 @@ fn tags_only(text: &str, catalog: &[String]) -> Option<Vec<String>> {
 
 /// A spreadsheet or Markdown row as 名字：原因; "" for a header or rule row; None if not a row.
 fn table_row(line: &str) -> Option<String> {
-    if !line.contains('\t') && !strip(line).starts_with('|') {
+    if !line.contains('\t') && !line.trim().starts_with('|') {
         return None;
     }
-    let cells: Vec<&str> = strip_chars(strip(line), "|").split(['|', '\t']).map(strip).filter(|c| !c.is_empty()).collect();
+    let cells: Vec<&str> = line.trim().trim_matches('|').split(['|', '\t']).map(str::trim).filter(|c| !c.is_empty()).collect();
     if cells.is_empty() || cells.iter().all(|c| RULE_CELL.is_match(c)) {
         return Some(String::new());
     }
-    if cells.iter().all(|c| HEADER_CELLS.contains(&super::text::lower(c).as_str())) {
+    if cells.iter().all(|c| HEADER_CELLS.contains(&c.to_lowercase().as_str())) {
         return Some(String::new());
     }
     Some(if cells.len() == 1 { cells[0].to_string() } else { format!("{}：{}", cells[0], cells[1..].join("，")) })
@@ -143,7 +136,7 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
     let translated = brackets(text);
     for raw in splitlines(&translated) {
         let undecorated = DECOR.replace(raw, "");
-        let mut line = strip(list_mark(&undecorated)).to_string();
+        let mut line = list_mark(&undecorated).trim().to_string();
         if let Some(row) = table_row(&line) {
             line = row;
         }
@@ -153,7 +146,7 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
             continue;
         }
         if let Some(named) = tags_only(&line, catalog) {
-            if ends_colon(&line) || split_names(strip_chars(&line, " :：")).len() == named.len() {
+            if ends_colon(&line) || split_names(line.trim_matches([' ', ':', '：'])).len() == named.len() {
                 // 炸房： heads the names under it.
                 close(&mut blocks, &mut lines, &heading);
                 heading = named;
@@ -169,15 +162,17 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
         }
         if !pending.is_empty() {
             line = std::mem::take(&mut pending) + &line;
-        } else if ends_colon(&line) && !line.contains(CLOSE) && len(line.trim_end_matches([':', '：', ' '])) <= NAME_MAX {
+        } else if ends_colon(&line)
+            && !line.contains(CLOSE)
+            && line.trim_end_matches([':', '：', ' ']).chars().count() <= NAME_MAX
+        {
             // 小明： with the 原因 on the next line.
             pending = line;
             continue;
         }
-        if line.starts_with(OPEN) && line.contains(CLOSE) {
-            let (inside, rest) = line[OPEN.len_utf8()..].split_once(CLOSE).unwrap();
+        if let Some((inside, rest)) = line.strip_prefix(OPEN).and_then(|rest| rest.split_once(CLOSE)) {
             if let Some(lead) = tags_only(inside, catalog) {
-                if !strip(rest).is_empty() {
+                if !rest.trim().is_empty() {
                     // 【炸房】小明 小红: the names on this line get the 标签.
                     close(&mut blocks, &mut lines, &heading);
                     blocks.push((rest.to_string(), dedupe(heading.iter().cloned().chain(lead))));
@@ -188,7 +183,7 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
         // 名字 原因：说明 is 名字：说明. Inside brackets the label is dropped where the 原因 is read.
         if !line.contains(OPEN) {
             if let Some(found) = REASON_LABEL.find(&line) {
-                let before = strip(&line[..found.start()]);
+                let before = line[..found.start()].trim();
                 if !before.is_empty() {
                     line = format!("{before}：{}", &line[found.end()..]);
                 }
@@ -216,7 +211,7 @@ pub fn pieces(text: &str) -> Vec<(String, Option<String>, bool)> {
             rest = STAMP.replace_all(&rest, " ").into_owned();
         }
         index += 1;
-        while !strip(&rest).is_empty() {
+        while !rest.trim().is_empty() {
             let Some(opening) = rest.find(OPEN) else {
                 pieces.push((rest.clone(), None, header));
                 break;
@@ -246,7 +241,7 @@ pub fn pieces(text: &str) -> Vec<(String, Option<String>, bool)> {
                     }
                 }
             }
-            if strip_chars(&names, "） \t").is_empty() {
+            if names.trim_matches(['）', ' ', '\t']).is_empty() {
                 if let Some((_, Some(last_note), _)) = pieces.last_mut() {
                     // 名字（原因）（还有） is one person with a longer 原因.
                     *last_note = format!("{last_note}，{note}");
@@ -262,8 +257,4 @@ pub fn pieces(text: &str) -> Vec<(String, Option<String>, bool)> {
 /// How much of the game's name room this takes: an English letter or digit is half a Chinese character.
 pub fn width_halves(name: &str) -> usize {
     name.chars().map(|ch| if ch.is_ascii() { 1 } else { 2 }).sum()
-}
-
-pub fn split_spaced(text: &str) -> Vec<&str> {
-    split_ws(text)
 }

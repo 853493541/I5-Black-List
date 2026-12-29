@@ -18,6 +18,7 @@ use crate::notices::update::Effect;
 use crate::settings::Action as SettingsAction;
 use crate::shell::ShellAction;
 use crate::stream::StreamAction;
+use data::store::settings::Consent;
 
 /// The log's line for an event the runner did not take: its shape, never its text (names, reasons, tags).
 pub fn log_line(event: &UiEvent) -> String {
@@ -124,7 +125,7 @@ fn confirm(heading: &str, body: String, confirm: &str, yes: Yes) -> Dialog {
 /// 直播模式说明 beside it (_on_stream_choice: false, the choice goes on).
 pub fn first_ask(event: &UiEvent, settings: &data::store::settings::Settings) -> Option<(Dialog, bool)> {
     match event {
-        UiEvent::Shell(ShellAction::SetSafeMode(false)) if !settings.consented.iter().any(|c| c == "full") => {
+        UiEvent::Shell(ShellAction::SetSafeMode(false)) if !settings.consented.contains(&Consent::Full) => {
             let (heading, body, button, _) = FULL_CONSENT;
             Some((confirm(heading, body.into(), button, Yes::FullMode), true))
         }
@@ -214,7 +215,7 @@ mod tests {
         assert_eq!(seat_dialog(&seat(9, "心动星星", Tone::Like), &store), Some(Dialog::Guest(Some(1))));
         assert_eq!(seat_dialog(&seat(0, "小林同学", Tone::Plain), &store), None);
         // 直播模式 masks the 黑名单 name the seat shows: the click still opens its 编辑.
-        store.settings.stream_mode = "on".into();
+        store.settings.stream_mode = true;
         let shown = crate::history::seats(&store, 0)[8].0.clone();
         assert_ne!(shown, "示例坏人");
         assert_eq!(seat_dialog(&seat(8, &shown, Tone::Hit), &store), bad.map(Dialog::EditName));
@@ -229,13 +230,13 @@ mod tests {
 
     #[test]
     fn full_mode_is_asked_until_agreed_and_the_yes_agrees() {
-        // 完整模式 went back to 基础模式 on every restart: nothing ever asked, so "full" never reached `consented`.
+        // 完整模式 went back to 基础模式 on every restart: nothing ever asked, so it never reached `consented`.
         let mut settings = data::store::settings::Settings::default();
         let full = UiEvent::Shell(ShellAction::SetSafeMode(false));
         let Some((Dialog::Confirm { heading, yes, .. }, true)) = first_ask(&full, &settings) else { panic!("asked first") };
         assert_eq!((heading.as_str(), yes.event()), ("开启完整模式", Some(UiEvent::Shell(ShellAction::AgreeFullMode))));
         assert!(crate::ui_wiring::choose(&mut settings, &UiEvent::Shell(ShellAction::AgreeFullMode)));
-        assert_eq!((settings.consented.clone(), settings.safe_mode), (vec!["full".to_string()], false));
+        assert_eq!((settings.consented.clone(), settings.safe_mode), (vec![Consent::Full], false));
         assert_eq!(first_ask(&full, &settings), None, "asked once");
         assert_eq!(first_ask(&UiEvent::Shell(ShellAction::SetSafeMode(true)), &Default::default()), None);
     }

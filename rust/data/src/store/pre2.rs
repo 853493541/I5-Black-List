@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub const PREFIX: &str = "pre-2.0";
 /// backups/pre-2.0.txt: the copy was made (it names the folder), or there was nothing of 1.x's to copy.
 pub const MARKER: &str = "pre-2.0.txt";
-/// The files that say a 1.x folder is here: storage.py's lists and settings.
+/// The files that say a 1.x folder is here: its lists and settings.
 pub const OLD_FILES: [&str; 4] = ["settings.json", "blacklist.json", "likes.json", "history.json"];
 /// Left out of the copy: an update's download (the app's zip, nothing of the player's).
 pub const LEFT_OUT: [&str; 1] = ["updates"];

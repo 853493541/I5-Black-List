@@ -159,7 +159,7 @@ pub fn rows(
     if !view.tag.is_empty() {
         picked.retain(|(_, entry)| entry.tags.contains(&view.tag));
     }
-    let query = data::store::py::strip(&view.search);
+    let query = view.search.trim();
     if !query.is_empty() {
         let folded = data::store::text::fold(query);
         let lowered = caseless::default_case_fold_str(query);
@@ -217,7 +217,7 @@ pub fn tag_rows(entries: &[Entry], catalog: &[String]) -> Vec<(String, usize)> {
 /// The empty state for these rows: none when there are rows, 黑名单还是空的 when the list is empty, else what found
 /// nothing.
 pub fn empty(count: usize, shown: usize, view: &View) -> Empty {
-    let query = data::store::py::strip(&view.search);
+    let query = view.search.trim();
     match (count, shown) {
         (_, 1..) => Empty::No,
         (0, _) => Empty::Blank,

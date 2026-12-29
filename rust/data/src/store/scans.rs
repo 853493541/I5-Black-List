@@ -1,79 +1,77 @@
-//! 记录: the lobbies checked, newest first (storage.py's history.json and the helpers that fold a lobby read twice).
+//! 记录: the lobbies checked, newest first, and how a lobby read twice is folded into one.
 
-use super::py::{self, cut, dict, int, py_str, truthy, Res};
+use super::saved::Fields;
 use super::text::{clean_stored_name, fold, same_person, MAX_NAME};
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDateTime, Timelike};
-use serde_json::{json, Value};
+use common::text::head;
+use serde::Serialize;
 
 pub const MAX_SCANS: usize = 40;
 const SAME_MATCH_COUNT: usize = 8;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Seat {
     pub seat: i64,
     pub name: String,
     pub unclear: bool,
 }
 
-/// One check: when, how long it took (whatever was saved, kept as it was), and the seats read.
-#[derive(Debug, Clone, PartialEq)]
+/// One check: when, how many seconds it took, and the seats read.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Scan {
     pub at: String,
-    pub elapsed: Value,
+    pub elapsed: Option<f64>,
     pub names: Vec<Seat>,
 }
 
-impl Seat {
-    /// storage._stored_seat, from a seat as a check gives it.
-    pub fn stored(item: &Value) -> Res<Seat> {
-        let map = dict(item)?;
-        let get = |k: &str| map.get(k).cloned().unwrap_or(Value::Null);
-        let name = get("name");
-        Ok(Seat {
-            seat: int(map.get("seat").unwrap_or(&json!(0)))?,
-            name: cut(&if truthy(&name) { py_str(&name) } else { String::new() }, MAX_NAME),
-            unclear: truthy(&get("unclear")),
+/// What became of a check in 记录.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recorded {
+    Added,
+    /// The same lobby as an earlier one, which it takes the place of.
+    Refreshed,
+    /// Within a minute of the last check: the seats that one could not read are filled in.
+    Filled,
+    /// Within a minute of the last check, with nothing to add to it.
+    Skipped,
+    /// In the list, but the file could not be written.
+    Unsaved,
+}
+
+impl std::fmt::Display for Recorded {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Recorded::Added => "added",
+            Recorded::Refreshed => "refreshed",
+            Recorded::Filled => "filled",
+            Recorded::Skipped => "skipped",
+            Recorded::Unsaved => "unsaved",
         })
+    }
+}
+
+impl Seat {
+    fn read(saved: &Fields) -> Seat {
+        let name = saved.text("name").unwrap_or_default();
+        Seat {
+            seat: saved.get("seat").unwrap_or_default(),
+            name: head(&name, MAX_NAME).into(),
+            unclear: saved.get("unclear").unwrap_or_default(),
+        }
     }
 
     fn clear(&self) -> bool {
-        !self.unclear && !py::strip(&self.name).is_empty()
-    }
-
-    fn to_value(&self) -> Value {
-        json!({"seat": self.seat, "name": self.name, "unclear": self.unclear})
+        !self.unclear && !self.name.trim().is_empty()
     }
 }
 
-impl Scan {
-    pub fn to_value(&self) -> Value {
-        json!({"at": self.at, "elapsed": self.elapsed, "names": self.names.iter().map(Seat::to_value).collect::<Vec<_>>()})
-    }
-}
-
-/// history.json as Store.load reads it.
-pub fn read(data: &Value) -> Res<Vec<Scan>> {
-    let mut scans = Vec::new();
-    for item in py::iter(dict(data)?.get("scans").unwrap_or(&json!([])))? {
-        let item = dict(&item)?;
-        let mut names = Vec::new();
-        for seat in py::iter(item.get("names").unwrap_or(&json!([])))? {
-            let seat = dict(&seat)?;
-            let name = seat.get("name").map_or(String::new(), py_str);
-            names.push(Seat {
-                seat: int(seat.get("seat").unwrap_or(&json!(0)))?,
-                name: cut(&name, MAX_NAME),
-                unclear: seat.get("unclear").is_some_and(truthy),
-            });
-        }
-        let at = item.get("at").map_or(String::new(), py_str);
-        scans.push(Scan { at, elapsed: item.get("elapsed").cloned().unwrap_or(Value::Null), names });
-    }
-    Ok(scans)
-}
-
-pub fn to_value(scans: &[Scan]) -> Value {
-    json!({"scans": scans.iter().take(MAX_SCANS).map(Scan::to_value).collect::<Vec<_>>()})
+/// The records of history.json.
+pub fn read(saved: &Fields) -> serde_json::Result<Vec<Scan>> {
+    let scan = |row: Fields| {
+        let names = row.rows("names")?.iter().map(Seat::read).collect();
+        Ok(Scan { at: row.text("at").unwrap_or_default(), elapsed: row.get("elapsed"), names })
+    };
+    saved.rows("scans")?.into_iter().map(scan).collect()
 }
 
 fn readable(names: &[Seat]) -> Vec<String> {
@@ -93,7 +91,7 @@ fn shared(left: &[String], right: &[String]) -> usize {
     count
 }
 
-/// storage._is_same_recording: the same lobby at another time, even with a few seats read differently.
+/// The same lobby at another time, even with a few seats read differently.
 pub fn same_recording(left: &[Seat], right: &[Seat]) -> bool {
     let (mut seen, mut other) = (readable(left), readable(right));
     if seen.is_empty() || other.is_empty() {
@@ -107,7 +105,7 @@ pub fn same_recording(left: &[Seat], right: &[Seat]) -> bool {
     seen == other
 }
 
-/// storage._collapse: a lobby saved twice is kept once, the newer.
+/// A lobby saved twice is kept once, the newer.
 pub fn collapse(scans: Vec<Scan>) -> Vec<Scan> {
     let mut kept: Vec<Scan> = Vec::new();
     for scan in scans {
@@ -118,7 +116,7 @@ pub fn collapse(scans: Vec<Scan>) -> Vec<Scan> {
     kept
 }
 
-/// storage._fill_unclear: blank seats filled from a later read of the same lobby; None when nothing changes.
+/// Blank seats filled from a later read of the same lobby; None when nothing changes.
 pub fn fill_unclear(existing: &[Seat], incoming: &[Seat]) -> Option<Vec<Seat>> {
     if existing.iter().all(Seat::clear) {
         return None;
@@ -166,7 +164,7 @@ pub fn fill_unclear(existing: &[Seat], incoming: &[Seat]) -> Option<Vec<Seat>> {
     changed.then_some(merged)
 }
 
-/// datetime.fromisoformat for what the app writes (and the forms Python 3.11+ takes most often).
+/// A saved time: as the app writes it, or with a space, without seconds, a zone or a time of day (then in `zone`).
 pub fn parse_at(stamp: &str, zone: FixedOffset) -> Option<DateTime<FixedOffset>> {
     if let Ok(t) = DateTime::parse_from_rfc3339(stamp) {
         return Some(t);
@@ -184,40 +182,35 @@ pub fn parse_at(stamp: &str, zone: FixedOffset) -> Option<DateTime<FixedOffset>>
     chrono::NaiveDate::parse_from_str(stamp, "%Y-%m-%d").ok()?.and_hms_opt(0, 0, 0)?.and_local_timezone(zone).single()
 }
 
-/// storage._same_clock_minute.
+/// Whether a saved time is in the minute it is now.
 pub fn same_clock_minute(stamp: &str, now: DateTime<FixedOffset>) -> bool {
     let Some(then) = parse_at(stamp, *now.offset()) else { return false };
     let then = then.with_timezone(now.offset());
     (then.year(), then.month(), then.day(), then.hour(), then.minute()) == (now.year(), now.month(), now.day(), now.hour(), now.minute())
 }
 
-/// Store.add_scan on the list: "added", "refreshed", "filled" or "skipped", and whether to save.
-pub fn add(scans: &mut Vec<Scan>, names: &[Seat], elapsed: Option<f64>, now: DateTime<FixedOffset>) -> &'static str {
-    let record = Scan {
-        at: now.format("%Y-%m-%dT%H:%M:%S%:z").to_string(),
-        elapsed: elapsed.map_or(Value::Null, |e| py::float(py::round2(e))),
-        names: names.to_vec(),
-    };
-    if let Some(first) = scans.first_mut() {
-        if same_clock_minute(&first.at, now) {
-            return match fill_unclear(&first.names, &record.names) {
-                Some(merged) => {
-                    first.names = merged;
-                    "filled"
-                }
-                None => "skipped",
-            };
-        }
+/// A check just made, into the list.
+pub fn add(scans: &mut Vec<Scan>, names: &[Seat], elapsed: Option<f64>, now: DateTime<FixedOffset>) -> Recorded {
+    let record = Scan { at: now.format("%Y-%m-%dT%H:%M:%S%:z").to_string(), elapsed: elapsed.map(hundredths), names: names.to_vec() };
+    if let Some(last) = scans.first_mut().filter(|last| same_clock_minute(&last.at, now)) {
+        let Some(merged) = fill_unclear(&last.names, &record.names) else { return Recorded::Skipped };
+        last.names = merged;
+        return Recorded::Filled;
     }
     if !readable(&record.names).is_empty() {
-        if let Some(at) = scans.iter().position(|s| same_recording(&record.names, &s.names)) {
+        if let Some(at) = scans.iter().position(|scan| same_recording(&record.names, &scan.names)) {
             scans.remove(at);
             scans.insert(0, record);
             *scans = collapse(std::mem::take(scans));
-            return "refreshed";
+            return Recorded::Refreshed;
         }
     }
     scans.insert(0, record);
     scans.truncate(MAX_SCANS);
-    "added"
+    Recorded::Added
+}
+
+/// Seconds to two decimals, from the number's exact digits: 1.005 is a little under, so 1.0.
+fn hundredths(seconds: f64) -> f64 {
+    format!("{seconds:.2}").parse().unwrap_or(seconds)
 }

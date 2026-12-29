@@ -1,11 +1,10 @@
-//! The computer in one line (diagnostics.machine_line, screens_line, power_note, CpuWindow), from facts
-//! `win::machine` reads on Windows.
+//! The computer in one line, from facts `win::machine` reads on Windows.
 
-/// What the computer is, as the log says it at each start. On Windows each field is read as Python reads it:
+/// What the computer is, as the log says it at each start. Where each field comes from on Windows:
 /// `cpu` HKLM ProcessorNameString (else the processor's identifier), `threads` the logical CPUs, the memory
 /// from GlobalMemoryStatusEx in GiB, `gpus` EnumDisplayDevices' names without repeats, `product` and
 /// `display_version` from HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion, `build` the build number and
-/// `version` "major.minor.build" (platform.version()), `power` [`power_note`]'s words.
+/// `version` "major.minor.build", `power` [`power_note`]'s words.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Machine {
     pub cpu: String,
@@ -21,7 +20,7 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// What Python says off Windows: no registry, no memory, no GPUs, the logical CPU count.
+    /// Off Windows: no registry, no memory, no GPUs, the logical CPU count.
     pub fn fallback() -> Machine {
         Machine {
             threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
@@ -51,7 +50,7 @@ impl Machine {
     }
 }
 
-/// power_note from GetSystemPowerStatus's ACLineStatus, BatteryLifePercent and SystemStatusFlag:
+/// The power words, from GetSystemPowerStatus's ACLineStatus, BatteryLifePercent and SystemStatusFlag:
 /// "on battery 57%", "battery saver", both, or "" when plugged in or a desktop.
 pub fn power_note(ac_line_status: u8, battery_percent: u8, system_status_flag: u8) -> String {
     let mut notes = Vec::new();
@@ -64,7 +63,7 @@ pub fn power_note(ac_line_status: u8, battery_percent: u8, system_status_flag: u
     notes.join(", ")
 }
 
-/// One screen as Qt gives it: its size in logical pixels and its device pixel ratio (1.5 at 150%).
+/// One screen: its size in logical pixels and its device pixel ratio (1.5 at 150%).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Screen {
     pub width: f64,
@@ -87,7 +86,7 @@ pub struct SystemTimes {
     pub user: u64,
 }
 
-/// CpuWindow.numbers: (whole computer, this app) busy percent between two readings, or None when Windows
+/// (whole computer, this app) busy percent between two readings, or None when Windows
 /// does not say. `own_seconds` is this process's CPU time spent between them, `wall_seconds` the time between.
 pub fn cpu_numbers(before: Option<SystemTimes>, after: Option<SystemTimes>, own_seconds: f64, wall_seconds: f64, cpus: usize) -> Option<(f64, f64)> {
     let (before, after) = (before?, after?);
@@ -100,7 +99,7 @@ pub fn cpu_numbers(before: Option<SystemTimes>, after: Option<SystemTimes>, own_
     Some((100.0 * (total - idle) as f64 / total as f64, own))
 }
 
-/// CpuWindow.stop: "CPU 85% (this app 20%)", or "" when Windows does not say.
+/// "CPU 85% (this app 20%)", or "" when Windows does not say.
 pub fn cpu_text(numbers: Option<(f64, f64)>) -> String {
     numbers.map_or_else(String::new, |(busy, own)| format!("CPU {busy:.0}% (this app {own:.0}%)"))
 }

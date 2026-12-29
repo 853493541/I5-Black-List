@@ -63,7 +63,7 @@ def _old_files(folder: Path) -> None:
  {"name": "示例坏人...", "reasons": ["炸房", "演戏", "挂机"], "note": "开局就走", "added_at": "2026-01-02T03:04:05+00:00"},
  {"name": "Bad Guy", "tags": ["贴脸"], "reason": "  场外 报点 ", "added_at": "2026-01-03T00:00:00+00:00"},
  {"name": "。。。", "tags": []},
- {"name": 12345, "tags": "场外"}
+ {"name": 12345, "tags": ["场外"]}
 ]}""", bom=True)
     _write(folder / "likes.json", """{"likes": [
  {"name": "心动小鹿", "nickname": "  小  鹿 ", "reason": "好人", "added_at": "2026-02-01T00:00:00+00:00", "theme": "champagne"},
@@ -74,9 +74,9 @@ def _old_files(folder: Path) -> None:
 "combos": [{"names": ["心动小鹿", "心动星星"], "scenes": ["lace"]}, {"names": ["心动小鹿", "心动小鹿"]}],
 "me": {"scenes": ["neon"], "random": false}}""")
     _write(folder / "settings.json", """{"hotkey": "Ctrl+Alt+F11", "effect_hotkey": "Ctrl+S", "auto_capture": true,
- "panel_pos": [10, "20"], "window_size": [800, 700], "theme": "紫色", "appearance": "dark", "player_name": "心动星星…",
+ "panel_pos": [10, 20], "window_size": [800, 700], "theme": "紫色", "appearance": "dark", "player_name": "心动星星…",
  "custom_tags": ["演戏", "其他", "a,b"], "hidden_tags": ["挂机", "nope"], "column_order": [1, 0, 2, 3],
- "column_widths": [100, "150", 300, 2001], "sound_volume": 47, "love_scene": "off", "love_music": "off",
+ "column_widths": [100, 150, 300, 2001], "sound_volume": 47, "love_scene": "off", "love_music": "off",
  "scene_sounds": {"champagne": {"volume": 80, "file": "angel-1.wav", "name": "歌.mp3", "start": 1, "length": 2.5},
                   "ice": {"volume": 3}, "lace": {"volume": 100}},
  "quick_scene": "champagne", "stream_mode": "key", "consented": ["auto", "full", "x"], "safe_mode": false,
@@ -86,7 +86,7 @@ def _old_files(folder: Path) -> None:
   {"seat": 1, "name": "心动小鹿"}, {"seat": 2, "name": "示例坏人", "unclear": false}, {"seat": 3, "name": "", "unclear": true}]},
  {"at": "2026-11-17T19:00:00+00:00", "elapsed": 2, "names": [
   {"seat": 1, "name": "心动小鹿"}, {"seat": 2, "name": "示例坏人"}]},
- {"at": "2026-11-16T19:00:00+00:00", "elapsed": null, "names": [{"seat": "4", "name": "心动星星"}]}
+ {"at": "2026-11-16T19:00:00+00:00", "elapsed": null, "names": [{"seat": 4, "name": "心动星星"}]}
 ]}""")
     sounds = folder / "custom_sounds"
     sounds.mkdir(parents=True, exist_ok=True)

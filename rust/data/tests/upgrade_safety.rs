@@ -4,6 +4,7 @@
 //! copy is made once, byte for byte, and nothing prunes or clears it. An update never reaches the data folder.
 
 use chrono::{DateTime, NaiveDate};
+use data::store::settings::Theme;
 use data::store::{pre2, Clock, Store};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -17,7 +18,7 @@ fn clock() -> Clock {
 
 fn write_json(path: &Path, value: &Value) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    // json.dumps(ensure_ascii=False, indent=2), as storage._atomic_write saves.
+    // Two spaces a level, as v1.0.1 saves.
     fs::write(path, serde_json::to_string_pretty(value).unwrap()).unwrap();
 }
 
@@ -116,7 +117,7 @@ fn names<T>(items: &[T], name: impl Fn(&T) -> String) -> Vec<String> {
 
 fn assert_seeded(store: &Store) {
     assert_eq!(names(&store.entries, |e| e.name.clone()), ["示例坏人", "路过的捣蛋鬼", "夜猫子"]);
-    // In the catalog's order, as storage.order_tags puts them at open.
+    // In the catalog's order, as the store puts them at open.
     assert_eq!(store.entries[1].tags, ["挂机", "场外"]);
     assert_eq!(store.entries[0].reason, "开局就退，三把了");
     assert_eq!(names(&store.likes, |l| l.name.clone()), ["心动小鹿", "心动星星"]);
@@ -140,7 +141,7 @@ fn a_v101_folder_opens_whole_and_saves_back_without_losing_anything() {
     let store = Store::open(Some(work.path().to_path_buf()), clock());
     assert_eq!(store.load_warning, "");
     assert_seeded(&store);
-    let saved = store.settings.to_value();
+    let saved = serde_json::to_value(&store.settings).unwrap();
     let original: Value = serde_json::from_slice(&before["settings.json"]).unwrap();
     for (key, value) in original.as_object().unwrap() {
         assert_eq!(saved.get(key), Some(value), "setting {key}");
@@ -160,7 +161,7 @@ fn a_v101_folder_opens_whole_and_saves_back_without_losing_anything() {
     }
     let again = Store::open(Some(work.path().to_path_buf()), clock());
     assert_seeded(&again);
-    assert_eq!(again.settings.to_value(), saved);
+    assert_eq!(serde_json::to_value(&again.settings).unwrap(), saved);
     // Today's copy is the list as v1.0.1 left it.
     assert_eq!(after["backups/blacklist-2026-12-02.json"], before["blacklist.json"]);
 }
@@ -180,7 +181,7 @@ fn a_bom_as_notepad_saves_it_reads_the_same() {
     assert_eq!(store.settings.player_name, "测试主播");
 }
 
-/// storage.py keeps no copy of settings.json: a broken one is set aside whole and the settings start over, the lists,
+/// There is no backup of settings.json: a broken one is set aside whole and the settings start over, the lists,
 /// the player's sound and every backup kept.
 #[test]
 fn a_truncated_settings_file_is_kept_aside_and_the_lists_stay() {
@@ -194,8 +195,8 @@ fn a_truncated_settings_file_is_kept_aside_and_the_lists_stay() {
     assert_eq!(store.load_warning, "设置文件坏了，已备份，先用默认设置");
     assert_lists_kept(&store);
     assert_eq!(fs::read(work.path().join("settings.unreadable-20261202-093005.json")).unwrap(), &whole[..whole.len() / 2]);
-    // The uploaded song is back in its 场景, as storage.py lists it again from the folder.
-    let sounds = store.settings.to_value()["scene_sounds"].clone();
+    // The uploaded song is back in its 场景, listed again from the folder.
+    let sounds = serde_json::to_value(&store.settings).unwrap()["scene_sounds"].clone();
     assert_eq!(sounds["fluffy"]["songs"][0]["file"], "fluffy-1.wav", "{sounds}");
     store.save_settings().unwrap();
     store.save_entries().unwrap();
@@ -215,7 +216,7 @@ fn a_half_written_settings_tmp_is_never_read() {
     fs::write(work.path().join("settings.json.tmp"), "{\"hotkey\": \"Alt+").unwrap();
     let store = Store::open(Some(work.path().to_path_buf()), clock());
     assert_eq!(store.load_warning, "");
-    assert_eq!((store.settings.hotkey.as_str(), store.settings.theme.as_str()), ("Alt+F11", "紫色"));
+    assert_eq!((store.settings.hotkey.as_str(), store.settings.theme), ("Alt+F11", Theme::Purple));
     assert_seeded(&store);
 }
 

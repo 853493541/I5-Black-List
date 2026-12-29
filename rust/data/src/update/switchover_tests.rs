@@ -157,7 +157,7 @@ fn a_release_file_under_another_case_is_kept() {
     assert!(!root.join("blacklist_detect/ui.py").exists(), "the Python app still goes");
 }
 
-/// v1.0.1's model copy as ocr_engine.paddle_safe_dir leaves it under base (one folder per model, .cache left out).
+/// v1.0.1's model copy as it leaves it under base (one folder per model, .cache left out).
 fn v1_copy(base: &Path) {
     put(base, "BlackListDetect/models/PP-OCRv5_mobile_det/inference.pdiparams", "det weights");
     put(base, "BlackListDetect/models/PP-OCRv5_mobile_det/inference.yml", "det");

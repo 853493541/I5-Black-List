@@ -1,11 +1,11 @@
-//! The real `Http` (updater.py's requests session): ureq over rustls, the app's User-Agent and timeouts.
+//! The real `Http`: ureq over rustls, the app's User-Agent and timeouts.
 
 use std::io::Read as _;
 use std::time::Duration;
 
 use super::fetch::{Http, HttpError, Response};
 
-/// updater.TIMEOUT: 5 s to connect, 15 s between bytes.
+/// How long to wait for a connection, and for the next bytes of an answer.
 pub const CONNECT: Duration = Duration::from_secs(5);
 pub const BETWEEN_BYTES: Duration = Duration::from_secs(15);
 /// The body is read this much at a time.
@@ -17,8 +17,8 @@ pub struct Net {
     direct: Option<(ureq::Agent, Bypass)>,
 }
 
-/// Where the proxy is not used (requests' should_bypass_proxies): NO_PROXY, and with Windows' own proxy the list
-/// Internet Settings keep beside it (ProxyOverride, urllib's proxy_bypass_registry).
+/// Where the proxy is not used: NO_PROXY, and with Windows' own proxy the list
+/// Internet Settings keep beside it (ProxyOverride).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Bypass {
     pub no_proxy: Option<String>,
@@ -31,9 +31,9 @@ impl Net {
         Net::built(version, None, Bypass::default())
     }
 
-    /// As requests does on Windows (urllib.getproxies): the proxy the environment names (HTTPS_PROXY, ALL_PROXY,
-    /// HTTP_PROXY), else `system`, Windows' own proxy (Internet Settings: Clash, v2rayN or a company's), else none.
-    /// Hosts NO_PROXY names go straight to the server, and with Windows' proxy those `system_bypass` names too.
+    /// Through the proxy the environment names (HTTPS_PROXY, ALL_PROXY, HTTP_PROXY), else `system`,
+    /// Windows' own proxy (Internet Settings: Clash, v2rayN or a company's), else none. Hosts NO_PROXY
+    /// names go straight to the server, and with Windows' proxy those `system_bypass` names too.
     pub fn with_proxy(version: &str, system: Option<&str>, system_bypass: Option<&str>) -> Net {
         let get = |name: &str| std::env::var(name).ok();
         let from_env = env_proxy(&get);
@@ -74,7 +74,7 @@ impl Net {
     }
 }
 
-/// The variables requests reads a proxy for an https address from, in its order.
+/// The variables a proxy for an https address is read from, the first one set wins.
 const PROXY_VARS: [&str; 6] = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"];
 
 /// The first of names set to something other than blanks, trimmed.
@@ -119,7 +119,7 @@ fn host_of(url: &str) -> Option<(String, Option<u16>)> {
     (!host.is_empty()).then(|| (host.to_ascii_lowercase(), port.and_then(|port| port.parse().ok())))
 }
 
-/// NO_PROXY as requests reads it: names split by commas; `*` is every host; `example.com` (or `.example.com`,
+/// NO_PROXY: names split by commas; `*` is every host; `example.com` (or `.example.com`,
 /// `*.example.com`) is that host and every host under it; `host:port` only on that port; an IPv4 range like
 /// `10.0.0.0/8` the addresses in it.
 fn no_proxy_names(list: &str, host: &str, port: Option<u16>) -> bool {
@@ -150,7 +150,7 @@ fn no_proxy_names(list: &str, host: &str, port: Option<u16>) -> bool {
     })
 }
 
-/// Internet Settings' ProxyOverride as urllib reads it: names split by semicolons, `*` and `?` as wildcards, case
+/// Internet Settings' ProxyOverride: names split by semicolons, `*` and `?` as wildcards, case
 /// ignored, and `<local>` for every host without a dot.
 fn override_names(list: &str, host: &str) -> bool {
     list.split(';').map(|name| name.trim().to_ascii_lowercase()).filter(|name| !name.is_empty()).any(|name| {
@@ -169,8 +169,8 @@ fn wildcard(pattern: &[u8], text: &[u8]) -> bool {
     }
 }
 
-/// Windows' proxy from Internet Settings (`ProxyEnable`, `ProxyServer`) as an address ureq takes, as urllib's
-/// getproxies_registry reads it: "host:port" for every protocol, or "http=host:port;https=host:port", where the
+/// Windows' proxy from Internet Settings (`ProxyEnable`, `ProxyServer`) as an address ureq takes:
+/// "host:port" for every protocol, or "http=host:port;https=host:port", where the
 /// https one is used for the update's https addresses. None when it is off, empty, or only SOCKS.
 pub fn system_proxy(enabled: bool, server: &str) -> Option<String> {
     if !enabled {
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_bypass_list_names_hosts_as_urllib_reads_it() {
+    fn windows_bypass_list_takes_wildcards_and_local() {
         let skips = |list: &str, url: &str| Bypass { no_proxy: None, system: Some(list.into()) }.skips(url);
         let list = "localhost;127.*;*.corp.example;<local>";
         assert!(skips(list, "http://127.0.0.1:8765/v.json"));
@@ -270,7 +270,7 @@ mod tests {
     }
 
     /// A proxy that is not there (port 9 refuses at once) and a server on this PC: a host the bypass lists name
-    /// goes straight to it, every other host still through the proxy (requests' should_bypass_proxies).
+    /// goes straight to it, every other host still through the proxy.
     #[test]
     fn a_host_the_bypass_list_names_goes_straight_to_its_server() {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

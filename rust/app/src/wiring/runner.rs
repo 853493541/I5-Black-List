@@ -237,7 +237,7 @@ impl Runner {
                 self.log.info("Hotkey: 场景 pressed.");
                 let (scene, stream) = {
                     let settings = &self.store.borrow().settings;
-                    (settings.quick_scene.clone(), !settings.stream_mode.is_empty())
+                    (settings.quick_scene.clone(), settings.stream_mode)
                 };
                 self.flow.quick_play(&scene, || quick_place(stream), seconds);
             }
@@ -255,7 +255,7 @@ impl Runner {
         self.flow.ports.scenes.tick();
         self.flow.scenes_ticked();
         {
-            let stream = !self.store.borrow().settings.stream_mode.is_empty();
+            let stream = self.store.borrow().settings.stream_mode;
             self.flow.warm_ahead_when_due(seconds, || quick_place(stream).0);
         }
         for note in self.flow.ports.scenes.notes() {

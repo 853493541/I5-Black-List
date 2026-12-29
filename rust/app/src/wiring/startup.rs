@@ -266,7 +266,7 @@ pub fn settings_line(store: &Store) -> String {
         s.hotkey,
         if s.auto_capture { "自动" } else { "手动" },
         if s.safe_mode { "基础模式" } else { "完整模式" },
-        if s.stream_mode.is_empty() { "off" } else { "on" },
+        if s.stream_mode { "on" } else { "off" },
         if s.sound_muted { "muted" } else { "on" },
         s.close_to_tray,
     )

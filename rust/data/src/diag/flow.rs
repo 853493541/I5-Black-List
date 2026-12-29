@@ -1,4 +1,4 @@
-//! FlowTest: 环境测试's timings and its report (diagnostics.FlowTest), word for word.
+//! FlowTest: 环境测试's timings and its report.
 
 /// What the bundled sample lobby says, seat by seat: made-up names, read right on a working PC.
 pub const SAMPLE_NAMES: [&str; 12] =
@@ -20,22 +20,8 @@ fn words(key: &str) -> &str {
 }
 
 fn total(run: &[(String, f64)]) -> f64 {
-    py_sum(run.iter().map(|(_, v)| *v))
-}
-
-/// Python's sum() of floats (3.12 and later): Neumaier's compensated sum, so 0.04 + 0.1 + 1.0 is 1.14 as
-/// Python prints it, not 1.1400000000000001.
-pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
-    let (mut sum, mut c) = (0.0_f64, 0.0_f64);
-    for x in values {
-        let t = sum + x;
-        c += if sum.abs() >= x.abs() { (sum - t) + x } else { (x - t) + sum };
-        sum = t;
-    }
-    if c != 0.0 && c.is_finite() {
-        sum += c;
-    }
-    sum
+    // Added up from 0.0: sum() gives -0.0 for no steps, which the report would print.
+    run.iter().fold(0.0, |sum, (_, seconds)| sum + seconds)
 }
 
 /// 环境测试's timings: the two ways a check starts, each step, on the sample lobby laid in the real
@@ -130,7 +116,7 @@ impl FlowTest {
         }
         let steps = self.hotkey();
         if !steps.is_empty() && self.verdict() != "正常" {
-            // max() in Python keeps the first of equal values.
+            // The first of equal steps.
             let slowest = steps.iter().skip(1).fold(&steps[0], |best, step| if step.1 > best.1 { step } else { best });
             out.push(format!("最慢的一步是「{}」：{:.1} 秒", words(&slowest.0), slowest.1));
         }

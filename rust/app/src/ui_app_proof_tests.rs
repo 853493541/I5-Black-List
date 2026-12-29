@@ -115,7 +115,7 @@ fn gap_proof_pictures() {
 
     // A dialog in 深色 (gap 18), and mid-shake after a click outside with something typed (gap 11).
     let shared = store();
-    shared.borrow_mut().settings.appearance = "dark".into();
+    shared.borrow_mut().settings.appearance = Appearance::Dark;
     let ui = MainUi::new(shared, "2.0.0").unwrap();
     step(&ui, UiEvent::List(crate::list::ListAction::Add { tag: String::new() }));
     let current = ui.current.borrow();

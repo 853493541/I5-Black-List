@@ -6,7 +6,7 @@ One Cargo workspace for the Rust version of the app, shipped as one release (doc
 |---|---|
 | ocr | lobby reading on ONNX Runtime: detection, recognition, CTC; must match blacklist_detect/onnx_ocr.py exactly |
 | lobby | layout.py and match.py: the lobby, its name boxes, matching names to the lists |
-| data | the lists, settings, 嘉宾, import, backups, logs, updater, in the Python app's exact file formats |
+| data | the lists, settings, 嘉宾, import, backups, logs, updater, in v1.0.1's file formats |
 | win | Windows only: capture, hotkeys, single instance, tray, autostart, overlay |
 | scenes | the 嘉宾 scenes |
 

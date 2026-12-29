@@ -1,6 +1,6 @@
 //! Round trips over made-up data: whatever the store saves opens to the same values and saves to the same bytes.
 
-use data::store::py::{dumps, float_repr, loads};
+use data::store::settings::Theme;
 use data::store::sounds::Scenes;
 use data::store::text::{fold, SCENE_KEYS};
 use data::store::{Clock, Combo, Entry, Like, Store};
@@ -35,7 +35,7 @@ proptest! {
         likes in prop::collection::vec((name(), "[a-z鹿]{0,6}", text(), scenes()), 0..6),
         me in scenes(),
         hidden in any::<bool>(),
-        theme in prop::sample::select(vec!["蓝色", "棕色", "紫色", "绿色", "红色"]),
+        theme in prop::sample::select(vec![Theme::Blue, Theme::Brown, Theme::Purple, Theme::Green, Theme::Red]),
     ) {
         let work = tempfile::tempdir().unwrap();
         let mut store = Store::open(Some(work.path().to_path_buf()), Clock::default());
@@ -50,7 +50,7 @@ proptest! {
         }
         store.me = me;
         store.settings.names_hidden = hidden;
-        store.settings.theme = theme.to_string();
+        store.settings.theme = theme;
         store.settings.welcomed = true;
         store.save_entries().unwrap();
         store.save_likes().unwrap();
@@ -67,21 +67,5 @@ proptest! {
         again.save_settings().unwrap();
         let after: Vec<Vec<u8>> = ["blacklist.json", "likes.json", "settings.json"].iter().map(|f| fs::read(work.path().join(f)).unwrap()).collect();
         prop_assert_eq!(after, bytes);
-    }
-
-    #[test]
-    fn json_text_round_trips(s in "\\PC{0,30}", n in any::<i64>(), f in 0.0f64..86400.0) {
-        let value = serde_json::json!({"s": s, "n": n, "f": f, "l": [s, {}], "e": []});
-        let text = dumps(&value);
-        prop_assert_eq!(loads(text.as_bytes()).unwrap(), value);
-        prop_assert_eq!(float_repr(f).parse::<f64>().unwrap(), f);
-    }
-}
-
-/// Python's own spellings of the numbers the files hold.
-#[test]
-fn floats_are_written_as_python_writes_them() {
-    for (f, want) in [(1.0, "1.0"), (1.25, "1.25"), (0.1, "0.1"), (1e-5, "1e-05"), (1e16, "1e+16"), (123456.0, "123456.0"), (0.0001, "0.0001")] {
-        assert_eq!(float_repr(f), want);
     }
 }

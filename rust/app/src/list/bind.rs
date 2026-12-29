@@ -254,7 +254,7 @@ impl Page {
         ui.set_count(store.entries.len() as i32);
         ui.set_game_words(store.settings.game_words.len() as i32);
         ui.set_names_hidden(hidden);
-        ui.set_names_locked(!store.settings.stream_mode.is_empty());
+        ui.set_names_locked(store.settings.stream_mode);
         let order = column_order(&store.settings.column_order);
         ui.set_column_order(ModelRc::new(VecModel::from(order.iter().map(|&c| c as i32).collect::<Vec<_>>())));
         ui.set_widths(ModelRc::new(VecModel::from(widths.iter().map(|&w| w as f32).collect::<Vec<_>>())));

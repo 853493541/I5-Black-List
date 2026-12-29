@@ -1,4 +1,4 @@
-//! New versions, from the project's GitHub releases: a port of blacklist_detect/updater.py.
+//! New versions, from the project's GitHub releases.
 //!
 //! version.json names the version, what is new, the update zip's address, size and SHA-256, and the
 //! oldest version the zip can be laid over; version.json.sig is its Ed25519 signature, checked against
@@ -8,19 +8,18 @@
 pub mod fetch;
 pub mod mirrors;
 pub mod net;
-pub mod py;
 pub mod stage;
 pub mod switchover;
 
-use base64::Engine as _;
-use ed25519_dalek::{Signature, VerifyingKey};
-use serde_json::Value;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use ed25519_dalek::{Signature, Verifier as _, VerifyingKey};
+use serde::Deserialize;
 
 pub const REPO: &str = "853493541/I5-Black-List";
 pub const MANIFEST_URL: &str = "https://github.com/853493541/I5-Black-List/releases/latest/download/version.json";
 pub const RELEASES_URL: &str = "https://github.com/853493541/I5-Black-List/releases/latest";
 pub const DOWNLOADS: &str = "https://github.com/853493541/I5-Black-List/releases/download/";
-/// GitHub itself (""), then the proxies, in updater.py's order.
+/// GitHub itself (""), then the proxies, in the order they are tried.
 pub const MIRRORS: [&str; 7] = [
     "",
     "https://gh-proxy.org/",
@@ -31,11 +30,11 @@ pub const MIRRORS: [&str; 7] = [
     "https://wget.la/",
 ];
 pub const MIRROR_FILE: &str = "mirrors.json";
-/// The public half of the release key (updater.PUBLIC_KEY).
+/// The public half of the release key.
 pub const PUBLIC_KEY: &str = "N4neQZQZcRKxH5DP/85SZr1cCq3s2sMaZFzG3lCiO14=";
 pub const MAX_SIZE: i64 = 100_000_000;
 
-/// Something went wrong; the message is for the player, word for word as updater.py says it.
+/// Something went wrong; the message is for the player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateError {
     /// 读不到更新信息，等会儿再试
@@ -50,7 +49,7 @@ pub enum UpdateError {
     Incomplete,
     /// 更新包坏了，再试一次
     Broken,
-    /// A file error Python would not have caught (it raises OSError out of the updater).
+    /// A file on this computer that could not be written or cleared: what Windows said.
     Io(String),
 }
 
@@ -98,13 +97,9 @@ impl Release {
 }
 
 /// v0.4.0 -> [0, 4, 0]. Anything unreadable is empty, and sorts first.
-pub fn parse_version(text: &str) -> Vec<i64> {
-    py::strip(text)
-        .trim_start_matches(['v', 'V'])
-        .split('.')
-        .map(py::parse_int)
-        .collect::<Option<Vec<_>>>()
-        .unwrap_or_default()
+pub fn parse_version(text: &str) -> Vec<u64> {
+    let numbers = text.trim().trim_start_matches(['v', 'V']).split('.').map(|part| part.parse().ok());
+    numbers.collect::<Option<_>>().unwrap_or_default()
 }
 
 /// True when signature (base64) is the release key's signature of manifest; key None means PUBLIC_KEY.
@@ -113,20 +108,37 @@ pub fn verify(manifest: &[u8], signature: &str, key: Option<&str>) -> bool {
     if key.is_empty() {
         return false;
     }
-    let (Some(key), Some(signature)) = (py::b64decode(key), py::b64decode(py::strip(signature))) else {
+    let (Ok(key), Ok(signature)) = (STANDARD.decode(key), STANDARD.decode(signature.trim())) else {
         return false;
     };
     let (Ok(key), Ok(signature)) = (<[u8; 32]>::try_from(key), Signature::from_slice(&signature)) else {
         return false;
     };
-    // Cofactorless, canonical S: the check OpenSSL makes for Python's cryptography.
-    use ed25519_dalek::Verifier as _;
     VerifyingKey::from_bytes(&key).is_ok_and(|key| key.verify(manifest, &signature).is_ok())
+}
+
+/// version.json as written by the release script; anything of another type is refused.
+#[derive(Deserialize)]
+struct Manifest {
+    version: String,
+    base: Option<String>,
+    #[serde(default)]
+    notes: Vec<String>,
+    #[serde(default)]
+    mirrors: Vec<String>,
+    update: Package,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    url: String,
+    sha256: String,
+    size: i64,
 }
 
 /// version.json as a Release. Only zips from this project's releases are accepted.
 pub fn read_manifest(manifest: &[u8]) -> Result<Release, UpdateError> {
-    let release = parse_manifest(manifest).ok_or(UpdateError::Unreadable)?;
+    let release = parse_manifest(manifest).map_err(|_| UpdateError::Unreadable)?;
     if !release.url.starts_with(DOWNLOADS) || parse_version(&release.version).is_empty() {
         return Err(UpdateError::Unreadable);
     }
@@ -136,27 +148,21 @@ pub fn read_manifest(manifest: &[u8]) -> Result<Release, UpdateError> {
     Ok(release)
 }
 
-fn parse_manifest(manifest: &[u8]) -> Option<Release> {
-    let data: Value = serde_json::from_str(std::str::from_utf8(manifest).ok()?).ok()?;
-    let data = data.as_object()?;
-    let update = data.get("update")?.as_object()?;
-    let version = py::str_of(data.get("version")?)?;
-    let strings = |key: &str| -> Option<Vec<String>> {
-        data.get(key).map_or(Some(Vec::new()), |value| py::iter_of(value)?.iter().map(py::str_of).collect())
-    };
-    Some(Release {
-        url: py::str_of(update.get("url")?)?,
-        sha256: py::str_of(update.get("sha256")?)?.to_lowercase(),
-        size: py::int_of(update.get("size")?)?,
-        base: py::str_of(data.get("base").unwrap_or(data.get("version")?))?,
-        notes: strings("notes")?,
-        mirrors: strings("mirrors")?.into_iter().filter(|item| good_mirror(item)).collect(),
+fn parse_manifest(manifest: &[u8]) -> serde_json::Result<Release> {
+    let Manifest { version, base, notes, mirrors, update } = serde_json::from_slice(manifest)?;
+    Ok(Release {
+        base: base.unwrap_or_else(|| version.clone()),
         version,
+        url: update.url,
+        sha256: update.sha256.to_lowercase(),
+        size: update.size,
+        notes,
         mirror: String::new(),
+        mirrors: mirrors.into_iter().filter(|item| good_mirror(item)).collect(),
     })
 }
 
-/// An https address ending in /, nothing else (updater._MIRROR): a GitHub address is put right after it.
+/// An https address ending in /, nothing else: a GitHub address is put right after it.
 pub fn good_mirror(prefix: &str) -> bool {
     if prefix.is_empty() {
         return true;
@@ -185,9 +191,4 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// base64 for tests and tools: the standard alphabet with padding, as Python's b64encode.
-pub fn b64encode(data: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(data)
 }

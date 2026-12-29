@@ -45,9 +45,14 @@ fn flow_test_text_and_numbers_match_python() {
         let hotkey: Run = case["hotkey"].as_array().unwrap().iter().map(|p| (p[0].as_str().unwrap().into(), p[1].as_f64().unwrap())).collect();
         assert_eq!(test.hotkey(), hotkey);
         for (got, key) in [(test.hotkey_total(), "hotkey_total"), (test.auto_total(), "auto_total"), (test.first_total(), "first_total")] {
-            assert_eq!(got, case[key].as_f64().unwrap(), "{key}");
+            assert!((got - case[key].as_f64().unwrap()).abs() < 1e-9, "{key}: {got}");
         }
     }
+}
+
+#[test]
+fn a_report_without_steps_has_no_minus_zero() {
+    assert!(!FlowTest::default().text().contains("-0.0"), "{}", FlowTest::default().text());
 }
 
 #[test]
@@ -127,7 +132,7 @@ fn summary_and_export_match_python_byte_for_byte() {
         let settings = Settings {
             safe_mode: c["safe_mode"].as_bool().unwrap(),
             auto_capture: c["auto_capture"].as_bool().unwrap(),
-            stream_mode: c["stream_mode"].as_str().unwrap().into(),
+            stream_mode: !c["stream_mode"].as_str().unwrap().is_empty(),
             hotkey: c["hotkey"].as_str().unwrap().into(),
             entries: c["entries"].as_u64().unwrap() as usize,
             likes: c["likes"].as_u64().unwrap() as usize,

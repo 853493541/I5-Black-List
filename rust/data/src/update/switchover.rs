@@ -121,7 +121,7 @@ fn sweep(root: &Path, folder: &Path, keep: &HashSet<String>, done: &mut Cleaned)
     empty
 }
 
-/// Where v1.0.1 kept its own copy of the OCR models (ocr_engine.paddle_safe_dir): Paddle could not open a path with
+/// Where v1.0.1 kept its own copy of the OCR models: Paddle could not open a path with
 /// Chinese characters, so when the release folder had them and no ASCII short name, v1.0.1 copied its models once to
 /// <base>\BlackListDetect\models\<model>, base %LOCALAPPDATA% (else %PROGRAMDATA%). The Rust app reads its models from
 /// blacklist_detect\ocr\ wherever the folder is, so after the switch that copy (about 99 MB) only takes room.

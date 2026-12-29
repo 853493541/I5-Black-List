@@ -2,6 +2,7 @@
 
 mod common;
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use data::update::{self, fetch, mirrors, stage, MIRROR_FILE};
 use serde_json::Value;
 
@@ -9,10 +10,20 @@ fn strings(value: &Value) -> Vec<String> {
     value.as_array().unwrap().iter().map(|item| item.as_str().unwrap().to_string()).collect()
 }
 
+/// A JSON file the updater keeps, None when there is none. Only what it says counts, not its spacing.
+fn saved(path: &std::path::Path) -> Option<Value> {
+    std::fs::read(path).ok().map(|bytes| serde_json::from_slice(&bytes).unwrap())
+}
+
+/// The same from the golden file, where it is the text the Python app wrote.
+fn written(text: &Value) -> Option<Value> {
+    text.as_str().map(|text| serde_json::from_str(text).unwrap())
+}
+
 #[test]
 fn versions_compare_as_in_python() {
     for (text, want) in common::golden()["versions"].as_object().unwrap() {
-        let want: Vec<i64> = want.as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect();
+        let want: Vec<u64> = want.as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).collect();
         assert_eq!(update::parse_version(text), want, "{text:?}");
     }
 }
@@ -47,7 +58,7 @@ fn the_route_is_remembered_as_in_python() {
             std::fs::write(&path, text).unwrap();
         }
         mirrors::remember(folder.path(), case["preferred"].as_str().unwrap(), &strings(&case["listed"]));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), case["after"].as_str().unwrap(), "{:?}", case["before"]);
+        assert_eq!(saved(&path), written(&case["after"]), "{:?}", case["before"]);
     }
 }
 
@@ -96,11 +107,11 @@ fn the_published_v1_0_1_is_signed_by_the_release_key() {
         tampered[at] ^= 1;
         assert!(!update::verify(&tampered, &signature, None), "byte {at}");
     }
-    let bytes = update::py::b64decode(&signature).unwrap();
+    let bytes = STANDARD.decode(signature.trim()).unwrap();
     for at in [0, 31, 32, 63] {
         let mut forged = bytes.clone();
         forged[at] ^= 0x80;
-        assert!(!update::verify(&manifest, &update::b64encode(&forged), None), "signature byte {at}");
+        assert!(!update::verify(&manifest, &STANDARD.encode(&forged), None), "signature byte {at}");
     }
 }
 
@@ -126,8 +137,7 @@ fn a_whole_fetch_goes_as_in_python() {
             Err(error) => assert_eq!(Some(error.message()), case["error"].as_str(), "{name}"),
         }
         assert_eq!(pages.asked, strings(&case["asked"]), "{name}");
-        let after = std::fs::read_to_string(folder.path().join(MIRROR_FILE)).ok();
-        assert_eq!(after.as_deref(), case["after"].as_str(), "{name}");
+        assert_eq!(saved(&folder.path().join(MIRROR_FILE)), written(&case["after"]), "{name}");
     }
 }
 
@@ -137,7 +147,6 @@ fn restarts_are_counted_as_in_python() {
     for case in common::golden()["restarts"].as_array().unwrap() {
         let ok = stage::note_restart(Some(folder.path()), case["version"].as_str().unwrap(), case["now"].as_f64().unwrap());
         assert_eq!(ok, case["ok"].as_bool().unwrap(), "{case}");
-        let file = std::fs::read_to_string(folder.path().join(stage::TRIES)).unwrap();
-        assert_eq!(file, case["file"].as_str().unwrap());
+        assert_eq!(saved(&folder.path().join(stage::TRIES)), written(&case["file"]));
     }
 }

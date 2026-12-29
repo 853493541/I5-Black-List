@@ -1,4 +1,4 @@
-//! The log file beside the settings: a port of blacklist_detect/logs.py.
+//! The log files, in logs\ beside the settings.
 //!
 //! Each line is one event: `2026-10-13 17:43:23.317 INFO    ui     Check 12 …`. Lines after the first of
 //! one event are indented by four spaces. Player names are never written whole (masked). app.log rolls
@@ -15,7 +15,7 @@ pub const BACKUPS: u32 = 4;
 pub const CRASH_MAX: u64 = 512_000;
 pub const CRASH_KEEP: usize = 256_000;
 const RUNNING: &str = "running";
-/// What Python's text mode writes for "\n": the app's log on Windows has CRLF lines.
+/// A line's end in the files: CRLF on Windows, as Notepad and every Windows tool expect.
 pub const NEWLINE: &str = if cfg!(windows) { "\r\n" } else { "\n" };
 
 /// A player's name for the log: the first character, then a * for each one after it.
@@ -36,8 +36,8 @@ pub fn where_of(thread: &str) -> String {
     }
 }
 
-/// One event as logs._Format writes it: `%(asctime)s.%(msecs)03d %(levelname)-7s %(where)-6s %(message)s`,
-/// with every line after the first indented. `time` is local time, `message` holds any traceback.
+/// One event: time to the millisecond, level (7 wide), where it came from (6 wide), message, with every line
+/// after the first indented. `time` is local time, `message` holds any stack.
 pub fn format_line(time: chrono::NaiveDateTime, level: &str, thread: &str, message: &str) -> String {
     let millis = time.and_utc().timestamp_subsec_millis();
     let line = format!("{}.{millis:03} {level:<7} {:<6} {message}", time.format("%Y-%m-%d %H:%M:%S"), where_of(thread));
@@ -49,7 +49,7 @@ pub fn log_dir(root: &Path) -> PathBuf {
     root.join("logs")
 }
 
-/// app.log with RotatingFileHandler's rollover: before a line that would take the file to max_bytes,
+/// app.log and its older parts: before a line that would take the file to max_bytes,
 /// app.log.3 → .4 … app.log → app.log.1; an empty file never rolls over.
 pub struct RotatingLog {
     pub path: PathBuf,
@@ -66,7 +66,7 @@ impl RotatingLog {
     pub fn write(&self, line: &str) -> std::io::Result<()> {
         let text = format!("{line}\n").replace('\n', NEWLINE);
         let pos = std::fs::metadata(&self.path).map(|meta| meta.len()).unwrap_or(0);
-        // Python compares the bytes so far with the line's length in characters, newline as one.
+        // The line counts in characters, so a file of Chinese text can end a little past max_bytes.
         let length = line.chars().count() as u64 + 1;
         if self.max_bytes > 0 && pos > 0 && pos + length >= self.max_bytes && self.path.is_file() {
             self.roll()?;
@@ -126,7 +126,7 @@ pub fn mark_closed(root: &Path) {
     let _ = std::fs::remove_file(log_dir(root).join(RUNNING));
 }
 
-/// What the last run's crash left in the running note (crashed()); read it before mark_running() clears it.
+/// What the last run's crash left in the running note (see [`crashed`]); read it before mark_running() clears it.
 pub fn last_crash(root: &Path) -> Option<String> {
     let text = std::fs::read_to_string(log_dir(root).join(RUNNING)).ok()?;
     let text = text.trim();
@@ -142,7 +142,7 @@ pub fn unclean_line(crash: Option<&str>) -> String {
     }
 }
 
-/// A panic, as logs._log_uncaught writes an uncaught error: a CRITICAL line in app.log with the thread's name, its
+/// A panic: a CRITICAL line in app.log with the thread's name, its
 /// stack in crash.log, and, when the main thread panicked (the app ends), the running note keeps what happened so
 /// the next start says it was a crash. `thread` is Rust's name for it ("main" for the main thread).
 pub fn crashed(root: &Path, thread: &str, message: &str, stack: &str) {

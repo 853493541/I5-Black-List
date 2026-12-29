@@ -407,7 +407,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let (watched, stream_pages, mut look) = (runner.clone(), ui.clone(), livehime_look());
     let mut due = stream::Watch::default();
     stream_watch.start(slint::TimerMode::Repeated, Duration::from_millis(50), move || {
-        let on = !watched.borrow().store.borrow().settings.stream_mode.is_empty();
+        let on = watched.borrow().store.borrow().settings.stream_mode;
         let point = watched.borrow().game_point();
         if !due.due(on, point, std::time::Instant::now()) {
             return;

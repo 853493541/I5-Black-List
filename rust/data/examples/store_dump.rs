@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 use data::store::{Clock, Store};
-use serde_json::{json, Map, Value};
+use serde_json::json;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -16,20 +16,14 @@ fn main() {
     };
     let store = Store::open(Some(root.into()), Clock::default());
     let scenes = |s: &data::store::sounds::Scenes| json!([s.keys, s.random]);
-    let sounds: Map<String, Value> = store
-        .settings
-        .scene_sounds
-        .iter()
-        .filter(|(_, e)| !e.is_default())
-        .map(|(key, e)| (key.clone(), e.to_value()))
-        .collect();
+    let sounds: Vec<_> = store.settings.scene_sounds.iter().filter(|(_, sound)| !sound.is_default()).collect();
     let result = json!({
         "warning": store.load_warning,
         "entries": store.entries.iter().map(|e| json!([e.name, e.reason, e.tags, e.added_at])).collect::<Vec<_>>(),
         "likes": store.likes.iter().map(|e| json!([e.name, e.nickname, e.reason, scenes(&e.scenes), e.added_at])).collect::<Vec<_>>(),
         "combos": store.combos.iter().map(|c| json!([c.names, scenes(&c.scenes)])).collect::<Vec<_>>(),
         "me": scenes(&store.me),
-        "scene_sounds": sounds,
+        "scene_sounds": sounds.into_iter().map(|(key, sound)| (key.clone(), json!(sound))).collect::<serde_json::Map<_, _>>(),
         "player_name": store.settings.player_name,
         "quick_scene": store.settings.quick_scene,
     });

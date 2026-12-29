@@ -15,7 +15,7 @@ pub fn golden() -> Value {
 /// A page: a status and a body, or None for a request that does not connect.
 pub type Page = Option<(u16, Vec<u8>)>;
 
-/// The tests' _Session: every address asked is noted; one not in the map is a 404.
+/// Every address asked is noted; one not in the map is a 404.
 #[derive(Default)]
 pub struct Pages {
     pub pages: HashMap<String, Page>,

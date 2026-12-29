@@ -1,4 +1,4 @@
-//! The download, the unpacking and the restart files, as tests/test_updater.py checks them.
+//! The download, the unpacking, and the files kept between starts.
 
 mod common;
 
@@ -180,4 +180,91 @@ fn an_update_packed_with_lzma_unpacks() {
     let weights = std::fs::read(staged.join("blacklist_detect/ocr/rec/inference.onnx")).unwrap();
     assert_eq!(update::sha256_hex(&weights), "a4c77b84930b0eae854d7fa0c22260781ac335f909ccff1618a310699eef8150", "the weights come out whole");
     assert_eq!(std::fs::read_to_string(staged.join("使用说明.txt")).unwrap(), "新的说明");
+}
+
+/// A version.json with one part changed.
+fn manifest(change: impl Fn(&mut serde_json::Value)) -> Vec<u8> {
+    let url = format!("{}v9.0.0/x.zip", update::DOWNLOADS);
+    let mut said = serde_json::json!({"version": "v9.0.0", "update": {"url": url, "sha256": "a".repeat(64), "size": 3}});
+    change(&mut said);
+    said.to_string().into_bytes()
+}
+
+#[test]
+fn a_version_json_with_a_part_of_the_wrong_type_is_refused() {
+    use serde_json::json;
+    assert_eq!(update::read_manifest(&manifest(|_| ())).unwrap().base, "v9.0.0", "without a base it is the version");
+    let refused = |change: fn(&mut serde_json::Value)| {
+        let text = manifest(change);
+        assert_eq!(update::read_manifest(&text), Err(UpdateError::Unreadable), "{}", String::from_utf8_lossy(&text));
+    };
+    refused(|said| said["version"] = json!("1_0.2"));
+    refused(|said| said["version"] = json!(9));
+    refused(|said| said["version"] = json!(["v9.0.0"]));
+    refused(|said| said["base"] = json!(["v0.1.0"]));
+    refused(|said| said["notes"] = json!("one text"));
+    refused(|said| said["mirrors"] = json!([3]));
+    refused(|said| said["update"]["size"] = json!("3"));
+    refused(|said| said["update"]["size"] = json!(true));
+    refused(|said| said["update"]["url"] = json!(null));
+}
+
+#[test]
+fn a_signature_with_anything_else_in_it_is_refused() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/update");
+    let manifest = std::fs::read(folder.join("version.json")).unwrap();
+    let signature = std::fs::read_to_string(folder.join("version.json.sig")).unwrap();
+    let signature = signature.trim();
+    assert!(update::verify(&manifest, &format!(" {signature}\r\n"), None));
+    let (start, end) = signature.split_at(10);
+    for junk in ["!", "\n", " ", "="] {
+        assert!(!update::verify(&manifest, &format!("{start}{junk}{end}"), None), "{junk:?}");
+    }
+}
+
+#[test]
+fn a_mirrors_json_that_does_not_read_counts_as_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(update::MIRROR_FILE);
+    let (good, usual) = ("https://ghproxy.net/", MIRRORS.map(str::to_string).to_vec());
+    let odd = [
+        format!(r#"{{"preferred": "{good}""#),
+        format!(r#"{{"preferred": "{good}", "listed": "https://a.example/"}}"#),
+        format!(r#"{{"preferred": "{good}", "listed": ["https://a.example/", 3]}}"#),
+        r#"{"preferred": 3, "listed": ["https://a.example/"]}"#.to_string(),
+    ];
+    for text in odd {
+        std::fs::write(&path, &text).unwrap();
+        assert_eq!(mirrors::mirrors(folder.path()), usual, "{text}");
+        // The next route that works is kept as if there were no file.
+        mirrors::remember(folder.path(), good, &[]);
+        assert_eq!(mirrors::mirrors(folder.path())[0], good, "{text}");
+        assert_eq!(mirrors::mirrors(folder.path()).len(), MIRRORS.len(), "{text}");
+    }
+}
+
+#[test]
+fn an_update_tries_that_does_not_read_counts_no_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let (root, path) = (Some(folder.path()), folder.path().join(stage::TRIES));
+    // As the Python app writes it.
+    std::fs::write(&path, r#"{"version": "v9.0.0", "count": 2, "at": 1000.0}"#).unwrap();
+    assert!(!stage::note_restart(root, "v9.0.0", 1010.0));
+    let odd = [
+        r#"{"version": "v9.0.0", "count": 2"#,
+        r#"{"version": "v9.0.0", "count": "2", "at": 1000.0}"#,
+        r#"{"version": "v9.0.0", "count": 2, "at": "1000.0"}"#,
+        r#"{"version": ["v9.0.0"], "count": 2, "at": 1000.0}"#,
+        "[]",
+        "3",
+    ];
+    for text in odd {
+        std::fs::write(&path, text).unwrap();
+        assert!(stage::note_restart(root, "v9.0.0", 1010.0), "{text}");
+        assert!(stage::note_restart(root, "v9.0.0", 1020.0), "{text}");
+        assert!(!stage::note_restart(root, "v9.0.0", 1030.0), "{text}");
+        std::fs::write(&path, text).unwrap();
+        stage::confirm_started(root, "v1.0.0");
+        assert!(!path.exists(), "{text}");
+    }
 }

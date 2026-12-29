@@ -1,4 +1,4 @@
-//! The network side of updater.py: fetch_release() and download(), behind a trait so tests run offline.
+//! Asking for the newest release and downloading its zip, over [`Http`] so tests run offline.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -14,13 +14,13 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
-/// A request that failed (requests.RequestException): no connection, a timeout, a cut transfer, or a
-/// status of 400 or more where the updater calls raise_for_status().
+/// A request that failed: no connection, a timeout, a cut transfer, or a status of 400 or more where only a
+/// good answer will do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpError(pub String);
 
 /// Plain downloads of public files. The app's User-Agent is `BlackListDetect/<version>`, and its timeouts
-/// are 5 s to connect and 15 s between bytes (updater.TIMEOUT).
+/// are `net::CONNECT` and `net::BETWEEN_BYTES`.
 pub trait Http {
     /// The whole answer, whatever its status.
     fn get(&mut self, url: &str) -> Result<Response, HttpError>;
@@ -53,7 +53,7 @@ pub fn fetch_release(http: &mut dyn Http, current: &str, folder: &Path, key: Opt
             },
         };
         let Ok(signature) = checked(http.get(&format!("{prefix}{MANIFEST_URL}.sig"))) else { continue };
-        // requests' .text: the signature is ASCII or it is no signature.
+        // A signature is ASCII, or it is no signature: what is not text just fails the check.
         if !verify(&manifest, &String::from_utf8_lossy(&signature.body), key) {
             forged += 1;
             continue;
@@ -71,7 +71,7 @@ pub fn fetch_release(http: &mut dyn Http, current: &str, folder: &Path, key: Opt
     Err(UpdateError::NoConnection)
 }
 
-/// The zip's file name in folder, as updater.download names it.
+/// Where download() puts the zip in folder.
 pub fn zip_path(release: &Release, folder: &Path) -> PathBuf {
     folder.join(format!("BlackListDetect-{}-update.zip", release.version))
 }

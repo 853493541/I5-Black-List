@@ -4,6 +4,7 @@
 
 use super::stubs::{CheckError, CheckResult, Look, Rect, Notice, NoticeKind, Overlay, Player, ScenePlayer, Stage, Target};
 use super::watch::LobbyWatch;
+use data::store::scans::Recorded;
 
 /// Work for the worker thread: one at a time (CheckWorker).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,9 +52,8 @@ pub struct Greeting {
 
 /// The lists, as the flow needs them.
 pub trait Records {
-    /// Save the check in 记录 (Store.add_scan): "added", "filled", "refreshed", "skipped", or "unsaved" when the file
-    /// could not be written.
-    fn add_scan(&mut self, result: &CheckResult, elapsed: Option<f64>) -> &'static str;
+    /// Save the check in 记录, and what became of it (`Unsaved` when the file could not be written).
+    fn add_scan(&mut self, result: &CheckResult, elapsed: Option<f64>) -> Recorded;
     /// The 嘉宾 in this lobby, in seat order, each once; a 黑名单 seat is no 嘉宾's (_likes_in).
     fn likes_in(&self, result: &CheckResult) -> Vec<String>;
     /// The scene for this lobby (_choice_for).
@@ -62,7 +62,7 @@ pub trait Records {
     fn may_play(&self) -> Vec<String> {
         Vec::new()
     }
-    /// A same-minute check that `add_scan` merged ("filled"): its unread seats take the names 记录 kept, and the
+    /// A same-minute check that `add_scan` merged (`Filled`): its unread seats take the names 记录 kept, and the
     /// marks are matched again from them (_apply_filled), so a mark seen at the first press stays at the second.
     fn apply_filled(&self, _result: &mut CheckResult) {}
     /// The lobby is gone: the next one draws its own scene from a choice of several (LoveBorder.draw_again).
@@ -500,10 +500,10 @@ impl Flow {
             let saved = self.ports.records.add_scan(&result, elapsed);
             self.recorded += 1;
             self.say(format!("Check {}: 记录 {saved}.", self.check_number));
-            if saved == "filled" {
+            if saved == Recorded::Filled {
                 self.ports.records.apply_filled(&mut result);
             }
-            if saved == "unsaved" {
+            if saved == Recorded::Unsaved {
                 let error = CheckError {
                     message: "记录没存上".into(),
                     plain: true,

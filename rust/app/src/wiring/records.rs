@@ -6,7 +6,7 @@ use super::marks::ltrb;
 use super::stubs::CheckResult;
 use data::import::guests::{lobby_scene, Choice};
 use data::import::model as pick;
-use data::store::scans::Seat;
+use data::store::scans::{Recorded, Seat};
 use data::store::Store;
 use stage::pick::Picker;
 use std::cell::RefCell;
@@ -91,7 +91,7 @@ pub fn fill_from(result: &mut CheckResult, saved: &[Seat], lists: &Lists) {
 }
 
 impl Records for StoreRecords {
-    fn add_scan(&mut self, result: &CheckResult, elapsed: Option<f64>) -> &'static str {
+    fn add_scan(&mut self, result: &CheckResult, elapsed: Option<f64>) -> Recorded {
         let seats: Vec<Seat> = result
             .names
             .iter()

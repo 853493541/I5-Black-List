@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use chrono::{DateTime, FixedOffset, Local};
-use data::store::settings::DEFAULT_EFFECT_HOTKEY;
+use data::store::settings::{Appearance, DEFAULT_EFFECT_HOTKEY};
 use data::store::Store;
 use slint::ComponentHandle;
 
@@ -198,7 +198,7 @@ impl MainUi {
     pub fn refresh(&self) {
         let store = self.store.borrow();
         let mut model = ShellModel::from_settings(&store.settings);
-        model.dark = win::theme::wants_dark(&store.settings.appearance, || self.system_dark.get());
+        model.dark = store.settings.appearance.is_dark(|| self.system_dark.get());
         model.version = self.version.clone();
         let key_note = self.key_note.borrow();
         let (taken, dropped) = (self.hotkey_note.borrow(), self.dropped_note.borrow());
@@ -253,7 +253,7 @@ impl MainUi {
             return;
         }
         self.system_looked.set(std::time::Instant::now());
-        if self.store.borrow().settings.appearance == "system" {
+        if self.store.borrow().settings.appearance == Appearance::System {
             self.system_turned(win::theme::system_is_dark());
         }
     }
@@ -287,7 +287,7 @@ impl MainUi {
             return None;
         }
         let key = state.as_ref().map(|s| s.key()).unwrap_or_default();
-        let on = !self.store.borrow().settings.stream_mode.is_empty();
+        let on = self.store.borrow().settings.stream_mode;
         let shown = crate::shell::stream_state(on, state.as_ref());
         *self.livehime.borrow_mut() = state;
         let (words, ok) = shown.as_ref().map(|s| (s.words.as_str(), s.ok)).unwrap_or(("", false));

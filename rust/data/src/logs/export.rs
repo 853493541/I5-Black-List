@@ -1,18 +1,16 @@
-//! 导出日志: the logs in one text file, with the Windows account's name hidden (a port of
-//! diagnostics.export_logs, _without_user, _dump_without_user, _dumps_text and dumps_in).
+//! 导出日志: the logs in one text file, with the Windows account's name hidden.
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
-use base64::Engine as _;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 use super::log_dir;
-use crate::update::py;
 
 pub const DUMP_LINE: usize = 100;
 pub const DUMP_MAX: usize = 8_000_000;
 
-/// Who the account is: the home folder (os.path.expanduser("~")), USERNAME, and the home folder's
+/// Who the account is: the home folder, USERNAME, and the home folder's
 /// 8.3 short name ("" when it has none; the win crate reads it).
 #[derive(Debug, Clone, Default)]
 pub struct Account {
@@ -34,8 +32,8 @@ pub fn without_user(text: &str, account: &Account) -> String {
 }
 
 /// A dump's paths name the account too: "Users\<name>" becomes "Users\" and x's of the same length, so
-/// the dump keeps its size, in UTF-16, UTF-8 and GBK, either slash, any ASCII case. (GBK is Python's "mbcs", the
-/// ANSI code page, on a Chinese Windows: a Chinese account name is written that way in a dump too.)
+/// the dump keeps its size, in UTF-16, UTF-8 and GBK, either slash, any ASCII case. (GBK is the ANSI
+/// code page of a Chinese Windows: a Chinese account name is written that way in a dump too.)
 pub fn dump_without_user(data: &[u8], account: &Account) -> Vec<u8> {
     let home_name = Path::new(&account.home.replace('\\', "/")).file_name().map(|name| name.to_string_lossy().into_owned());
     let mut names: Vec<String> = [Some(account.user.clone()), home_name, Some(account.short.clone())].into_iter().flatten().collect();
@@ -52,7 +50,7 @@ pub fn dump_without_user(data: &[u8], account: &Account) -> Vec<u8> {
             let narrow = found.as_bytes();
             let narrow_pad = vec![b'x'; narrow.len() - 6];
             data = replace_ascii_nocase(&data, narrow, 6, &narrow_pad);
-            // A name GBK cannot write is skipped, as Python's UnicodeEncodeError is.
+            // A name GBK cannot write cannot be in the dump that way.
             let (ansi, _, unmapped) = encoding_rs::GBK.encode(&found);
             if !unmapped && ansi.as_ref() != narrow {
                 let ansi_pad = vec![b'x'; ansi.len() - 6];
@@ -63,7 +61,7 @@ pub fn dump_without_user(data: &[u8], account: &Account) -> Vec<u8> {
     data
 }
 
-/// re.sub(re.escape(found), keep + pad, data, flags=re.IGNORECASE) on bytes: ASCII letters fold.
+/// Every `found` in data, ASCII letters in either case, with all after its first `keep` bytes replaced by `pad`.
 fn replace_ascii_nocase(data: &[u8], found: &[u8], keep: usize, pad: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
     let mut at = 0;
@@ -99,7 +97,7 @@ pub fn dumps_text(logs: &Path, account: &Account) -> String {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut packer = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
         let packed = packer.write_all(&dump_without_user(&data, account)).and_then(|()| packer.finish()).unwrap_or_default();
-        let coded = base64::engine::general_purpose::STANDARD.encode(packed);
+        let coded = STANDARD.encode(packed);
         if coded.len() > DUMP_MAX {
             parts.extend([format!("==== {name} ===="), format!("(left out: {} characters)", thousands(coded.len())), String::new()]);
             continue;
@@ -139,7 +137,7 @@ pub fn dumps_in(text: &str) -> Vec<(String, Vec<u8>)> {
             lines.next();
         }
         let mut data = Vec::new();
-        let packed = py::b64decode(&coded).unwrap_or_default();
+        let packed = STANDARD.decode(&coded).unwrap_or_default();
         if flate2::read::ZlibDecoder::new(packed.as_slice()).read_to_end(&mut data).is_ok() {
             found.push((name.to_string(), data));
         }
@@ -175,7 +173,7 @@ pub fn export_logs(root: &Path, summary: &str, folder: &Path, report: &str, stam
     for path in files {
         let Ok(data) = std::fs::read(&path) else { continue };
         let text = String::from_utf8_lossy(&data);
-        let text = py::strip(&text);
+        let text = text.trim();
         if !text.is_empty() {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             parts.extend([format!("==== {name} ===="), text.to_string(), String::new()]);

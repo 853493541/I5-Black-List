@@ -1,11 +1,10 @@
-//! Python's string rules, as importing.py, storage.py and match.py use them: whitespace, splitlines,
-//! strip, slicing by code point, and match.fold / clean_stored_name.
+//! Text helpers importing needs beside std's, and the name rules it shares with the lobby check (common::text).
 
 use unicode_general_category::{get_general_category, GeneralCategory as G};
 
-pub use common::text::{clean_stored_name, fold, is_space, normalize_text, split_ellipsis, strip_noise};
+pub use common::text::{clean_stored_name, fold, head};
 
-/// Python's str.isdigit for a whole string: every character a digit, and at least one.
+/// Whether text is digits only (and not empty): any script's, and the raised, lowered and circled ones (², ③).
 pub fn is_digits(text: &str) -> bool {
     !text.is_empty() && text.chars().all(is_digit)
 }
@@ -17,7 +16,8 @@ fn is_digit(ch: char) -> bool {
             | 0x2488..=0x2490 | 0x24EA | 0x24F5..=0x24FD | 0x24FF | 0x2776..=0x277E | 0x2780..=0x2788 | 0x278A..=0x2792)
 }
 
-/// Python's str.splitlines(): no line ends, and no empty last line for a trailing break.
+/// text's lines, without their ends, and without an empty last one after a trailing break. Unlike str::lines it also
+/// breaks at a lone \r and at the separators other programs copy (\x0b, \x0c, \x1c-\x1e, U+0085, U+2028, U+2029).
 pub fn splitlines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut start = 0;
@@ -41,38 +41,4 @@ pub fn splitlines(text: &str) -> Vec<&str> {
         lines.push(&text[start..]);
     }
     lines
-}
-
-/// Python's str.split() with no separator: runs of whitespace, no empty words.
-pub fn split_ws(text: &str) -> Vec<&str> {
-    text.split(is_space).filter(|word| !word.is_empty()).collect()
-}
-
-/// Python's str.strip().
-pub fn strip(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
-
-/// Python's str.strip(chars).
-pub fn strip_chars<'a>(text: &'a str, chars: &str) -> &'a str {
-    text.trim_matches(|ch| chars.contains(ch))
-}
-
-/// Python's text[:count], counted in code points.
-pub fn head(text: &str, count: usize) -> &str {
-    match text.char_indices().nth(count) {
-        Some((at, _)) => &text[..at],
-        None => text,
-    }
-}
-
-/// Python's len(text): code points.
-pub fn len(text: &str) -> usize {
-    text.chars().count()
-}
-
-
-/// Python's str.lower().
-pub fn lower(text: &str) -> String {
-    text.to_lowercase()
 }

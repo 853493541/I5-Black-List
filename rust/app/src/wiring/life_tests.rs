@@ -78,14 +78,14 @@ fn own_choice_ends_auto_resume() {
 }
 
 #[test]
-fn stream_mode_is_on_or_empty() {
+fn stream_mode_turns_on_and_off() {
     let mut settings = Settings::default();
     assert!(set_stream(&mut settings, true));
-    assert_eq!(settings.stream_mode, "on");
+    assert!(settings.stream_mode);
     assert!(mode_of(&settings).stream);
     assert!(!set_stream(&mut settings, true));
     assert!(set_stream(&mut settings, false));
-    assert_eq!(settings.stream_mode, "");
+    assert!(!settings.stream_mode);
 }
 
 #[test]

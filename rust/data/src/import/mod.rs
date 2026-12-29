@@ -1,6 +1,5 @@
-//! 批量导入 and the 嘉宾 scene choice: an exact port of blacklist_detect/importing.py, guests.py and names.py,
-//! with the parts of storage.py, match.py and model.py they use. Parity is proven on golden data the Python
-//! code writes (tools/rust_golden_import.py, tests/import_golden.rs).
+//! 批量导入 and the 嘉宾 scene choice. tests/import_golden.rs holds both to v1.0.1's own answers, which
+//! tools/rust_golden_import.py writes.
 
 pub mod guests;
 pub mod model;

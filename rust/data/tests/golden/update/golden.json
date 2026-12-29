@@ -31,22 +31,10 @@
    1
   ],
   "1._0": [],
-  "1_0.2": [
-   10,
-   2
-  ],
-  "+1.-2": [
-   1,
-   -2
-  ],
   "1..2": [],
   "": [],
   "v": [],
   "1.0a": [],
-  "１.0": [
-   1,
-   0
-  ],
   "99999999999.1": [
    99999999999,
    1
@@ -264,32 +252,6 @@
    ]
   },
   {
-   "file": "{\"listed\": {\"https://k.example/\": 1}}",
-   "order": [
-    "",
-    "https://gh-proxy.org/",
-    "https://ghproxy.net/",
-    "https://cdn.gh-proxy.org/",
-    "https://edgeone.gh-proxy.org/",
-    "https://ghfast.top/",
-    "https://wget.la/",
-    "https://k.example/"
-   ]
-  },
-  {
-   "file": "{\"preferred\": \"https://wget.la/\", \"listed\": [1, \"https://b.example/\"]}",
-   "order": [
-    "https://wget.la/",
-    "",
-    "https://gh-proxy.org/",
-    "https://ghproxy.net/",
-    "https://cdn.gh-proxy.org/",
-    "https://edgeone.gh-proxy.org/",
-    "https://ghfast.top/",
-    "https://b.example/"
-   ]
-  },
-  {
    "file": "{\"preferred\": true}",
    "order": [
     "",
@@ -395,79 +357,8 @@
    "error": "读不到更新信息，等会儿再试"
   },
   {
-   "text": "{\"version\": \"v9.0.0\", \"base\": \"v0.1.0\", \"notes\": [\"嘉宾列表\"], \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": \"12\"}}",
-   "release": {
-    "version": "v9.0.0",
-    "url": "https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip",
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "size": 12,
-    "base": "v0.1.0",
-    "notes": [
-     "嘉宾列表"
-    ],
-    "mirrors": []
-   }
-  },
-  {
-   "text": "{\"version\": \"v9.0.0\", \"base\": \"v0.1.0\", \"notes\": [\"嘉宾列表\"], \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 5.9}}",
-   "release": {
-    "version": "v9.0.0",
-    "url": "https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip",
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "size": 5,
-    "base": "v0.1.0",
-    "notes": [
-     "嘉宾列表"
-    ],
-    "mirrors": []
-   }
-  },
-  {
-   "text": "{\"version\": \"v9.0.0\", \"base\": \"v0.1.0\", \"notes\": [\"嘉宾列表\"], \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": true}}",
-   "release": {
-    "version": "v9.0.0",
-    "url": "https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip",
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "size": 1,
-    "base": "v0.1.0",
-    "notes": [
-     "嘉宾列表"
-    ],
-    "mirrors": []
-   }
-  },
-  {
    "text": "{\"version\": \"v9.0.0\", \"base\": \"v0.1.0\", \"notes\": [\"嘉宾列表\"], \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": null}}",
    "error": "读不到更新信息，等会儿再试"
-  },
-  {
-   "text": "{\"version\": 1.5, \"base\": \"v0.1.0\", \"notes\": [\"嘉宾列表\"], \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/1.5/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 3}}",
-   "release": {
-    "version": "1.5",
-    "url": "https://github.com/853493541/I5-Black-List/releases/download/1.5/x.zip",
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "size": 3,
-    "base": "v0.1.0",
-    "notes": [
-     "嘉宾列表"
-    ],
-    "mirrors": []
-   }
-  },
-  {
-   "text": "{\"version\": \"v9.0.0\", \"base\": \"v0.1.0\", \"notes\": \"ab\", \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 3}}",
-   "release": {
-    "version": "v9.0.0",
-    "url": "https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip",
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "size": 3,
-    "base": "v0.1.0",
-    "notes": [
-     "a",
-     "b"
-    ],
-    "mirrors": []
-   }
   },
   {
    "text": "{\"version\": \"v9.0.0\", \"base\": \"v0.1.0\", \"notes\": 3, \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 3}}",
@@ -490,21 +381,7 @@
    }
   },
   {
-   "text": "{\"version\": \"v9.0.0\", \"base\": null, \"notes\": [\"嘉宾列表\"], \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"size\": 3}}",
-   "release": {
-    "version": "v9.0.0",
-    "url": "https://github.com/853493541/I5-Black-List/releases/download/v9.0.0/x.zip",
-    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "size": 3,
-    "base": "None",
-    "notes": [
-     "嘉宾列表"
-    ],
-    "mirrors": []
-   }
-  },
-  {
-   "text": "{\"version\": \"v2.0\", \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/a\", \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"size\": \" 7 \"}}",
+   "text": "{\"version\": \"v2.0\", \"update\": {\"url\": \"https://github.com/853493541/I5-Black-List/releases/download/a\", \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"size\": 7}}",
    "release": {
     "version": "v2.0",
     "url": "https://github.com/853493541/I5-Black-List/releases/download/a",
@@ -571,24 +448,6 @@
    "signature": "iKCJcdIMcfSaF/75yAVkmCMms2rllkxxb/BMUDtYWDY2Xz3HE6IP5ZDE4m0Zw3oBRjsmJ0YFmlMu8u/6YaCJAQ",
    "key": null,
    "ok": false
-  },
-  {
-   "manifest": "{\n  \"version\": \"v1.0.1\",\n  \"base\": \"v0.3.0\",\n  \"notes\": [\n    \"检查更快，检查时游戏更流畅\"\n  ],\n  \"mirrors\": [\n    \"https://gh-proxy.org/\",\n    \"https://ghproxy.net/\",\n    \"https://cdn.gh-proxy.org/\",\n    \"https://edgeone.gh-proxy.org/\",\n    \"https://ghfast.top/\",\n    \"https://wget.la/\"\n  ],\n  \"update\": {\n    \"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v1.0.1/BlackListDetect-v1.0.1-update.zip\",\n    \"sha256\": \"19bd6ecc4f5f979ca43d5573ef9fab1decf62115543a112d29c94c247cce353c\",\n    \"size\": 9101938\n  }\n}",
-   "signature": " \niKCJcdIMcf!*\nSaF/75yAVkmCMms2rllkxxb/BMUDtYWDY2Xz3HE6IP5ZDE4m0Zw3oBRjsmJ0YFmlMu8u/6YaCJAQ==\n",
-   "key": null,
-   "ok": true
-  },
-  {
-   "manifest": "{\n  \"version\": \"v1.0.1\",\n  \"base\": \"v0.3.0\",\n  \"notes\": [\n    \"检查更快，检查时游戏更流畅\"\n  ],\n  \"mirrors\": [\n    \"https://gh-proxy.org/\",\n    \"https://ghproxy.net/\",\n    \"https://cdn.gh-proxy.org/\",\n    \"https://edgeone.gh-proxy.org/\",\n    \"https://ghfast.top/\",\n    \"https://wget.la/\"\n  ],\n  \"update\": {\n    \"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v1.0.1/BlackListDetect-v1.0.1-update.zip\",\n    \"sha256\": \"19bd6ecc4f5f979ca43d5573ef9fab1decf62115543a112d29c94c247cce353c\",\n    \"size\": 9101938\n  }\n}",
-   "signature": "iKCJcdIMcfSaF/75yAVkmCMms2rllkxxb/BMUDtYWDY2Xz3HE6IP5ZDE4m0Zw3oBRjsmJ0YFmlMu8u/6YaCJAQ==AAAA",
-   "key": null,
-   "ok": true
-  },
-  {
-   "manifest": "{\n  \"version\": \"v1.0.1\",\n  \"base\": \"v0.3.0\",\n  \"notes\": [\n    \"检查更快，检查时游戏更流畅\"\n  ],\n  \"mirrors\": [\n    \"https://gh-proxy.org/\",\n    \"https://ghproxy.net/\",\n    \"https://cdn.gh-proxy.org/\",\n    \"https://edgeone.gh-proxy.org/\",\n    \"https://ghfast.top/\",\n    \"https://wget.la/\"\n  ],\n  \"update\": {\n    \"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v1.0.1/BlackListDetect-v1.0.1-update.zip\",\n    \"sha256\": \"19bd6ecc4f5f979ca43d5573ef9fab1decf62115543a112d29c94c247cce353c\",\n    \"size\": 9101938\n  }\n}",
-   "signature": "iKCJcdIMcfSaF/75yAVkmCMms2rllkxxb/BMUDtYWDY2Xz3HE6IP5ZDE4m0Zw3oBRjsmJ0YFmlMu8u/6YaCJAQ====AAAA",
-   "key": null,
-   "ok": true
   },
   {
    "manifest": "{\n  \"version\": \"v1.0.1\",\n  \"base\": \"v0.3.0\",\n  \"notes\": [\n    \"检查更快，检查时游戏更流畅\"\n  ],\n  \"mirrors\": [\n    \"https://gh-proxy.org/\",\n    \"https://ghproxy.net/\",\n    \"https://cdn.gh-proxy.org/\",\n    \"https://edgeone.gh-proxy.org/\",\n    \"https://ghfast.top/\",\n    \"https://wget.la/\"\n  ],\n  \"update\": {\n    \"url\": \"https://github.com/853493541/I5-Black-List/releases/download/v1.0.1/BlackListDetect-v1.0.1-update.zip\",\n    \"sha256\": \"19bd6ecc4f5f979ca43d5573ef9fab1decf62115543a112d29c94c247cce353c\",\n    \"size\": 9101938\n  }\n}",

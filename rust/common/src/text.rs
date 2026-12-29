@@ -38,6 +38,11 @@ pub fn casefold(text: &str) -> String {
     caseless::default_case_fold_str(text)
 }
 
+/// The first `count` characters of a text.
+pub fn head(text: &str, count: usize) -> &str {
+    text.char_indices().nth(count).map_or(text, |(at, _)| &text[..at])
+}
+
 /// Drop every `\s` character.
 pub fn drop_space(text: &str) -> String {
     text.chars().filter(|&ch| !is_space(ch)).collect()

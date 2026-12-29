@@ -92,7 +92,7 @@ fn the_first_run_copies_everything_of_the_players_and_leaves_the_old_folder_as_i
     assert_eq!(mine.scans, theirs.scans, "records");
     assert_eq!(mine.settings, theirs.settings, "设置");
     assert_eq!(mine.settings.hotkey, "Ctrl+F9");
-    assert_eq!(mine.settings.theme, "绿色");
+    assert_eq!(mine.settings.theme, data::store::settings::Theme::Green);
 }
 
 #[test]

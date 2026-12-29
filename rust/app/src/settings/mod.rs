@@ -21,6 +21,7 @@ pub use app::wiring::setup;
 #[cfg(test)]
 mod tests;
 
+use data::store::settings::Appearance;
 use data::store::Store;
 
 /// What a row of 设置 asks for.
@@ -34,8 +35,8 @@ pub enum Action {
     SetMuted(bool),
     /// 直播画面: true for 不显示 (viewers see no 黑名单 card); 直播画面 shows it at the next check.
     SetStreamCardOff(bool),
-    /// 主题: "light", "dark" or "system"; the app repaints (and follows the system for "system").
-    SetAppearance(String),
+    /// 主题: the app repaints (and follows Windows for 跟随系统).
+    SetAppearance(Appearance),
     /// 环境测试 › 开始: the first open's test again (force).
     RunEnvironmentTest,
     /// The 环境测试 card's 重试 and 关闭 (ui_setup.SetupCheck retry, dismissed).
@@ -64,7 +65,7 @@ pub fn action(row: &str, value: Option<&str>) -> Option<Action> {
             rows::CLOSE_MODE => Some(Action::SetCloseToTray(key == "tray")),
             rows::MUTE => Some(Action::SetMuted(key == "on")),
             rows::STREAM_CARD => Some(Action::SetStreamCardOff(key == "off")),
-            rows::APPEARANCE => Some(Action::SetAppearance(key.to_string())),
+            rows::APPEARANCE => Some(Action::SetAppearance(rows::appearance_of(key)?)),
             _ => None,
         };
     }
@@ -100,10 +101,7 @@ pub fn apply(store: &mut Store, action: Action) -> std::io::Result<Applied> {
             store.save_settings()?;
             return Ok(Applied::SavedForApp(action));
         }
-        Action::SetAppearance(ref appearance) if ["light", "dark", "system"].contains(&appearance.as_str()) => {
-            store.settings.appearance = appearance.clone();
-        }
-        Action::SetAppearance(_) => return Ok(Applied::Saved),
+        Action::SetAppearance(appearance) => store.settings.appearance = appearance,
         Action::Reset => {
             store.reset()?;
             return Ok(Applied::ForApp(Action::Reset));

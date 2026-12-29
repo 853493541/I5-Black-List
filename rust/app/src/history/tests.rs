@@ -67,7 +67,7 @@ fn seats_read_as_hit_like_me_unclear_or_plain() {
     assert_eq!(tone("柠檬汽水"), Some(Tone::Me));
     assert_eq!(tone("未识别"), Some(Tone::Unclear), "摸鱼大师 was not read");
     assert_eq!(tone("路过的猫"), Some(Tone::Plain));
-    store.settings.stream_mode = "on".into();
+    store.settings.stream_mode = true;
     assert!(super::seats(&store, 0).iter().all(|(name, _)| name != "示例坏人"), "直播模式 masks the list's names");
     let _ = std::fs::remove_dir_all(&store.root);
 }
@@ -144,12 +144,12 @@ fn a_strangers_seat_offers_its_adds_and_each_seat_its_menu() {
     // 复制名字: the name itself, though 直播模式 masks it on the seat and in the toast; a 嘉宾's name, not its 昵称.
     assert_eq!(copy(&store, 0, deer), Some(("心动小鹿".into(), "已复制「心动小鹿」".into())));
     assert_eq!(copy(&store, 0, unclear), None);
-    store.settings.stream_mode = "on".into();
+    store.settings.stream_mode = true;
     let (text, say) = copy(&store, 0, bad).unwrap();
     assert_eq!(text, "示例坏人");
     assert!(!say.contains("示例坏人"), "{say}");
     // The name as read, without the game's …, not the list's spelling it matched (ui._set_history_seat's title).
-    store.settings.stream_mode.clear();
+    store.settings.stream_mode = false;
     store.scans[0].names[bad].name = "一个名字特别特别长的…".into();
     assert_eq!(seats(&store, 0)[bad], ("一个名字特别特别长的玩家".to_string(), Tone::Hit), "the seat shows the list's whole name");
     assert_eq!(copy(&store, 0, bad), Some(("一个名字特别特别长的".into(), "已复制「一个名字特别特别长的」".into())));
@@ -194,7 +194,7 @@ fn a_near_match_says_the_lists_spelling_and_a_cut_name_shows_whole() {
     assert_eq!(notes[1], "路过的捣蛋鬼", "黑名单：the list's spelling beside it");
     let exact = seats.iter().position(|(shown, _)| shown == "示例坏人").unwrap();
     assert_eq!(notes[exact], "", "an exact match needs no note");
-    store.settings.stream_mode = "on".into();
+    store.settings.stream_mode = true;
     assert!(listed_notes(&store, 0).iter().all(String::is_empty), "直播模式 says no list name");
     let _ = std::fs::remove_dir_all(&store.root);
 }
