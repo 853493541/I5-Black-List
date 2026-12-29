@@ -1,4 +1,4 @@
-//! The toast (ui_kit.Toast): a short message at the bottom of a window, with an optional action such
+//! The toast: a short message at the bottom of a window, with an optional action such
 //! as 撤销. It never takes the focus, fades in over 150 ms, and goes on its own after 4 s unless told
 //! otherwise; the action keeps working while it fades out, and is dropped once it is gone.
 

@@ -1,4 +1,4 @@
-//! 环境测试 (diagnostics.run_flow_test): the screen copied as a check copies it, the sample lobby laid in its
+//! 环境测试: the screen copied as a check copies it, the sample lobby laid in its
 //! middle at a game window's size, then 自动检查 (a glance, then a check) and the hotkey three times, timed.
 
 use super::engine::PipelineChecker;
@@ -25,7 +25,7 @@ pub fn sample(assets: &Path) -> Option<Frame> {
     Some(Frame { width: rgb.cols() as usize, height: rgb.rows() as usize, rgb: pipeline::image::pixels(&rgb).ok()? })
 }
 
-/// `lobby` scaled to LOBBY_SHARE of `screen` (Lanczos, as PIL) and pasted in its middle.
+/// `lobby` scaled to LOBBY_SHARE of `screen` (Lanczos) and pasted in its middle.
 pub fn lay_in(screen: &Frame, lobby: &Frame) -> opencv::Result<Frame> {
     let mut out = pipeline::rgb_frame(screen.width as i32, screen.height as i32, &screen.rgb).map_err(cv)?;
     let small = pipeline::rgb_frame(lobby.width as i32, lobby.height as i32, &lobby.rgb).map_err(cv)?;
@@ -48,7 +48,7 @@ fn timings(found: &pipeline::CheckResult) -> Vec<(String, f64)> {
     vec![("find".into(), found.timings.find), ("read".into(), found.timings.read)]
 }
 
-/// What the card shows as the test goes (ui._env_capture, _env_models_ready, _on_env_sample, _on_flow_test): a step
+/// What the card shows as the test goes: a step
 /// running or passed with its note, the sample read well enough (env_checked is then this version), or the step that
 /// failed and why.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +64,7 @@ pub const MODELS: usize = 1;
 pub const SAMPLE: usize = 2;
 pub const AUTO: usize = 3;
 pub const HOTKEY: usize = 4;
-/// The sample's names read right for the test to pass (ui._on_env_sample).
+/// The sample's names read right for the test to pass.
 pub const RIGHT_ENOUGH: u32 = 10;
 
 /// Runs the test (on a thread of its own: it takes seconds), saying each step to `say` as v1.0.1's card shows it:

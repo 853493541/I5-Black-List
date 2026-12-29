@@ -1,4 +1,4 @@
-//! The 嘉宾 scenes over the game (LoveBorder through the stage crate): the scene made for the game's screen with
+//! The 嘉宾 scenes over the game (through the stage crate): the scene made for the game's screen with
 //! the button left bare, its frames drawn on the window's timer until it has run its length.
 
 use super::stubs::{Rect, Stage};
@@ -7,7 +7,7 @@ fn xywh(rect: Rect) -> [i32; 4] {
     [rect.x, rect.y, rect.w, rect.h]
 }
 
-/// What LoveBorder.play is given: the game's screen, and the button with its marks to leave bare.
+/// What a scene is played with: the game's screen, and the button with its marks to leave bare.
 pub fn placement(stage: &Stage) -> stage::geom::Placement {
     stage::geom::Placement { area: xywh(stage.game), keep_clear: xywh(stage.button), badge: None, seats: Vec::new() }
 }
@@ -20,8 +20,7 @@ pub fn make(key: &str, stage: &Stage) -> Option<Box<dyn stage::scene::Scene + Se
 /// How far the button may sit from where a scene made ahead left it bare, in pixels, for that scene to play.
 const NEAR_PX: i32 = 12;
 
-/// Whether a scene made ahead for `ahead` fits `wanted`: the same game screen, and the button where it left it bare
-/// (LoveBorder.warm_ahead's size check; this one keeps the button clear too).
+/// Whether a scene made ahead for `ahead` fits `wanted`: the same game screen, and the button where it left it bare.
 pub fn fits(ahead: &Stage, wanted: &Stage) -> bool {
     let (a, b) = (ahead.button, wanted.button);
     ahead.game == wanted.game && [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h].iter().all(|d| d.abs() <= NEAR_PX)
@@ -42,7 +41,7 @@ mod windows {
 
     type Made = Option<Box<dyn Scene + Send>>;
 
-    /// A scene whose pictures take a while, made ahead for where a lobby will play it (LoveBorder._ahead).
+    /// A scene whose pictures take a while, made ahead for where a lobby will play it.
     struct Ahead {
         key: String,
         stage: Stage,
@@ -213,7 +212,7 @@ mod windows {
             Ok(())
         }
 
-        /// Whether 直播画面 wants a new frame now (ui_stream.FRAME_MS apart).
+        /// Whether 直播画面 wants a new frame now (EVERY_MS apart).
         fn feed_due(&self) -> bool {
             self.feed.borrow().wanted && self.fed_at.is_none_or(|at| at.elapsed().as_millis() >= EVERY_MS)
         }
@@ -430,7 +429,7 @@ mod windows {
             std::mem::take(&mut self.notes)
         }
 
-        /// A scene over the game, or about to be (ui._border_on_screen): it covers 推演成功, so the 400 ms glance
+        /// A scene over the game, or about to be: it covers 推演成功, so the 400 ms glance
         /// would read the lobby as gone, or start a check that stops the scene it is looking through.
         fn covers_screen(&self) -> bool {
             self.playing.is_some() || self.warming.as_ref().is_some_and(|(_, stage, _)| stage.target == Target::Screen)
@@ -512,7 +511,7 @@ mod windows_tests {
     use super::super::stubs::{Rect, ScenePlayer, Stage, Target};
     use super::StageScenes;
 
-    /// P0-2: the glance waits while a scene is over the game (ui._border_on_screen), and only then.
+    /// P0-2: the glance waits while a scene is over the game, and only then.
     #[test]
     fn the_stage_covers_the_screen_only_while_a_scene_plays() {
         let mut scenes = StageScenes::default();

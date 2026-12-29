@@ -11,7 +11,7 @@ fn at(stamp: &str) -> DateTime<FixedOffset> {
     DateTime::parse_from_rfc3339(stamp).unwrap()
 }
 
-/// ui_shots' normal data: the list, two 嘉宾 (one with a 昵称), the player's name and one lobby of SEATS.
+/// The normal data for the pictures: the list, two 嘉宾 (one with a 昵称), the player's name and one lobby of SEATS.
 fn seeded() -> Store {
     let mut store = crate::list::render::seeded("normal");
     store.likes = tests_seed_likes();
@@ -121,7 +121,7 @@ fn the_page_draws_and_its_clicks_reach_the_app() {
 
 #[test]
 fn a_strangers_seat_offers_its_adds_and_each_seat_its_menu() {
-    // 记录 had no ♥ / 🚫 and no right-click: a seat on neither list could not be added from it (ui._seat_buttons, _seat_menu).
+    // 记录 had no ♥ / 🚫 and no right-click: a seat on neither list could not be added from it.
     let mut store = seeded();
     let read = seats(&store, 0);
     let at = |name: &str| read.iter().position(|(shown, _)| shown == name).unwrap();
@@ -148,7 +148,7 @@ fn a_strangers_seat_offers_its_adds_and_each_seat_its_menu() {
     let (text, say) = copy(&store, 0, bad).unwrap();
     assert_eq!(text, "示例坏人");
     assert!(!say.contains("示例坏人"), "{say}");
-    // The name as read, without the game's …, not the list's spelling it matched (ui._set_history_seat's title).
+    // The name as read, without the game's …, not the list's spelling it matched.
     store.settings.stream_mode = false;
     store.scans[0].names[bad].name = "一个名字特别特别长的…".into();
     assert_eq!(seats(&store, 0)[bad], ("一个名字特别特别长的玩家".to_string(), Tone::Hit), "the seat shows the list's whole name");
@@ -172,7 +172,7 @@ fn a_heart_puts_a_stranger_on_the_guests_at_once() {
 
 #[test]
 fn the_empty_page_says_how_a_check_starts_in_this_mode() {
-    // ui._how_to_check: 2.0.0 always said 自动 under 还没有记录, while new players start in 手动.
+    // 2.0.0 always said 自动 under 还没有记录, while new players start in 手动.
     let mut settings = data::store::settings::Settings { hotkey: "Alt+1".into(), auto_capture: false, ..Default::default() };
     assert_eq!(super::how_to_check(&settings), "在「推演成功」大厅按 Alt+1 检查");
     settings.hotkey.clear();
@@ -229,7 +229,7 @@ fn the_arrow_keys_go_line_to_line_past_a_folded_days_times() {
     assert_eq!(next_row(&[], 0, -1, 1), -1);
 }
 
-/// ui_widgets.DayFolderIcon: a day's folder turns into its arrow under the pointer.
+/// A day's folder turns into its arrow under the pointer.
 #[test]
 fn a_days_folder_turns_into_its_arrow_under_the_pointer() {
     use slint::platform::WindowEvent;

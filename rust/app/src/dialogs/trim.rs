@@ -1,4 +1,4 @@
-//! 选择片段's strip as ui_sound_trim.Waveform works it: the window over the part picked, kept within the limit,
+//! 选择片段's strip: the window over the part picked, kept within the limit,
 //! the shortest part and the sound's ends; where a press lands; and the clock under it. The sound itself (its
 //! samples, playing it) is the sound package's; this takes its peaks.
 
@@ -12,7 +12,7 @@ pub const INSET: f64 = 8.0;
 pub const GRIP: f64 = 7.0;
 
 // stub: sound (the sound package gives the peaks of the decoded file)
-/// The loudest sample in each of `columns` equal stretches of the sound, 0 to 32768 (ui_sound_trim.peaks).
+/// The loudest sample in each of `columns` equal stretches of the sound, 0 to 32768.
 pub fn peaks(samples: &[i16], columns: usize) -> Vec<f32> {
     let count = samples.len();
     if count == 0 {

@@ -1,4 +1,4 @@
-// ui_kit.Modal's ways out besides ×: a click on the dimming round the card (outside), which the app answers by
+// A dialog's ways out besides ×: a click on the dimming round the card (outside), which the app answers by
 // closing the dialog or, when closing would throw away something typed or picked, by shaking the card (nudge, the
 // card's sideways offset while it shakes). Esc is caught by the app on the window itself.
 export global Modal {
@@ -10,7 +10,7 @@ export global Modal {
     callback outside();
 }
 
-// ui_kit.Modal.paintEvent: the window behind shows through a black wash, 72/255 in 浅色 and 120/255 in 深色. The
+// The window behind shows through a black wash, 72/255 in 浅色 and 120/255 in 深色. The
 // picture of it is centred, as the dialog grows evenly round the main window when its card is bigger; with no picture
 // the window's own backdrop colour stands in.
 export component Dimming inherits Rectangle {

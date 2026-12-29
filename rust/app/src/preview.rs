@@ -24,11 +24,11 @@ pub const KEY_SUFFIX: &str = "-RustPreview";
 /// Written once the first-run copy has run; while it is there, nothing is copied again.
 pub const COPIED_MARK: &str = "preview-copied.txt";
 /// What the first-run copy leaves behind in the old folder: the logs (and their running marker and crash dumps), the
-/// 场景 tunes made again from the assets (ui_music.sound_dir), an update's staging, the updater's mirror list and the
+/// 场景 tunes made again from the assets, an update's staging, the updater's mirror list and the
 /// debug captures. Everything else of the player's is copied: the lists, 嘉宾, 组合, 我, records, 设置, custom sounds,
 /// backups and any file a later version added.
 pub const SKIPPED: [&str; 5] = ["logs", "sounds", "updates", "mirrors.json", "debug"];
-/// Half-written files (storage.atomic_write's .tmp) and locks, anywhere.
+/// Half-written files (.tmp) and locks, anywhere.
 pub const SKIPPED_ENDINGS: [&str; 3] = [".tmp", ".lock", ".part"];
 
 fn skipped(name: &str, top: bool) -> bool {

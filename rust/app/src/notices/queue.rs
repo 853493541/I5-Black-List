@@ -1,4 +1,4 @@
-//! The corner messages over time (ui_notice.CornerNotice): two cards at most, the result and 嘉宾
+//! The corner messages over time: two cards at most, the result and 嘉宾
 //! above it. The second rises in 110 ms after the first; both go after 8 s (检查中 after 20 s) or on
 //! a click; the pointer over either holds them; a line along each foot runs down until they go.
 //!
@@ -158,7 +158,7 @@ impl CornerNotice {
         if !self.visible() {
             return;
         }
-        // The time-out: QTimer starts at max(1, ms), so a time of 0 still shows for a moment.
+        // The time-out: at least 1 ms, so a time of 0 still shows for a moment.
         if !self.paused && now.saturating_sub(self.clock) >= self.left_ms.max(1) {
             self.hide();
             return;

@@ -1,5 +1,5 @@
-// The parts of 设置: a catalog row on the left, and one setting's row on the right (ui_kit.SettingsCatalog and
-// SettingsRow). What each row says and holds comes from Rust (src/settings/rows.rs), so it is the Python wording.
+// The parts of 设置: a catalog row on the left, and one setting's row on the right.
+// What each row says and holds comes from Rust (src/settings/rows.rs), so it is v1.0.1's wording.
 
 import { Palette } from "../theme.slint";
 import { ChoiceBox, Icon } from "../kit.slint";
@@ -35,7 +35,7 @@ export struct RowData {
 export component ActionButton inherits Rectangle {
     in property <string> label;
     in property <bool> danger;
-    // Filled in the accent color: 有更新 while a version waits (v1.0.1's QPushButton#primary).
+    // Filled in the accent color: 有更新 while a version waits.
     in property <bool> primary;
     in property <bool> enabled: true;
     in property <Palette> p;
@@ -51,14 +51,14 @@ export component ActionButton inherits Rectangle {
         : touch.has-hover && enabled ? p.hover : p.surface;
     accessible-role: button;
     accessible-label: label;
-    // Raised to put the focus here with its ring, as Enter in the catalog does (_enter_settings_section).
+    // Raised to put the focus here with its ring, as Enter in the catalog does.
     in property <int> pull;
-    // The keyboard's ring (ui_theme._FocusRing): only for focus that came by Tab.
+    // The keyboard's ring: only for focus that came by Tab.
     property <bool> ring;
     changed pull => { if pull > 0 && enabled { keys.focus(); ring = true; } }
     words := Text { text: label; font-size: 14px; color: lit ? p.on-accent : !enabled ? p.muted : danger ? p.danger : p.text; }
     touch := TouchArea { enabled: enabled; clicked => { root.clicked(); } }
-    // Tab reaches it and Space presses it, as on a Windows button (ui_theme._pointing: Qt.TabFocus); a click gives
+    // Tab reaches it and Space presses it, as on a Windows button; a click gives
     // it no focus. Enter does not: v1.0.1's 设置 buttons are not auto-default.
     keys := FocusScope {
         enabled: root.enabled;

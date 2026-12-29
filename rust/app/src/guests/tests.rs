@@ -132,7 +132,7 @@ fn every_page_matches_python() {
 #[test]
 fn scene_words_match_python() {
     for item in golden()["said"].as_array().unwrap() {
-        // Python's Scenes keeps keys as given; the store's Scenes cleans them the same way scene_dots reads them.
+        // Python's Scenes keeps keys as given; the store's Scenes cleans them the same way the dots read them.
         let keys: Vec<String> = item["scenes"].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
         let scenes = Scenes { keys, random: item["random"].as_bool().unwrap() };
         assert_eq!(scenes_said(&scenes), item["said"].as_str().unwrap());
@@ -198,7 +198,7 @@ fn every_state_renders() {
     }
 }
 
-/// tools/ui_shots.py's normal data (_seed), for the pictures beside the Python page's.
+/// tools/ui_shots.py's normal data, for the pictures beside the Python page's.
 fn shots_lists() -> Case {
     let like = |name: &str, nickname: &str, reason: &str, keys: &[&str], random: bool| Like {
         name: name.into(),

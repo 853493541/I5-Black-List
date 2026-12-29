@@ -1,4 +1,4 @@
-//! 有更新 and 检查更新 (ui.py _on_update_found, _check_updates_now): what a look's answer does.
+//! 有更新 and 检查更新: what a look's answer does.
 
 use super::*;
 use super::super::stubs::{CheckError, CheckResult, Checker, Quiet};
@@ -161,7 +161,7 @@ fn a_version_found_while_one_installs_does_not_replace_it() {
     assert_eq!(runner.offer.as_ref().map(|r| r.version.as_str()), Some("v2.0.1"));
 }
 
-/// ui.py _check_updates_later and _check_updates_on_return return while a version downloads: the half-hour look and the
+/// While a version downloads nothing looks for another: the half-hour look and the
 /// look when the window comes back wait until it is done, rather than asking the server again for nothing.
 #[test]
 fn no_look_for_a_new_version_while_one_downloads() {

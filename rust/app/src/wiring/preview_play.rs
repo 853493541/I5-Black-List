@@ -1,5 +1,5 @@
 //! A scene in a dialog's preview (添加嘉宾 / 编辑嘉宾, 组合, 场景管理): drawn offscreen over the sample lobby, silent,
-//! read back as RGBA for the dialog's `frame` (love_scenes.Stage over sample_stage, as the Python preview plays it).
+//! read back as RGBA for the dialog's `frame`.
 
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -10,7 +10,7 @@ use stage::paint::{Adapter, Gpu, Offscreen, Painter};
 use stage::scene::{make_on, shoot_into, Scene};
 
 /// The preview's pixels: twice the 448 px the dialogs show it at, less 192 for the GPU's sake, in the shape of the
-/// dialogs' box and the sample lobby (love_scenes.DESIGN, 1635 x 848). At 16:9 the box cut the top and bottom off
+/// dialogs' box and the sample lobby (1635 x 848). At 16:9 the box cut the top and bottom off
 /// (image-fit cover) and the scene's border went outside the preview.
 pub const WIDTH: u32 = 704;
 pub const HEIGHT: u32 = 365;

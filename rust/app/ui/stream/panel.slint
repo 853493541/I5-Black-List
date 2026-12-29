@@ -44,7 +44,7 @@ export component StreamPanel inherits HorizontalLayout {
             overflow: elide;
             vertical-alignment: center;
         }
-        // The underline of a warning (Qt's text-decoration; Slint 1.x Text has no underline).
+        // The underline of a warning (Slint 1.x Text has no underline).
         if status != "" && !tone-ok: Rectangle {
             x: 8px;
             y: parent.height / 2 + 8px;

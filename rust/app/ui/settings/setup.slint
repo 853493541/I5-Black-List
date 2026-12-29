@@ -1,4 +1,4 @@
-// 环境测试 as the first open shows it (blacklist_detect/ui_setup.py SetupCheck): a card over the window with a
+// 环境测试 as the first open shows it: a card over the window with a
 // progress bar and five steps. All pass: 准备好了 and the card fades; one fails: which and why, with 关闭 and 重试.
 // The state comes from Rust (src/settings/setup.rs, SetupModel); the steps run in the app.
 
@@ -12,7 +12,7 @@ export struct StepData {
     note: string,
 }
 
-// The line marks of ui_icons: check, warning, and _watch_mark (a clock face) for waiting and running steps.
+// The line marks: check, warning, and a clock face for waiting and running steps.
 component Mark inherits Rectangle {
     in property <string> name;
     in property <length> size: 16px;
@@ -114,7 +114,7 @@ export component SetupWindow inherits Window {
                     vertical-alignment: center;
                 }
             }
-            // Red and underlined (QLabel#setupMessage), wrapping in the card.
+            // Red and underlined, wrapping in the card.
             if state == "failed" && message != "": StyledText {
                 min-width: 0px;
                 preferred-width: 0px;

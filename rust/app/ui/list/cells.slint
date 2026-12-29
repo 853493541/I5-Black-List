@@ -77,7 +77,7 @@ export component HeaderCell inherits Rectangle {
     in property <Palette> p;
     callback clicked();
     callback eye-clicked();
-    // Qt's interactive, movable header sections (ui.py): its right edge dragged to this width, then let go; or the
+    // A column's header, resized and moved by hand: its right edge dragged to this width, then let go; or the
     // cell itself dragged sideways and let go this far from its left edge.
     callback resized(length);
     callback resize-done();

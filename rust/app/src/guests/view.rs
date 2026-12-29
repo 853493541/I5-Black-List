@@ -13,7 +13,7 @@ use super::model::{Lists, Page, RowKind};
 use super::{on_add_combo, on_click, on_key, on_menu, on_more, on_move, GuestAction, RowKey};
 use crate::{GuestPerson, GuestRow, GuestsPreview};
 
-/// ui_love_pick.scene_dot: each scene's dot, its look's glow; "random" is 随机's.
+/// Each scene's dot, its look's glow; "random" is 随机's.
 pub fn dot_color(key: &str) -> Color {
     let rgb: u32 = match key {
         "classic" => 0xe9c987,

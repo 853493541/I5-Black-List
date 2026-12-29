@@ -1,13 +1,13 @@
-//! The 场景 hotkey's quick play (ui.py play_quick_scene): the chosen 场景 at once, with no check, as a 嘉宾 lobby
+//! The 场景 hotkey's quick play: the chosen 场景 at once, with no check, as a 嘉宾 lobby
 //! would get it: the rose ring on 准备案件还原, the scene over the game, its music.
 
 use super::flow::Flow;
 use super::stubs::{CheckResult, Look, Rect, Stage, Target};
 
-/// How long the marks stay up once the scene is over (ui.QUICK_HOLD_MS).
+/// How long the marks stay up once the scene is over.
 pub const QUICK_HOLD_S: f64 = 1.2;
 
-/// 准备案件还原 on a 16:9 game screen (love_scenes.sample_stage's button, at 1920 x 1080).
+/// 准备案件还原 on a 16:9 game screen (the button, at 1920 x 1080).
 pub fn button_on(game: Rect) -> Rect {
     let (sx, sy) = (f64::from(game.w) / 1920.0, f64::from(game.h) / 1080.0);
     let at = |v: f64, s: f64| (v * s).round() as i32;
@@ -15,7 +15,7 @@ pub fn button_on(game: Rect) -> Rect {
 }
 
 impl Flow {
-    /// Why the quick play plays nothing now (_quick_refusal): before 使用声明, and while a real lobby is checked or
+    /// Why the quick play plays nothing now: before 使用声明, and while a real lobby is checked or
     /// its marks show.
     pub fn quick_refusal(&self) -> Option<&'static str> {
         if !self.mode.disclaimer {
@@ -30,7 +30,7 @@ impl Flow {
         }
     }
 
-    /// Plays `scene` over the last lobby's game, else where `place` finds the game (ui._quick_place: the window
+    /// Plays `scene` over the last lobby's game, else where `place` finds the game (the window
     /// 直播姬 shows it with, the window under the pointer, or the pointer's screen), what that is, and the window
     /// 直播画面 mirrors (直播姬's capture, or the pointer's screen); pressed again it starts over. True when it played.
     pub fn quick_play(&mut self, scene: &str, place: impl FnOnce() -> (Rect, String, Rect), now: f64) -> bool {
@@ -67,7 +67,7 @@ impl Flow {
     }
 
     /// The quick play cut short (by a check, by the hotkey again, by 基础模式, by 清空数据): its marks and scene come
-    /// down, and its music stops too, unless ▶ on 场景管理 took the music over since (_end_quick_play()).
+    /// down, and its music stops too, unless ▶ on 场景管理 took the music over since.
     pub fn end_quick(&mut self) {
         if self.quick_until.take().is_some() {
             let turn = self.quick_turn.take();
@@ -79,7 +79,7 @@ impl Flow {
         }
     }
 
-    /// Its time is up (_end_quick_play(turn)): the marks come down, the music plays on. A scene that made its pictures
+    /// Its time is up: the marks come down, the music plays on. A scene that made its pictures
     /// first and started late keeps them up until it is over.
     pub(super) fn quick_over(&mut self, now: f64) {
         if self.ports.scenes.covers_screen() || self.ports.scenes.waiting() {

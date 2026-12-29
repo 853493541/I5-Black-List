@@ -28,7 +28,7 @@ fn scenes(from: &data::store::sounds::Scenes) -> pick::Scenes {
     pick::Scenes { keys: from.keys.clone(), random: from.random }
 }
 
-/// Every scene a lobby or the 场景 hotkey may play (_scenes_that_may_play): 我's, each 嘉宾's and 组合's choice and
+/// Every scene a lobby or the 场景 hotkey may play: 我's, each 嘉宾's and 组合's choice and
 /// the hotkey's; all of them when any is 随机. In the scenes' own order.
 pub fn may_play(asks: &[&data::store::sounds::Scenes], quick: &str) -> Vec<String> {
     let random = asks.iter().any(|scenes| scenes.random);
@@ -38,7 +38,7 @@ pub fn may_play(asks: &[&data::store::sounds::Scenes], quick: &str) -> Vec<Strin
     stage::pick::keys().filter(|key| chosen(key)).map(str::to_string).collect()
 }
 
-/// The scene a choice plays (love_scenes.choose): one of several is drawn, never the last one heard again when
+/// The scene a choice plays: one of several is drawn, never the last one heard again when
 /// another is there, and stays drawn for this lobby; "" for none.
 pub fn scene_of(choice: &Choice, picker: &mut Picker) -> String {
     picker.choice = match choice {
@@ -52,7 +52,7 @@ pub fn scene_of(choice: &Choice, picker: &mut Picker) -> String {
     scene
 }
 
-/// ui._apply_filled: the seats this check could not read take the names 记录 kept for them (`saved`), and the
+/// The seats this check could not read take the names 记录 kept for them (`saved`), and the
 /// 黑名单 and 嘉宾 marks are matched again, from the seats read clearly.
 pub fn fill_from(result: &mut CheckResult, saved: &[Seat], lists: &Lists) {
     for slot in &mut result.names {
@@ -111,7 +111,7 @@ impl Records for StoreRecords {
         }
     }
 
-    /// The check matched them already (pipeline.likes_in): they are not matched again here.
+    /// The check matched them already: they are not matched again here.
     fn likes_in(&self, result: &CheckResult) -> Vec<String> {
         result.likes.clone()
     }

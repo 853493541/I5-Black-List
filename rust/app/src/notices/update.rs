@@ -1,4 +1,4 @@
-//! 正在更新 (ui_update.UpdateDialog) and 发现新版本 (the card under 有更新 in the header), as plain
+//! 正在更新 and 发现新版本 (the card under 有更新 in the header), as plain
 //! state: what each shows, and what the app must do when a button is pressed or the download reports.
 //!
 //! The new version comes first: no ×, no Esc and no click outside close the dialog. If the download
@@ -65,7 +65,7 @@ pub fn note_lines(notes: &[String]) -> Vec<String> {
     notes.iter().map(|line| format!("· {line}")).collect()
 }
 
-/// Python's round(): halves go to the even neighbour.
+/// Rounded as v1.0.1 rounds: halves go to the even neighbour.
 fn py_round(value: f64) -> i64 {
     value.round_ties_even() as i64
 }

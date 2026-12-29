@@ -180,7 +180,7 @@ fn every_state_renders() {
 
 #[test]
 fn a_column_dragged_wider_takes_from_reason_then_gives_way_itself() {
-    // ui._save_column_width → _fit_blacklist_columns(prefer): 原因 takes what is left; past that, the column being
+    // 原因 takes what is left; past that, the column being
     // dragged gives way first, so the others keep their size.
     let shown = [200, 176, 204, 120];
     assert_eq!(resize_column(shown, &[0, 1, 2, 3], 700, 0, 260), [260, 176, 144, 120]);
@@ -195,7 +195,7 @@ fn a_column_dragged_wider_takes_from_reason_then_gives_way_itself() {
 
 #[test]
 fn a_header_dragged_and_let_go_moves_its_column_there() {
-    // Qt's movable sections (ui.py header.setSectionsMovable): the column goes to the place the pointer is let go over.
+    // A column dragged goes to the place the pointer is let go over.
     let widths = [200, 176, 204, 120];
     assert_eq!(place_at(&widths, &[0, 1, 2, 3], 10), 0);
     assert_eq!(place_at(&widths, &[0, 1, 2, 3], 390), 2);

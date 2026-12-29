@@ -1,11 +1,11 @@
-// 直播模式说明 (ui_dialogs.StreamGuideDialog, a PictureGuideDialog of one page): what viewers see, and how to add
+// 直播模式说明 (a picture guide of one page): what viewers see, and how to add
 // 直播画面 in 直播姬. Each row is its words beside its picture; 知道了 closes it.
 // stub: ui-kit (the Modal frame, its ✕ and the primary button); swap for the kit's when it lands.
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { StreamTones } from "parts.slint";
 
-// One row: words 178 px wide (WORDS_WIDTH 186 less the label's own margins in Qt), the picture fitted in 465 x 150 (PICTURE_BOX) beside it.
+// One row: words 178 px wide, the picture fitted in 465 x 150 beside it.
 component GuideRow inherits HorizontalLayout {
     in property <Palette> p;
     in property <string> heading;
@@ -13,7 +13,7 @@ component GuideRow inherits HorizontalLayout {
     in property <image> picture;
     in property <length> picture-width;
     in property <length> picture-height;
-    // A two-half picture's gutter, painted in the dialog's surface (ui_dialogs.GUTTER, at half size).
+    // A two-half picture's gutter, painted in the dialog's surface (at half size).
     in property <bool> halves;
     spacing: 16px;
     alignment: start;

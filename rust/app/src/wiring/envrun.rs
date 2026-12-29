@@ -1,4 +1,4 @@
-//! 环境测试 as v1.0.1 runs it (ui.start_environment_check and what follows): on the first open and after an update
+//! 环境测试 as v1.0.1 runs it: on the first open and after an update
 //! (env_checked is not this version), or from 设置 › 帮助 › 环境测试 (forced), which ends in the report. Its card
 //! (settings::setup::SetupModel) shows each step; the sample read well enough writes env_checked; 准备好了 fades
 //! after a moment, a failed step waits for 关闭 or 重试; then the welcome guide on a new PC.
@@ -102,7 +102,7 @@ impl EnvRun {
                     if test.error.is_empty() {
                         self.card.succeed();
                         if self.forced {
-                            // succeed(fade=False), the report, and the card gone at once (ui._on_flow_test).
+                            // The report, and the card gone at once, without its fade.
                             self.report_due = Some(test.clone());
                             self.dismissed();
                         } else {
@@ -132,14 +132,14 @@ impl EnvRun {
         pumped
     }
 
-    /// The card gone (faded, or 关闭): the welcome guide next, on a new PC (ui._after_environment_check).
+    /// The card gone (faded, or 关闭): the welcome guide next, on a new PC.
     pub fn dismissed(&mut self) {
         self.card.dismiss();
         self.ok_at = None;
         self.guide_due = true;
     }
 
-    /// No test due at start: straight to the welcome guide (ui.begin).
+    /// No test due at start: straight to the welcome guide.
     pub fn skip(&mut self) {
         self.guide_due = true;
     }

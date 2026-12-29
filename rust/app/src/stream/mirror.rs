@@ -1,7 +1,7 @@
-//! 直播画面's geometry (ui_stream.py `_place`, `_fit`, `to_window`): where the window sits and where the game
+//! 直播画面's geometry: where the window sits and where the game
 //! is drawn in it. Pure numbers; the window itself is ui/stream/mirror.slint, moved by the win package.
 
-/// A rectangle in desktop pixels, as Qt's QRect: `right()` is `x + width - 1`.
+/// A rectangle in desktop pixels: `right()` is `x + width - 1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Rect {
     pub x: i32,
@@ -19,7 +19,7 @@ impl Rect {
         self.width <= 0 || self.height <= 0
     }
 
-    /// Qt's `right()`: the last column inside.
+    /// The last column inside.
     pub fn right(&self) -> i32 {
         self.x + self.width - 1
     }
@@ -29,12 +29,12 @@ impl Rect {
     }
 
     fn center(&self) -> (i32, i32) {
-        // Qt's QRect::center: (left + right) / 2, (top + bottom) / 2.
+        // The middle, on the last pixel in as v1.0.1 has it: (left + right) / 2, (top + bottom) / 2.
         ((2 * self.x + self.width - 1) / 2, (2 * self.y + self.height - 1) / 2)
     }
 }
 
-/// Where the window sits, each tried in turn until Windows would capture it there (`ui_stream.SPOTS`).
+/// Where the window sits, each tried in turn until Windows would capture it there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spot {
     /// Just right of every monitor.
@@ -75,7 +75,7 @@ impl Spot {
     }
 }
 
-/// The window's rectangle for `area` at `spot`: 16:9, as wide as area's screen (`_place`).
+/// The window's rectangle for `area` at `spot`: 16:9, as wide as area's screen.
 /// `screens` are the monitors; the first is the primary one.
 pub fn place(area: Rect, spot: Spot, screens: &[Rect]) -> Rect {
     let fallback = Rect::new(0, 0, 1920, 1080);
@@ -101,7 +101,7 @@ pub fn place(area: Rect, spot: Spot, screens: &[Rect]) -> Rect {
     Rect::new(x, y, width, round_half_even(f64::from(width) * 9.0 / 16.0) as i32)
 }
 
-/// Python's round(): halves to even.
+/// Rounded as v1.0.1 rounds: halves to even.
 fn round_half_even(value: f64) -> f64 {
     let rounded = value.round();
     if (value - value.trunc()).abs() == 0.5 && rounded % 2.0 != 0.0 {
@@ -121,7 +121,7 @@ pub struct Follows {
     pub corner: (i32, i32),
 }
 
-/// The scale and offset that put `area` in a window of `size` (`_fit`): where 直播姬 has the game, or as
+/// The scale and offset that put `area` in a window of `size`: where 直播姬 has the game, or as
 /// 直播姬 puts a new capture in a 16:9 canvas: as big as fits, centered.
 pub fn fit(area: Rect, size: (i32, i32), follows: Option<Follows>) -> (f64, (f64, f64)) {
     if area.is_empty() {

@@ -1,4 +1,4 @@
-// 添加组合 / 编辑组合 (ui_guests.ComboDialog): on the left 已添加的嘉宾, every 嘉宾 in a box (those in it ticked; the
+// 添加组合 / 编辑组合: on the left 已添加的嘉宾, every 嘉宾 in a box (those in it ticked; the
 // box takes the height the 场景 beside it leave and its 嘉宾 scroll in it), the scene preview at the column's foot;
 // on the right the 场景 that greet them (ScenePane).
 
@@ -8,7 +8,7 @@ import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, ComboPersonIte
 
 export component ComboDialog inherits Window {
     in property <bool> dark;
-    // ui_kit.Modal: frameless, laid over the main window\'s client area by the app (ui_dialogs::place).
+    // Frameless, laid over the main window's client area by the app (ui_dialogs::place).
     no-frame: true;
     // 编辑组合: its title, 保存 and 删除; else 添加组合 and 添加.
     in property <bool> editing;
@@ -43,9 +43,9 @@ export component ComboDialog inherits Window {
     title: editing ? "编辑组合" : "添加组合";
     background: #b9b9b9;
     default-font-family: "Microsoft YaHei";
-    // The card at its own size in the middle (ui_kit.Modal), with room round it for its shadow, as the other
+    // The card at its own size in the middle, with room round it for its shadow, as the other
     // dialogs (dialogs/frame.slint Stage) draw theirs; never stretched over the window.
-    // A click on the dimming, outside the card (ui_kit.Modal.mousePressEvent).
+    // A click on the dimming, outside the card.
     Backdrop { }
     card := DialogCard {
         width: self.preferred-width;
@@ -69,7 +69,7 @@ export component ComboDialog inherits Window {
                     FieldLabel { text: "已添加的嘉宾"; p: p; }
                     Rectangle {
                         vertical-stretch: 1;
-                        // MIN_ROWS (3) rows at the least, in its 4 px padding.
+                        // Three rows at the least, in its 4 px padding.
                         min-height: 3 * 32px + 8px;
                         background: p.surface;
                         border-width: 1px;

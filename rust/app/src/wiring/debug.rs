@@ -1,5 +1,5 @@
-//! 调试截图 (ui.py _save_debug): with settings.save_debug_frames on, each check's capture is kept as
-//! <data folder>\debug\<YYYYmmdd-HHMMSS>.png, and only the newest 30 stay (DEBUG_KEEP).
+//! 调试截图: with settings.save_debug_frames on, each check's capture is kept as
+//! <data folder>\debug\<YYYYmmdd-HHMMSS>.png, and only the newest 30 stay.
 
 use super::stubs::CheckError;
 use super::worker::Screen;
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use win::frame::Frame;
 
-/// How many captures stay (ui.DEBUG_KEEP).
+/// How many captures stay.
 pub const KEEP: usize = 30;
 
 /// Writes `frame` as `<dir>/<stamp>.png`, then drops all but the newest KEEP.

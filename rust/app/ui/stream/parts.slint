@@ -4,14 +4,14 @@
 import { Palette, Palettes } from "../theme.slint";
 import { Icon } from "../kit.slint";
 
-// The colours ui/theme.slint's Palette does not carry yet (ui_theme.py's green and on_accent).
+// The colours ui/theme.slint's Palette does not carry yet (green and on-accent).
 export global StreamTones {
     in property <bool> dark;
     out property <color> green: dark ? Palettes.blue-dark.green : Palettes.blue-light.green;
     out property <color> on-accent: dark ? #0e1116 : #ffffff;
 }
 
-// ui_kit.SegmentedControl: segments side by side, the chosen one filled in the accent.
+// Segments side by side, the chosen one filled in the accent.
 export component Segments inherits Rectangle {
     in property <[{key: string, label: string}]> choices;
     in-out property <string> current;
@@ -45,7 +45,7 @@ export component Segments inherits Rectangle {
     }
 }
 
-// ui_kit.IconButton: a line icon in a square button with no frame until hovered.
+// A line icon in a square button with no frame until hovered.
 export component IconButton inherits Rectangle {
     // UIAutomation (and screen readers) see it as a button named by its icon unless one is given.
     in property <string> accessible-name;

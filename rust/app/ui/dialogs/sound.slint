@@ -1,4 +1,4 @@
-// The sound views: ui_sound_trim.py's Waveform and SoundTrimDialog (选择片段), and ui_soundwave.py's SoundWave,
+// The sound views: Waveform and SoundTrimDialog (选择片段), and SoundWave,
 // the bars that rise and fall after a ▶ while a sound plays. They draw what src/dialogs/trim.rs works out.
 
 import { Palette } from "../theme.slint";
@@ -123,7 +123,7 @@ export component SoundTrimDialog inherits Stage {
         close => { root.closed(); }
         DialogBody {
             Text { text: file-name; font-size: 14px; font-weight: 600; color: root.p.text; overflow: elide; }
-            // The strip takes the keys (Waveform.keyPressEvent): Tab reaches it, a press on it too, and ← → move
+            // The strip takes the keys: Tab reaches it, a press on it too, and ← → move
             // the part picked by a nudge.
             wave-keys := FocusScope {
                 key-pressed(event) => {

@@ -1,4 +1,4 @@
-//! The check flow of ui.py MainWindow, without the drawing: hotkey or 自动检查 glance → screen copy → check → the
+//! The check flow, without the drawing: hotkey or 自动检查 glance → screen copy → check → the
 //! marks, the corner message, the 嘉宾 scene and its music. A state machine with time passed in, so it is tested
 //! with fakes; the runner does the jobs it asks for on a worker thread and hands back what they found.
 
@@ -6,7 +6,7 @@ use super::stubs::{CheckError, CheckResult, Look, Rect, Notice, NoticeKind, Over
 use super::watch::LobbyWatch;
 use data::store::scans::Recorded;
 
-/// Work for the worker thread: one at a time (CheckWorker).
+/// Work for the worker thread: one at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Job {
     /// Copy every screen and read the lobby.
@@ -32,7 +32,7 @@ pub struct Mode {
 }
 
 impl Mode {
-    /// Where the marks go (_overlay_target): over the game in 完整模式, only into 直播模式's window in 基础模式
+    /// Where the marks go: over the game in 完整模式, only into 直播模式's window in 基础模式
     /// with 直播模式, nowhere in plain 基础模式.
     pub fn target(&self) -> Option<Target> {
         match (self.safe, self.stream) {
@@ -43,7 +43,7 @@ impl Mode {
     }
 }
 
-/// Who greets a lobby (guests.lobby_scene): "combo", "guest", "me" or nobody, and the scene picked for it.
+/// Who greets a lobby: "combo", "guest", "me" or nobody, and the scene picked for it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Greeting {
     pub who: String,
@@ -54,18 +54,18 @@ pub struct Greeting {
 pub trait Records {
     /// Save the check in 记录, and what became of it (`Unsaved` when the file could not be written).
     fn add_scan(&mut self, result: &CheckResult, elapsed: Option<f64>) -> Recorded;
-    /// The 嘉宾 in this lobby, in seat order, each once; a 黑名单 seat is no 嘉宾's (_likes_in).
+    /// The 嘉宾 in this lobby, in seat order, each once; a 黑名单 seat is no 嘉宾's.
     fn likes_in(&self, result: &CheckResult) -> Vec<String>;
-    /// The scene for this lobby (_choice_for).
+    /// The scene for this lobby.
     fn greeting(&self, likes: &[String], blacklisted: bool) -> Greeting;
-    /// Every scene a lobby or the 场景 hotkey may play now; all of them with 随机 anywhere (_scenes_that_may_play).
+    /// Every scene a lobby or the 场景 hotkey may play now; all of them with 随机 anywhere.
     fn may_play(&self) -> Vec<String> {
         Vec::new()
     }
     /// A same-minute check that `add_scan` merged (`Filled`): its unread seats take the names 记录 kept, and the
-    /// marks are matched again from them (_apply_filled), so a mark seen at the first press stays at the second.
+    /// marks are matched again from them, so a mark seen at the first press stays at the second.
     fn apply_filled(&self, _result: &mut CheckResult) {}
-    /// The lobby is gone: the next one draws its own scene from a choice of several (LoveBorder.draw_again).
+    /// The lobby is gone: the next one draws its own scene from a choice of several.
     fn new_lobby(&mut self) {}
 }
 
@@ -81,8 +81,8 @@ pub enum Status {
     Shown(Look),
 }
 
-/// What went wrong, for the header pill (_report_problem): 识别还没准备好, 读不到屏幕 or 检查失败, with the plain reason
-/// as its tip. It stays until a glance or a check works again (_clear_problem).
+/// What went wrong, for the header pill: 识别还没准备好, 读不到屏幕 or 检查失败, with the plain reason
+/// as its tip. It stays until a glance or a check works again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub label: String,
@@ -139,7 +139,7 @@ pub struct Flow {
     /// What happened, in the log's words.
     pub log: Vec<String>,
     pub check_number: u32,
-    /// Checks that reached 记录: the page shows the newest each time (ui._history_after_check).
+    /// Checks that reached 记录: the page shows the newest each time.
     pub recorded: u32,
     busy: bool,
     manual: bool,
@@ -153,13 +153,13 @@ pub struct Flow {
     played: Option<Greeting>,
     /// The last lobby's game and button, as a check found them (the 场景 hotkey plays there).
     pub(super) last_game: Option<(Rect, Rect)>,
-    /// That game's whole window, what 直播画面 mirrors (ui._frame_stream).
+    /// That game's whole window, what 直播画面 mirrors.
     pub(super) last_frame: Option<Rect>,
     /// When the 场景 hotkey's play ends.
     pub(super) quick_until: Option<f64>,
-    /// Whether a Direct3D game holds the screen in exclusive full screen (game_area.exclusive_fullscreen).
+    /// Whether a Direct3D game holds the screen in exclusive full screen.
     pub exclusive_fullscreen: fn() -> bool,
-    /// The music of a scene still being made, started once it shows (ui._tune_waiting).
+    /// The music of a scene still being made, started once it shows.
     tune_waiting: Option<String>,
     /// The music's turn as that music was asked for: moved on, ▶ on 场景管理 took the music meanwhile.
     tune_turn: Option<u64>,
@@ -167,14 +167,14 @@ pub struct Flow {
     pub(super) tune_greets: bool,
     /// The music's turn once the 场景 hotkey's play had its music: moved on, it is another's since.
     pub(super) quick_turn: Option<u64>,
-    /// When the scenes whose pictures take a while are made ahead next (ui._ahead_timer).
+    /// When the scenes whose pictures take a while are made ahead next.
     ahead_at: Option<f64>,
-    /// The corner message up is 检查中 (ui_notice.kind == "checking"): a check that fails or finds no lobby unasked takes
+    /// The corner message up is 检查中: a check that fails or finds no lobby unasked takes
     /// only that one down, never a result still worth reading.
     notice_checking: bool,
 }
 
-/// How long after the start or a lobby shown its scenes are made ahead (ui.AHEAD_MS).
+/// How long after the start or a lobby shown its scenes are made ahead.
 pub const AHEAD_S: f64 = 3.0;
 
 impl Flow {
@@ -215,7 +215,7 @@ impl Flow {
         self.ahead_at = Some(now + AHEAD_S);
     }
 
-    /// Makes them, when it is time (_warm_ahead): for the game as the last lobby found it, else `place` (the screen
+    /// Makes them, when it is time: for the game as the last lobby found it, else `place` (the screen
     /// before any lobby), with the lobby's button where the lobby puts it. Not while a check runs or a scene plays,
     /// which it would slow: a while after.
     pub fn warm_ahead_when_due(&mut self, now: f64, place: impl FnOnce() -> Rect) {
@@ -241,9 +241,8 @@ impl Flow {
         }
     }
 
-    /// One turn of the window's timer, after the scenes': the music waiting for its scene starts as it shows
-    /// (_love_started), unless ▶ on 场景管理 took the music while it was being made: the player's last ask keeps it
-    /// (_play_tune).
+    /// One turn of the window's timer, after the scenes': the music waiting for its scene starts as it shows,
+    /// unless ▶ on 场景管理 took the music while it was being made: the player's last ask keeps it.
     pub fn scenes_ticked(&mut self) {
         if self.tune_waiting.is_some() && !self.ports.scenes.waiting() {
             if let Some(tune) = self.tune_waiting.take() {
@@ -259,7 +258,7 @@ impl Flow {
     }
 
     /// The scene comes down. One still being made never showed: its music never starts, and the lobby it was to greet
-    /// is not greeted, so checked again it gets its scene and music (_love_dropped).
+    /// is not greeted, so checked again it gets its scene and music.
     pub(super) fn stop_scene(&mut self) {
         self.ports.scenes.stop();
         if self.tune_waiting.take().is_some() && std::mem::take(&mut self.tune_greets) {
@@ -268,7 +267,7 @@ impl Flow {
         }
     }
 
-    /// A scene just asked for: its music now, or once its pictures are made (_start_tune).
+    /// A scene just asked for: its music now, or once its pictures are made.
     pub(super) fn tune_with_scene(&mut self, scene: &str) {
         if self.ports.scenes.waiting() {
             self.tune_waiting = Some(scene.to_string());
@@ -297,7 +296,7 @@ impl Flow {
         self.log.push(line.into());
     }
 
-    /// Say what went wrong in the header (_report_problem). A check that silently stops is worse than an error.
+    /// Say what went wrong in the header. A check that silently stops is worse than an error.
     pub fn report_problem(&mut self, error: &CheckError) {
         let problem = Problem::of(error);
         if self.problem.as_ref().map(|shown| &shown.raw) != Some(&problem.raw) {
@@ -307,7 +306,7 @@ impl Flow {
         self.problem = Some(problem);
     }
 
-    /// Checks work again: the pill goes back to 手动检查 or 自动检查中 (_clear_problem).
+    /// Checks work again: the pill goes back to 手动检查 or 自动检查中.
     fn clear_problem(&mut self) {
         if self.problem.take().is_some() {
             self.say("Checks work again.");
@@ -331,7 +330,7 @@ impl Flow {
         None
     }
 
-    /// The glance timer (_auto_tick).
+    /// The glance timer.
     pub fn tick(&mut self, now: f64) -> Option<Job> {
         if self.quick_until.is_some_and(|until| now >= until) {
             self.quick_over(now);
@@ -346,7 +345,7 @@ impl Flow {
         Some(Job::Glance)
     }
 
-    /// A check may start (_start): not before 使用声明, nor while a check or a glance runs.
+    /// A check may start: not before 使用声明, nor while a check or a glance runs.
     pub(super) fn start(&mut self, now: f64) -> bool {
         if !self.mode.disclaimer || self.busy {
             return false;
@@ -372,7 +371,7 @@ impl Flow {
         true
     }
 
-    /// The worker is done (_on_worker). Returns the next job when a second look or an automatic check starts.
+    /// The worker is done. Returns the next job when a second look or an automatic check starts.
     pub fn done(&mut self, done: Done, now: f64) -> Option<Job> {
         self.busy = false;
         match done {
@@ -420,7 +419,7 @@ impl Flow {
         None
     }
 
-    /// A failed or empty check gets one second look at once (_rescan_now).
+    /// A failed or empty check gets one second look at once.
     fn second_look(&mut self, now: f64) -> Option<Job> {
         if self.rescan || !self.live {
             return None;
@@ -516,12 +515,12 @@ impl Flow {
         }
         self.show(&result);
         self.shown_at = now;
-        // Made ahead for where this lobby plays them (_show_panel's warm_ahead_soon).
+        // Made ahead for where this lobby plays them.
         self.warm_ahead_soon(now);
         None
     }
 
-    /// The marks for a lobby (_show_result).
+    /// The marks for a lobby.
     fn show(&mut self, result: &CheckResult) {
         let likes = self.ports.records.likes_in(result);
         let greeting = self.ports.records.greeting(&likes, !result.hits.is_empty());
@@ -532,7 +531,7 @@ impl Flow {
         }
         let greets = !greeting.who.is_empty();
         let fresh = greets && self.played.is_none();
-        // Its music, checked again too, unless the same lobby heard it within a minute (ThemeMusic.lobby / mine).
+        // Its music, checked again too, unless the same lobby heard it within a minute.
         let me = greeting.who == "me";
         let players: Vec<String> =
             if me { result.names.iter().filter(|slot| !slot.unclear).map(|slot| slot.visible.clone()).collect() } else { likes.clone() };
@@ -590,9 +589,9 @@ impl Flow {
         self.say(format!("Check {} shown: {look:?}.", self.check_number));
     }
 
-    /// The check found the lobby and its button, before reading the names (_on_lobby_placed): 检查中 on it.
+    /// The check found the lobby and its button, before reading the names: 检查中 on it.
     pub fn lobby_placed(&mut self, button: Rect) {
-        // In 基础模式 with 直播模式 nothing goes on the screen (ui.py: the panel is WA_DontShowOnScreen there), so no
+        // In 基础模式 with 直播模式 nothing goes on the screen, so no
         // 检查中 either; 直播画面 shows none of the last lobby's marks meanwhile.
         let Some(target) = self.mode.target() else { return };
         if !self.live || !self.busy {
@@ -601,7 +600,7 @@ impl Flow {
         self.ports.overlay.checking(button, target);
     }
 
-    /// Everything over the game comes down (_hide_panel_after_title).
+    /// Everything over the game comes down.
     fn show_notice(&mut self, kind: NoticeKind) {
         self.notice_checking = kind == NoticeKind::Checking;
         self.ports.notice.show(kind);
@@ -620,11 +619,11 @@ impl Flow {
         self.panel_shown = false;
     }
 
-    /// 设置 changed. 基础模式 takes everything off the game at once and turns 自动检查 off until 完整模式 (_set_safe_mode).
+    /// 设置 changed. 基础模式 takes everything off the game at once and turns 自动检查 off until 完整模式.
     pub fn set_mode(&mut self, mode: Mode) {
         let safe_now = mode.safe && !self.mode.safe;
         if safe_now {
-            // Off the game at once: a 场景 hotkey play is cut short, its music too (_end_quick_play()).
+            // Off the game at once: a 场景 hotkey play is cut short, its music too.
             self.end_quick();
         } else if self.mode.safe && !mode.safe {
             // 完整模式 puts the marks on the game: 基础模式's corner message goes.
@@ -640,7 +639,7 @@ impl Flow {
     }
 }
 
-/// What a player may read about a failure (_plain_error): the app's own plain message, else the fallback.
+/// What a player may read about a failure: the app's own plain message, else the fallback.
 pub fn plain_error(error: &CheckError, fallback: &str) -> String {
     let message = error.message.trim();
     if error.plain && !message.is_empty() {

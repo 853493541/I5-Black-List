@@ -1,4 +1,4 @@
-//! 直播模式's marks (ui_stream.StreamMirror): the marks a check shows, copied into 直播画面 where they are over the
+//! 直播模式's marks: the marks a check shows, copied into 直播画面 where they are over the
 //! game, for 直播姬 to capture; on the screen too in 完整模式, only there in 基础模式.
 
 use crate::stream::mirror::{fit, place, to_window, Follows, Rect as MirrorRect, Spot};
@@ -33,7 +33,7 @@ pub struct WithStream {
     face: Option<overlay::text::Face>,
     /// Where 直播姬 has the game, as read at the last check.
     follows: Option<Follows>,
-    /// When 直播姬's layout was last read (ui_stream._follow_timer, every FOLLOW_MS): a capture moved there shows
+    /// When 直播姬's layout was last read (every FOLLOW_MS): a capture moved there shows
     /// at once, not at the next check.
     followed: Option<Instant>,
     /// The lobby's marks as last shown, 直播模式 on or not: mirrored as soon as 直播画面 opens.
@@ -42,9 +42,9 @@ pub struct WithStream {
     marks: Vec<Drawn>,
     /// What they were drawn for, while they move (a scene's moving ring, badge and card), and when they were drawn.
     moving: Option<MovingMarks>,
-    /// The red glow round the game's screen while 黑名单 players are shown (ui_stream._glow).
+    /// The red glow round the game's screen while 黑名单 players are shown.
     glow: Option<MirrorGlow>,
-    /// The 嘉宾 scene's frames (ui_stream._borders), the number of the one taken last, and it placed.
+    /// The 嘉宾 scene's frames, the number of the one taken last, and it placed.
     feed: Feed,
     taken: u64,
     border: Option<Drawn>,
@@ -69,10 +69,10 @@ struct Drawn {
     picture: slint::Image,
 }
 
-/// How often 直播姬's layout is read again (ui_stream.FOLLOW_MS).
+/// How often 直播姬's layout is read again.
 const FOLLOW_MS: u128 = 3_000;
 
-/// Marks that move, as shown: drawn again every 45 ms (ui_stream._step copies them as they are on the screen).
+/// Marks that move, as shown: drawn again every 45 ms, as they are on the screen.
 struct MovingMarks {
     game: Rect,
     result: overlay::CheckResult,
@@ -208,7 +208,7 @@ impl WithStream {
             first_spot(windows_10()).words(),
         ));
         keep_out_of_the_way(window.as_weak(), self.log.copy(), BEHIND_TRIES);
-        // Turned on with marks up: they show in it now, not at the next check (ui_stream mirrors what shows).
+        // Turned on with marks up: they show in it now, not at the next check.
         if let Some(shown) = self.shown.clone() {
             self.mirror(&shown);
         }
@@ -249,7 +249,7 @@ impl WithStream {
     }
 
     /// The marks into 直播画面, where 直播姬 shows the game, over the red glow while 黑名单 players are shown. Nothing
-    /// for a lobby with no one listed and no 场景 (ui_stream._marks: the ring only with a 嘉宾, a 黑名单 player or
+    /// for a lobby with no one listed and no 场景 (the ring only with a 嘉宾, a 黑名单 player or
     /// 我's 场景 there).
     fn mirror(&mut self, shown: &Shown) {
         // First: opening mirrors the lobby shown before, and this one's marks then take its place.
@@ -263,7 +263,7 @@ impl WithStream {
         let now = Instant::now();
         self.moving = (marked && overlay::layout::moves(&shown, overlay::Extras { checking: None, mine }, &self.look))
             .then_some(MovingMarks { game, result: shown, mine, since: now, drawn: now });
-        // The game's whole window, what 直播姬's 窗口捕捉 shows (ui_stream._source).
+        // The game's whole window, what 直播姬's 窗口捕捉 shows.
         let area = MirrorRect::new(frame.x, frame.y, frame.w, frame.h);
         if self.area != Some(area) {
             self.place_at(area);
@@ -284,7 +284,7 @@ impl WithStream {
         self.compose();
     }
 
-    /// A check runs (_start, _on_lobby_placed: the ring turns into 检查中, the cards go, the glow fades): 直播画面
+    /// A check runs (the ring turns into 检查中, the cards go, the glow fades): 直播画面
     /// shows none of the last lobby's marks meanwhile.
     fn checking_mirror(&mut self) {
         self.shown = None;
@@ -297,7 +297,7 @@ impl WithStream {
     /// The marks at moment `at`, placed in 直播画面.
     fn draw_marks(&mut self, game: Rect, result: &overlay::CheckResult, mine: bool, at: overlay::Moment) {
         let extras = overlay::Extras { checking: None, mine };
-        // As big as on the game's screen: at 150 % the marks there are drawn half as big again (ui_stream copies them).
+        // As big as on the game's screen: at 150 % the marks there are drawn half as big again.
         let ratio = screen_ratio(MirrorRect::new(game.x, game.y, game.w, game.h));
         let style = overlay::Style { look: &self.look, face: self.face.as_ref(), at, ratio };
         // Never the 黑名单 names: viewers see 玩家一, 玩家二 and the tags on the card, or no card (设置 › 直播画面 不显示).
@@ -344,7 +344,7 @@ impl WithStream {
         self.glow = Some(MirrorGlow { area, picture, since: Instant::now(), leaving: None });
     }
 
-    /// The glow away with a fade (alert.leave).
+    /// The glow away with a fade.
     fn leave_glow(&mut self) {
         let Some(glow) = self.glow.as_mut() else { return };
         if glow.leaving.is_none() {
@@ -365,7 +365,7 @@ impl WithStream {
         true
     }
 
-    /// 直播画面 as it is now (ui_stream.paintEvent): the glow under the border, the border under the marks.
+    /// 直播画面 as it is now: the glow under the border, the border under the marks.
     fn compose(&mut self) {
         let glow = self.glow.as_ref().and_then(|glow| {
             let opacity = glow.opacity()?;
@@ -385,7 +385,7 @@ impl WithStream {
         }
     }
 
-    /// One turn of the timer while 直播画面 is up (ui_stream._step, every 45 ms there): the glow breathes or fades,
+    /// One turn of the timer while 直播画面 is up (every 45 ms there): the glow breathes or fades,
     /// and the scene's next frame is taken.
     fn step(&mut self) {
         self.feed.borrow_mut().wanted = self.open;
@@ -794,7 +794,7 @@ mod tests {
     fn a_scenes_moving_marks_move_in_the_stream_too() {
         let (mut stream, _feed) = streaming();
         stream.tick();
-        // 竖琴清风 draws its ring, badge and 嘉宾 card moving (MARKS_ANIMATED).
+        // 竖琴清风 draws its ring, badge and 嘉宾 card moving.
         stream.dress("lyre");
         let mut guest = hit_lobby(false);
         guest.likes = vec!["示例坏人".into()];

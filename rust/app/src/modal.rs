@@ -1,5 +1,5 @@
-//! ui_kit.Modal's ways out besides ×: Esc closes a dialog, and so does a click on the dimming round its card, unless
-//! closing would throw away something typed or picked (v1.0.1's has_changes); then that click only gives the card a
+//! A dialog's ways out besides ×: Esc closes a dialog, and so does a click on the dimming round its card, unless
+//! closing would throw away something typed or picked; then that click only gives the card a
 //! short shake, so it is not a silent no.
 
 use std::rc::{Rc, Weak};
@@ -11,10 +11,10 @@ use slint::{ComponentHandle, Global};
 
 use crate::Modal;
 
-/// How long the shake lasts (ui_kit.Modal._nudge).
+/// How long the shake lasts.
 pub const SHAKE_MS: u64 = 320;
 
-/// The card's sideways offset `ms` into a shake: 8 px each way three times, dying away (ui_kit.Modal._shake_step).
+/// The card's sideways offset `ms` into a shake: 8 px each way three times, dying away.
 pub fn shake_at(ms: u64) -> f32 {
     let progress = (ms as f64 / SHAKE_MS as f64).min(1.0);
     (8.0 * (progress * std::f64::consts::PI * 6.0).sin() * (1.0 - progress)).round() as f32
@@ -57,7 +57,7 @@ pub fn on_escape(window: &slint::Window, close: Rc<dyn Fn()>) {
     });
 }
 
-/// The card shakes once, from where it lies (ui_kit.Modal._nudge); a click while it shakes starts it again.
+/// The card shakes once, from where it lies; a click while it shakes starts it again.
 pub fn shake<C>(ui: &C, timer: &Rc<slint::Timer>)
 where
     C: ComponentHandle + 'static,
@@ -78,7 +78,7 @@ where
     });
 }
 
-/// 深色 or 浅色 on an open dialog, whichever kind it is (ui._restyle: a dialog open as 跟随系统 switches takes the new
+/// 深色 or 浅色 on an open dialog, whichever kind it is (a dialog open as 跟随系统 switches takes the new
 /// theme too). Those built on Stage take it through Modal; the others have their own.
 pub fn paint(dialog: &dyn std::any::Any, dark: bool) {
     macro_rules! staged {
@@ -111,7 +111,7 @@ pub fn paint(dialog: &dyn std::any::Any, dark: bool) {
     }
 }
 
-/// The main window as it looked, shown dimmed behind the card of an open dialog of any kind (ui_kit.Modal.paintEvent);
+/// The main window as it looked, shown dimmed behind the card of an open dialog of any kind;
 /// none leaves the plain backdrop.
 pub fn dim(dialog: &dyn std::any::Any, behind: Option<slint::Image>) {
     let behind = behind.unwrap_or_default();

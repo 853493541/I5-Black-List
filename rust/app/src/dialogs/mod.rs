@@ -1,4 +1,4 @@
-//! The dialogs of blacklist_detect/ui_dialogs.py, ui_kit.ConfirmDialog and the sound views (ui/dialogs/*.slint).
+//! The dialogs of 黑名单, the guides, the 确认 every page asks with, and the sound views (ui/dialogs/*.slint).
 //!
 //! For the app-wiring package: each dialog component has an `out property card-height` (its card's natural
 //! height) and callbacks for what the player does. What the app must then do is one [`DialogAction`]:

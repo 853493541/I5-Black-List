@@ -113,7 +113,7 @@ fn side_by_side_pictures() {
     assert!(written.iter().any(|path| path.to_string_lossy().ends_with("_side.png")));
 }
 
-/// tests/test_dialog_fit.py for the panel: it opens over the window, so it fits the 900 x 560 window, and its
+/// The panel fits: it opens over the window, so it fits the 900 x 560 window, and its
 /// controls are in view (the card ends above the window's bottom).
 #[test]
 fn panel_fits_the_smallest_window() {
@@ -232,7 +232,7 @@ fn remember_writes_what_v101_reads() {
     assert!(remember(&mut settings, &big));
     assert_eq!(settings.window_size, Some((1200, 700)));
     assert_eq!(first_place(&settings), Place { size: (1200, 700), corner: Some((92, 49)), maximized: true });
-    // Under the minimum the size is not kept (ui.py: width >= 900 and height >= 560).
+    // Under the minimum the size is not kept (900 x 560).
     let small = Record { client: Rect::new(0, 0, 800, 500), maximized: false, ..moved };
     remember(&mut settings, &small);
     assert_eq!(settings.window_size, Some((1200, 700)));

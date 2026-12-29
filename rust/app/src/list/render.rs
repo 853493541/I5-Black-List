@@ -21,7 +21,7 @@ pub const SEATS: [&str; 12] =
 /// The page's logical size inside the 900 x 560 window: the window less the header and the page margins.
 pub const SIZE: (u32, u32) = (900, 501);
 
-/// A data folder of its own, seeded the way ui_shots._seed seeds `data` ("normal", "empty" or "stress").
+/// A data folder of its own, seeded the way tools/ui_shots.py seeds `data` ("normal", "empty" or "stress").
 pub fn seeded(data: &str) -> Store {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let number = NEXT.fetch_add(1, Ordering::Relaxed);

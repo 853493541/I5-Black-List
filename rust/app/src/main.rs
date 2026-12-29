@@ -1,4 +1,4 @@
-//! 模仿者小工具, the real exe (blacklist_detect/__main__.py and ui.run_app): start-up, then the window, the tray and
+//! 模仿者小工具, the real exe: start-up, then the window, the tray and
 //! the checks until 退出. `--quit-after-start` runs the start-up steps and leaves before any window opens.
 
 // deny, not forbid: the code Slint generates from ui/ allows unsafe in its own items.
@@ -55,13 +55,13 @@ fn main() -> ExitCode {
     LAUNCHED.get_or_init(std::time::Instant::now);
     // The Rust preview's name, data folder and tray (a no-op in the normal build).
     app::preview::install();
-    // The OCR's own thread count (paths.ocr_threads); the one this copy was started with is only logged.
+    // The OCR's own thread count; the one this copy was started with is only logged.
     let inherited = std::env::var("OMP_NUM_THREADS").ok();
     std::env::set_var("OMP_NUM_THREADS", common::paths::ocr_threads().to_string());
-    // v1.0.1's launcher starts runtime\模仿者小工具.exe as "-m blacklist_detect [args]" (rust-switchover.md).
+    // v1.0.1's launcher starts runtime\模仿者小工具.exe as "-m blacklist_detect [args]" (docs/dev/research/rust-switchover.md).
     let args = data::update::switchover::app_args(std::env::args().skip(1));
     if args.first().map(String::as_str) == Some("--wgc") {
-        // diagnose.ask_in_child: whether Windows lets another process copy these windows.
+        // Asked by another copy of this app: whether Windows lets another process copy these windows.
         for line in wgc_answers(&args[1..]) {
             println!("{line}");
         }
@@ -105,8 +105,8 @@ fn main() -> ExitCode {
     }
     match run(*started, &options) {
         Ok(()) => {
-            // Everything is saved and the log flushed (Runner::quit): the process ends here, as v1.0.1's
-            // single.exit_now does, without the thread-local teardown that panicked in a window callback's
+            // Everything is saved and the log flushed (Runner::quit): the process ends here,
+            // without the thread-local teardown that panicked in a window callback's
             // leftovers and aborted the exit (0xC0000409).
             #[cfg(windows)]
             win::process::exit_now(0);
@@ -120,8 +120,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// A panic on any thread goes to app.log and crash.log with the thread's name (logs.py's excepthook and
-/// threading.excepthook), and a crash of the main thread is named at the next start instead of Task Manager.
+/// A panic on any thread goes to app.log and crash.log with the thread's name, and a crash of the main thread
+/// is named at the next start instead of Task Manager.
 fn log_panics(root: std::path::PathBuf) {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -135,13 +135,13 @@ fn log_panics(root: std::path::PathBuf) {
         let thread = std::thread::current().name().unwrap_or("").to_string();
         let stack = std::backtrace::Backtrace::force_capture().to_string();
         data::logs::crashed(&root, &thread, &message, &stack);
-        // Not caught and answered where it happened: 出了点问题 in the pill (ui.py _show_uncaught).
+        // Not caught and answered where it happened: 出了点问题 in the pill.
         app::wiring::uncaught::note();
         before(info);
     }));
 }
 
-/// `check <image>`: the lobby in one picture, read against the player's 黑名单 (__main__._check_cli).
+/// `check <image>`: the lobby in one picture, read against the player's 黑名单.
 fn check_image(image: &str) -> ExitCode {
     let store = data::store::Store::open(None, data::store::Clock::default());
     let blacklist = app::wiring::engine::Lists::of(&store).blacklist;
@@ -266,7 +266,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     // Screen pixels, not scaled ones, before any window or screen copy: at 125 % a copy made without it is cut.
     #[cfg(windows)]
     log.info(&format!("DPI awareness (per monitor v2) set here: {}", win::capture::set_dpi_awareness()));
-    // 调试截图 (ui._save_debug): the worker keeps each check's capture while 设置 has it on.
+    // 调试截图: the worker keeps each check's capture while 设置 has it on.
     let debug_frames = Arc::new(AtomicBool::new(store.settings.save_debug_frames));
     let debug_screen = app::wiring::debug::DebugCapture { inner: RealScreen, dir: root.join("debug"), on: debug_frames.clone() };
     if models.is_none() {
@@ -278,13 +278,13 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     let mut parts = assemble(&store, install.as_deref(), &log, seed());
     parts.ports.notice = Box::new(corner_port::CornerPort::new());
     let screen_marks = std::mem::replace(&mut parts.ports.overlay, Box::new(app::wiring::stubs::Quiet));
-    // 直播画面 copies the 嘉宾 scene as it plays (ui_stream._borders).
+    // 直播画面 copies the 嘉宾 scene as it plays.
     let scene_feed = app::wiring::scene_feed::Feed::default();
     parts.ports.scenes.feed_into(scene_feed.clone());
     parts.ports.overlay = Box::new(stream_marks::WithStream::new(screen_marks, store.clone(), app::wiring::startup::AppLog::open(&root), scene_feed));
     // Whether there is a tray, not whether its icon is up yet: at 开机启动 the taskbar may come after the app.
     let tray_visible = parts.tray.exists();
-    // The real app's run is the only one that makes a sound (ui_music.allow_sound); BLACKLIST_DETECT_SILENT=1 keeps a
+    // The real app's run is the only one that makes a sound; BLACKLIST_DETECT_SILENT=1 keeps a
     // test run of the exe quiet.
     if std::env::var("BLACKLIST_DETECT_SILENT").as_deref() != Ok("1") {
         sound::allow_sound();
@@ -312,7 +312,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         let unzip = startup::unzip_first(install.as_deref());
         runner.borrow_mut().flow.report_problem(&app::wiring::engine::no_models_for(unzip));
     }
-    // A list or 设置 file that could not be read: said in the pill, never only in the log (ui.py load_warning).
+    // A list or 设置 file that could not be read: said in the pill, never only in the log.
     if let Some(problem) = startup::load_problem(&store.borrow()) {
         runner.borrow_mut().flow.problem = Some(problem);
     }
@@ -328,7 +328,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         }
     }));
     let window = ui.window.clone_strong();
-    // Where and how big it was left (ui.py restoreGeometry), set before it is first shown.
+    // Where and how big it was left, set before it is first shown.
     let place = shell::first_place(&store.borrow().settings);
     shell::place_window(window.window(), &place);
     let quiet = life::start_quiet(options.background, tray_visible, first_run, &store.borrow().settings, VERSION);
@@ -344,7 +344,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         }
         // 使用声明 first, on a data folder that has not agreed: until then no check starts. Asked once the event loop
         // runs: shown before it, its window was made first and the main window covered it exactly (real-input test).
-        // Agreed already: 环境测试 when it is due (first open, after an update), then the welcome guide (ui.begin).
+        // Agreed already: 环境测试 when it is due (first open, after an update), then the welcome guide.
         let (asking, beginning) = (ui.clone(), runner.clone());
         slint::Timer::single_shot(Duration::from_millis(300), move || {
             if !asking.ask_disclaimer() {
@@ -353,7 +353,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         });
     }
     // Never in the preview: install_root is None there, and the sweep must not touch anything outside its folder.
-    // Three seconds after the window came up (ui.py: QTimer.singleShot(3000, self._confirm_update)), not before its
+    // Three seconds after the window came up, not before its
     // first frame: a crash while it starts still leaves update.old for the launcher to put back.
     if let Some(install) = install.filter(|_| !app::preview::ON) {
         let (confirming, told) = (runner.clone(), ui.clone());
@@ -402,7 +402,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     });
     let launches = second_launches(&runner.borrow().log);
     // 直播模式: 直播姬's state in its row, looked at every 2 s while it is on, and at once when the mode changes or a
-    // check finds the game (ui.py _stream_watch, _check_stream_setup).
+    // check finds the game.
     let stream_watch = slint::Timer::default();
     let (watched, stream_pages, mut look) = (runner.clone(), ui.clone(), livehime_look());
     let mut due = stream::Watch::default();
@@ -428,7 +428,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     };
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(50), move || {
         let mut redraw = false;
-        // An update restarted from the tray opens in the tray (restart_into_update's background, ui.py not isVisible).
+        // An update restarted from the tray opens in the tray.
         updates.in_tray = shown.upgrade().is_some_and(|window| !window.window().is_visible());
         // The update dialog lies over the main window and takes its theme, as every dialog does.
         updates.dark = pages.window.get_dark();
@@ -451,7 +451,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             pages.refresh();
         }
         if pages.hotkey_waiting() {
-            // The box waits for a key: both hotkeys let go of theirs, so either key reaches it (_begin_hotkey); the
+            // The box waits for a key: both hotkeys let go of theirs, so either key reaches it; the
             // empty pair makes rekey register them again once it is done.
             if hotkeys != Default::default() {
                 pumped.borrow_mut().set_keys(Box::new(app::wiring::runner::NoKeys));
@@ -470,7 +470,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         for text in std::mem::take(&mut updates.said) {
             pages.say(&text);
         }
-        // A move or a resize is saved once the window stands still (ui.py _geometry_timer).
+        // A move or a resize is saved once the window stands still.
         if let Some(window) = shown.upgrade() {
             let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             if let Some(native) = settle.see(window_place(&window), elapsed) {
@@ -487,7 +487,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         if pumped.borrow_mut().take_install_due() {
             updates.install(&mut pumped.borrow_mut());
         }
-        // Kept until the window is in view to show it (_announce_soon, told again on showEvent).
+        // Kept until the window is in view to show it.
         if pumped.borrow().announce_due() && pages.announce_update() {
             pumped.borrow_mut().take_announce_due();
             pumped.borrow().log.info("Update: 发现新版本 shown.");
@@ -558,7 +558,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-/// One look at 直播姬 (_check_stream_setup): nothing while it has no log (never set up on this PC).
+/// One look at 直播姬: nothing while it has no log (never set up on this PC).
 /// `point` is the game's button from the last check: 「直播画面」被游戏挡住了 when the game's window is over it there.
 #[cfg(windows)]
 fn livehime_look() -> impl FnMut(Option<(i32, i32)>) -> Option<stream::LivehimeState> {
@@ -593,7 +593,7 @@ fn second_launches(log: &startup::AppLog) -> std::sync::mpsc::Receiver<Vec<u8>> 
     rx
 }
 
-/// The window's place saved now, at quit (ui.py closeEvent's _remember_size); nothing while hidden or minimised.
+/// The window's place saved now, at quit; nothing while hidden or minimised.
 fn remember_place(runner: &Runner, window: &MainWindow) {
     if let Some(native) = window_place(window) {
         save_place(runner, &native);

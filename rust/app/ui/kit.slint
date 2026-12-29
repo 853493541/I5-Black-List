@@ -1,6 +1,6 @@
-// The controls of blacklist_detect/ui_kit.py that 设置 uses, drawn the same way, and the whole kit re-exported.
+// The controls 设置 uses, and the whole kit re-exported.
 //
-// Icon: in name (settings | help | info | chevron | pencil: ui_kit.line_pixmap's set), in size, in tone.
+// Icon: in name (settings | help | info | chevron | pencil), in size, in tone.
 // ChoiceBox: in choices, in-out value, in enabled, in p; callback chosen(string). Words and a chevron; the list drops.
 // PlainButton: in label, in danger, in p. The outlined button (KitButton has every kind).
 // Hairline: in p. The 1 px line between two settings.
@@ -14,7 +14,7 @@ export { TextField, SearchBox } from "kit/fields.slint";
 export { TagPill, SettingsRow, ListRow, SectionCard } from "kit/rows.slint";
 export { DialogFrame, Toast, EmptyState, KitScroll } from "kit/frames.slint";
 
-// The line icons of ui_kit.line_pixmap, on a 24 x 24 grid.
+// The line icons, on a 24 x 24 grid.
 export component Icon inherits Rectangle {
     in property <string> name;
     in property <length> size: 18px;
@@ -47,13 +47,13 @@ export component ChoiceBox inherits Rectangle {
     in-out property <string> value;
     in property <bool> enabled: true;
     in property <Palette> p;
-    // Raised to put the focus here with its ring, as Enter in 设置's catalog does (_enter_settings_section).
+    // Raised to put the focus here with its ring, as Enter in 设置's catalog does.
     in property <int> pull;
     // The value is the caller's, given back once it has the choice: a choice only goes out through chosen, so the
     // box keeps showing what the caller has (设置's rows, updated in place so the focus stays on the box).
     in property <bool> controlled;
     callback chosen(string);
-    // The keyboard's ring (ui_kit._KeyboardRing): only for focus that came by Tab, kept while its own list is open.
+    // The keyboard's ring: only for focus that came by Tab, kept while its own list is open.
     property <bool> ring;
     // The row the keys are on in the open list, and whether the keys moved it (the pointer's hover shows otherwise).
     property <int> lit: -1;
@@ -95,7 +95,7 @@ export component ChoiceBox inherits Rectangle {
         tone: touch.has-hover && enabled ? p.text : p.muted;
         opacity: enabled ? 1 : 0.5;
     }
-    // QComboBox's keys: ↑ ↓ (and Page Up / Down, Home, End) step through the choices with the list closed; Space,
+    // The dropdown's keys: ↑ ↓ (and Page Up / Down, Home, End) step through the choices with the list closed; Space,
     // Enter, F4 or Alt+↓ open it.
     keys := FocusScope {
         enabled: root.enabled;
@@ -118,10 +118,10 @@ export component ChoiceBox inherits Rectangle {
     }
     touch := TouchArea {
         enabled: enabled;
-        // A click gives it the focus too (Qt.StrongFocus), with no ring.
+        // A click gives it the focus too, with no ring.
         clicked => { keys.focus(); open(); }
     }
-    // The ring of ChoiceBox.paintEvent: 1.5 px in the accent line, just inside its edge.
+    // The keyboard's ring: 1.5 px in the accent line, just inside its edge.
     if ring && keys.has-focus && enabled: Rectangle {
         x: 1.25px;
         y: 1.25px;
@@ -159,7 +159,7 @@ export component ChoiceBox inherits Rectangle {
                 background: p.surface;
                 border-radius: 8px;
                 border-width: 1px;
-                border-color: p.border.mix(p.surface, 0.55); // ui_theme.choice_colors edge
+                border-color: p.border.mix(p.surface, 0.55); // The edge of a choice
                 drop-shadow-blur: 12px;
                 drop-shadow-color: #0000002a;
                 VerticalLayout {
@@ -184,7 +184,7 @@ export component ChoiceBox inherits Rectangle {
     }
 }
 
-// The outlined button (QPushButton), or the danger one in red.
+// The outlined button, or the danger one in red.
 export component PlainButton inherits Rectangle {
     in property <string> label;
     in property <bool> danger;

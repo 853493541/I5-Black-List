@@ -1,4 +1,4 @@
-// The main window every page sits in (blacklist_detect/ui.py MainWindow._build): 900 x 560 at least, the header
+// The main window every page sits in: 900 x 560 at least, the header
 // with the page tabs and the 检查 pill, the page area under it, and 检查's panel lying over the window.
 
 import { Palette, Palettes, Light, Dark } from "../theme.slint";
@@ -11,7 +11,7 @@ import { SettingsPage } from "../settings/page.slint";
 import { SectionData, RowData } from "../settings/rows.slint";
 import { UpdateOfferCard } from "../notices/update.slint";
 
-// The colours theme.slint's Palette lacks yet (ui_theme.py on_accent, green), by scheme.
+// The colours theme.slint's Palette lacks yet (on-accent, green), by scheme.
 global Extra {
     out property <color> on-accent-light: #ffffff;
     out property <color> on-accent-dark: #0e1116;
@@ -38,7 +38,7 @@ export component MainWindow inherits Window {
     in property <string> status-tone: "watchOff";
     in property <string> status-key;
     in property <bool> has-update;
-    // 发现新版本 under 有更新 (ui.py update_panel): opened by the pill, or by the app the first time a version is found.
+    // 发现新版本 under 有更新: opened by the pill, or by the app the first time a version is found.
     in-out property <bool> update-open;
     in property <string> update-title;
     in property <[string]> update-notes;
@@ -115,7 +115,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    // The panel and 发现新版本 take the keys as they open, so Esc closes them (QMenu-like, as v1.0.1's did).
+    // The panel and 发现新版本 take the keys as they open, so Esc closes them (as a menu, and as v1.0.1's did).
     changed panel-open => { if panel-open { keys.focus(); } }
     changed update-open => { if update-open { keys.focus(); } }
 
@@ -124,7 +124,7 @@ export component MainWindow inherits Window {
         // Not a stop of its own on the Tab key's way round.
         focus-on-tab-navigation: false;
         key-pressed(event) => {
-            // Closed by Esc, the focus goes back to the pill it opened from (CheckPanel.keyPressEvent).
+            // Closed by Esc, the focus goes back to the pill it opened from.
             if event.text == Key.Escape && panel-open { panel-open = false; pill.grab(); return accept; }
             if event.text == Key.Escape && update-open { update-open = false; update-pill.grab(); return accept; }
             reject
@@ -231,7 +231,7 @@ export component MainWindow inherits Window {
     }
 
     // A click anywhere else in the window closes the open card (the panel or 发现新版本) and still does what it was on
-    // (ui_header.CheckPanel.eventFilter lets the press through: a tab switches, a button works). On the card's own pill it
+    // (the press goes through: a tab switches, a button works). On the card's own pill it
     // only closes it, as the pill's toggle does. Down turns this off first, so the press goes on to what lies under it.
     property <length> row-x: header.x + right.x;
     property <length> row-y: header.y + right.y;

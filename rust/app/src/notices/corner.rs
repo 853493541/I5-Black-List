@@ -1,4 +1,4 @@
-//! 基础模式's result: the messages at the bottom right of the screen (blacklist_detect/ui_notice.py).
+//! 基础模式's result: the messages at the bottom right of the screen.
 //!
 //! Plain logic, no drawing: which cards a result makes, their words, where they stand, when they
 //! rise in, when the second one follows, how long they stay, and the pause while the pointer is over
@@ -205,13 +205,13 @@ pub fn rise_start(spot: (i32, i32), order: usize) -> (i32, i32) {
     (spot.0, spot.1 + if order == 0 { RISE } else { GAP - 2 })
 }
 
-/// Qt's OutCubic, which the rise follows.
+/// The rise's easing: fast at first, slowing into place (cubic ease-out).
 pub fn out_cubic(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0) - 1.0;
     t * t * t + 1.0
 }
 
-/// Where a rising card is, `elapsed` ms after it began to rise (Qt rounds a QPoint's animation).
+/// Where a rising card is, `elapsed` ms after it began to rise, in whole pixels.
 pub fn rise_at(start: (i32, i32), spot: (i32, i32), elapsed: u64) -> (i32, i32) {
     let share = out_cubic(elapsed as f64 / RISE_MS as f64);
     let step = |from: i32, to: i32| (from as f64 + (to - from) as f64 * share).round() as i32;

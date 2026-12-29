@@ -6,12 +6,12 @@
 //! - `chosen(row-key, words)`: a dropdown's choice;
 //! - `pressed(row-key)`: a button.
 //!
-//! [`apply`] performs the actions that only change the store (关闭窗口时, 全局声音, 主题) and saves the settings, as
-//! ui.py does. Every other action is the app's: [`Applied::ForApp`] hands it back untouched. After any action the app
+//! [`apply`] performs the actions that only change the store (关闭窗口时, 全局声音, 主题) and saves the settings.
+//! Every other action is the app's: [`Applied::ForApp`] hands it back untouched. After any action the app
 //! rebuilds the rows from a fresh [`rows::SettingsState`].
 //!
 //! The first-run card (ui/settings/setup.slint `SetupWindow`) shows a [`setup::SetupModel`]; its `retry` and `dismiss`
-//! callbacks are the app's (ui_setup.py `retry` and `dismissed`).
+//! callbacks are the app's.
 
 pub mod model;
 pub mod render;
@@ -39,7 +39,7 @@ pub enum Action {
     SetAppearance(Appearance),
     /// 环境测试 › 开始: the first open's test again (force).
     RunEnvironmentTest,
-    /// The 环境测试 card's 重试 and 关闭 (ui_setup.SetupCheck retry, dismissed).
+    /// The 环境测试 card's 重试 and 关闭.
     RetryEnvironmentTest,
     CloseEnvironmentTest,
     /// 导出日志 › 导出: the logs in one text file on the Desktop, shown in Explorer.
@@ -85,13 +85,13 @@ pub fn action(row: &str, value: Option<&str>) -> Option<Action> {
 pub enum Applied {
     /// The store has it, saved.
     Saved,
-    /// The store has it, saved, and the app acts on it too: 静音 silences the sound playing now (ui.py `_on_mute`).
+    /// The store has it, saved, and the app acts on it too: 静音 silences the sound playing now.
     SavedForApp(Action),
     /// Not the store's: the app performs it.
     ForApp(Action),
 }
 
-/// The store's part of an action, saved at once (ui.py `_set_close_to_tray`, `_on_mute`, `_set_appearance`).
+/// The store's part of an action, saved at once.
 pub fn apply(store: &mut Store, action: Action) -> std::io::Result<Applied> {
     match action {
         Action::SetCloseToTray(on) => store.settings.close_to_tray = on,

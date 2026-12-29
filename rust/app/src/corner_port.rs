@@ -1,4 +1,4 @@
-//! The flow's corner message on the real cards (ui_notice.CornerNotice): the queue in notices::queue, one
+//! The flow's corner message on the real cards: the queue in notices::queue, one
 //! NoticeWindow per card, measured by a hidden card of its own.
 
 use crate::notices::corner::Message;
@@ -26,7 +26,7 @@ impl Measure for Measurer {
     }
 }
 
-/// What the pointer did on a card (ui_notice._Card's clicked and hovered).
+/// What the pointer did on a card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pointer {
     Click,
@@ -55,7 +55,7 @@ impl Screen {
     }
 }
 
-/// The point whose screen a message goes on (ui._start, _show_result): the result on the screen of the lobby's button
+/// The point whose screen a message goes on: the result on the screen of the lobby's button
 /// when it was found, everything else (and a result without one) on the screen the check was asked on.
 fn point_for(kind: &NoticeKind, press: Option<(i32, i32)>, button: Option<(i32, i32)>) -> Option<(i32, i32)> {
     match kind {
@@ -205,7 +205,7 @@ impl Notice for CornerPort {
     }
 }
 
-/// Topmost, never taking the focus, out of the taskbar (ui_notice's window flags).
+/// Topmost, never taking the focus, out of the taskbar.
 #[cfg(windows)]
 fn float(window: &NoticeWindow) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -219,7 +219,7 @@ fn float(window: &NoticeWindow) {
 #[cfg(not(windows))]
 fn float(_window: &NoticeWindow) {}
 
-/// The screen at a point of the desktop (QApplication.screenAt), or the main one when there is no point.
+/// The screen at a point of the desktop, or the main one when there is no point.
 #[cfg(windows)]
 fn screen_at(point: Option<(i32, i32)>) -> Option<Screen> {
     let (x, y) = point.unwrap_or((0, 0));

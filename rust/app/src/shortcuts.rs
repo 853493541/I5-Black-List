@@ -1,4 +1,4 @@
-//! The main window's own keys (ui._add_shortcuts): Ctrl+1 to Ctrl+4 the pages (记录, 黑名单, 嘉宾, 设置), Ctrl+F
+//! The main window's own keys: Ctrl+1 to Ctrl+4 the pages (记录, 黑名单, 嘉宾, 设置), Ctrl+F
 //! 黑名单's search, Ctrl+N 添加, Ctrl+I 批量导入. Not while the hotkey box waits: the key is for it.
 
 use std::cell::Cell;
@@ -61,12 +61,12 @@ pub fn run(window: &MainWindow, shortcut: Shortcut) {
 }
 
 thread_local! {
-    /// The main window came to the front since the last look (ui.changeEvent's ActivationChange).
+    /// The main window came to the front since the last look.
     static ACTIVATED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether the main window came to the front since this was last asked: the look for an update on return
-/// (_check_updates_on_return) happens on any activation, not only from the tray.
+/// happens on any activation, not only from the tray.
 pub fn take_activated() -> bool {
     ACTIVATED.with(Cell::take)
 }

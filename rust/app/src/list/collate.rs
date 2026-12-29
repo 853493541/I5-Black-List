@@ -1,6 +1,6 @@
-//! 名字 in the order a Chinese reader expects, as ui._ordered_entries gets it from QCollator (zh_CN, numeric mode):
+//! 名字 in the order a Chinese reader expects, as v1.0.1 sorts it (Qt's QCollator, zh_CN, numeric mode):
 //! signs first, then numbers by their value, then Chinese by pinyin, then letters without regard to case or accents.
-//! A key per name, compared piece by piece; the golden order in collate_golden.json is what QCollator gave.
+//! A key per name, compared piece by piece; the golden order in collate_golden.json is what v1.0.1 gave.
 //! A character with two readings takes the one ICU's pinyin order files it under (READINGS), else the common one.
 
 use std::cmp::Ordering;
@@ -61,7 +61,7 @@ fn pieces(name: &str) -> Vec<Piece> {
     out
 }
 
-/// QCollator(zh_CN, numeric).compare, closely enough for player names.
+/// v1.0.1's order of two names, closely enough for player names.
 pub fn compare(left: &str, right: &str) -> Ordering {
     pieces(left).cmp(&pieces(right)).then_with(|| left.cmp(right))
 }

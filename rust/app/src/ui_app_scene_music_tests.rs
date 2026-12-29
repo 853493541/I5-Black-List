@@ -130,7 +130,7 @@ fn scene_box(ui: &MainUi) -> (String, String, bool) {
     (dialog.get_hotkey().to_string(), dialog.get_note().to_string(), dialog.get_hotkey_waiting())
 }
 
-/// The 场景 hotkey's box takes a key as it is pressed (ui._take_hotkey for effect_hotkey): a wrong one is said under it
+/// The 场景 hotkey's box takes a key as it is pressed: a wrong one is said under it
 /// and it keeps waiting, 检查's key is refused, a good one is saved, and Backspace leaves it 未设置.
 #[test]
 fn the_scene_hotkey_box_takes_a_key_and_backspace_clears_it() {
@@ -160,7 +160,7 @@ fn the_scene_hotkey_box_takes_a_key_and_backspace_clears_it() {
     assert_eq!(store.borrow().settings.effect_hotkey, "");
 }
 
-/// A key an earlier version took that is no hotkey now is said under its box from the start (ui._restore_hotkey):
+/// A key an earlier version took that is no hotkey now is said under its box from the start:
 /// 检查's until its box waits for a key, 场景's in 场景管理.
 #[test]
 fn a_dropped_hotkey_is_said_under_its_box() {
@@ -197,7 +197,7 @@ fn a_scene_hotkey_left_unset_by_the_check_key_says_why() {
     assert_eq!(scene_box(&ui).0, "", "shown as 未设置");
 }
 
-/// Out of sight the preview rests (EffectsPage._app_state, EffectsDialog.eventFilter): another program in front or the
+/// Out of sight the preview rests: another program in front or the
 /// window minimised holds it still; back in sight it plays again. One held by ⏸ stays held.
 #[test]
 fn the_preview_rests_while_out_of_sight() {
@@ -241,7 +241,7 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     step(&ui, UiEvent::Scenes(S::Close));
     step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
     assert_eq!(ui.shown_scene(), "ice", "reopened on the one shown last");
-    // A wrong key said under the hotkey's box is old news once 场景管理 opens again (EffectsPage.forget_said).
+    // A wrong key said under the hotkey's box is old news once 场景管理 opens again.
     step(&ui, UiEvent::Scenes(S::BeginHotkey));
     key(&ui, "q", false, false);
     assert_eq!(scene_box(&ui).1, "加上 Ctrl 或 Alt，比如 Alt+1");
@@ -249,7 +249,7 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
     assert_eq!(scene_box(&ui).1, "", "the note of a key pressed before stays");
     assert!(!scene_box(&ui).2, "the box no longer waits");
-    // After 清空数据 it opens on the hotkey's 场景 again (ui._reset_data).
+    // After 清空数据 it opens on the hotkey's 场景 again.
     step(&ui, UiEvent::Scenes(S::Close));
     step(&ui, crate::ui_events::Yes::Reset.event().unwrap());
     step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
@@ -270,7 +270,7 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     assert_eq!(note(&ui), "");
 }
 
-/// A key another program holds is said under its own box (ui._sync_hotkey_mode, _sync_effect_hotkey): 检查's in the
+/// A key another program holds is said under its own box: 检查's in the
 /// panel, 场景's in 场景管理, each in v1.0.1's words.
 #[test]
 fn a_taken_key_is_said_under_its_own_box() {

@@ -74,11 +74,11 @@ pub struct MainUi {
     /// The hotkey box waits for a key (BeginHotkey until a key is taken or Escape), and what is wrong with the last.
     hotkey_waiting: std::cell::Cell<bool>,
     key_note: RefCell<String>,
-    /// 跟随系统: whether Windows apps are dark, as last looked (every 3 s, ui._appearance_timer).
+    /// 跟随系统: whether Windows apps are dark, as last looked (every 3 s).
     system_dark: std::cell::Cell<bool>,
     system_looked: std::cell::Cell<std::time::Instant>,
     /// Under the hotkey box from the start: a key an earlier version took that is no hotkey now, and the one in its
-    /// place (ui._restore_hotkey), until the box waits for a key or 清空数据.
+    /// place, until the box waits for a key or 清空数据.
     dropped_note: RefCell<String>,
     /// A check's problem, over the pill until checks work again (Flow::problem).
     problem: RefCell<Option<app::wiring::flow::Problem>>,
@@ -86,7 +86,7 @@ pub struct MainUi {
     warming: std::cell::Cell<bool>,
     /// 批量导入's paste and its ticks while 确认导入 is open, for 返回 (the same BatchAddDialog shown again).
     pasted: RefCell<Option<(String, Vec<bool>)>>,
-    /// 直播姬's state beside 直播模式 (_check_stream_setup), as last looked at.
+    /// 直播姬's state beside 直播模式, as last looked at.
     livehime: RefCell<Option<crate::stream::LivehimeState>>,
     /// The scene in the open dialog's preview, its frames on `preview_timer`, and what happened for the log.
     preview: Rc<RefCell<ScenePreview>>,
@@ -94,7 +94,7 @@ pub struct MainUi {
     notes: RefCell<Vec<String>>,
     /// 环境测试's card over the window while it shows, and the model it last showed.
     setup: RefCell<Option<(crate::SetupWindow, crate::settings::setup::SetupModel)>>,
-    /// 场景管理's 配乐: its ▶s, 上传 and 选择片段 (ui_app_scene_music.rs).
+    /// 场景管理's 配乐: its ▶s, 上传 and 选择片段.
     sound: scene_music::SceneSound,
 }
 
@@ -231,7 +231,7 @@ impl MainUi {
         self.paint_dialogs();
     }
 
-    /// Every dialog open now as 深色 or 浅色 as the main window (ui._restyle's Modal loop).
+    /// Every dialog open now as 深色 or 浅色 as the main window.
     fn paint_dialogs(&self) {
         let dark = self.window.get_dark();
         if let Some(opened) = self.current.borrow().as_ref() {
@@ -246,7 +246,7 @@ impl MainUi {
         self.paint_trim(dark);
     }
 
-    /// 跟随系统 (ui._follow_system): every 3 s, Windows asked whether its apps are dark; the window and its dialogs
+    /// 跟随系统: every 3 s, Windows asked whether its apps are dark; the window and its dialogs
     /// switch when that changed. Called each turn.
     fn follow_system(&self) {
         if self.system_looked.get().elapsed() < std::time::Duration::from_secs(3) {
@@ -296,7 +296,7 @@ impl MainUi {
         Some(key)
     }
 
-    /// A word in the toast that goes by itself (ui._say without 撤销), as 已更新到 after an update.
+    /// A word in the toast that goes by itself, without 撤销, as 已更新到 after an update.
     /// It shows on the page in view (v1.0.1's one toast was over the whole window), 记录 as the app opens.
     pub fn say(&self, text: &str) {
         match crate::shell::Page::from_index(self.window.get_page()) {
@@ -330,7 +330,7 @@ impl MainUi {
                 let _ = card.hide();
             }
         });
-        // Esc and a click outside decline, as × does (v1.0.1's DisclaimerDialog.reject: 不同意).
+        // Esc and a click outside decline, as × does (不同意).
         let weak = card.as_weak();
         crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
         ui_dialogs::set_host(self.window.window());
@@ -341,7 +341,7 @@ impl MainUi {
         true
     }
 
-    /// 环境测试's card (ui_setup.SetupCheck) as the runner has it: laid over the window while it shows, gone when Idle.
+    /// 环境测试's card as the runner has it: laid over the window while it shows, gone when Idle.
     /// 重试 and 关闭 go to the runner.
     pub fn show_setup(&self, model: &crate::settings::setup::SetupModel) {
         use crate::settings::setup::State;
@@ -417,7 +417,7 @@ impl MainUi {
         self.hotkey_waiting.get() || self.sound.key_waiting.get()
     }
 
-    /// A key pressed in the waiting box (MainWindow._take_hotkey): a good one becomes 检查's hotkey and ends the wait;
+    /// A key pressed in the waiting box: a good one becomes 检查's hotkey and ends the wait;
     /// a wrong one is said under the box, which keeps waiting.
     fn take_hotkey(&self, store: &mut Store, pressed: crate::shell::Pressed, modifiers: &[win::hotkey::Modifier]) -> bool {
         use crate::shell::Pressed;
@@ -451,7 +451,7 @@ impl MainUi {
         true
     }
 
-    /// ♥, 🚫 and 复制名字 on a 记录 seat, and 撤销 on 记录's toast (ui._like_seat, _ban_seat, _copy_text): whether the
+    /// ♥, 🚫 and 复制名字 on a 记录 seat, and 撤销 on 记录's toast: whether the
     /// lists changed. 🚫 is 添加's save with no 原因 or 标签 (移到黑名单 asked first for a 嘉宾's name).
     fn seat_act(&self, action: &HistoryAction) -> bool {
         match action {
@@ -524,7 +524,7 @@ impl MainUi {
         }
     }
 
-    /// A toast at the foot of 记录 (ui._say), with 撤销 for what `undo` names.
+    /// A toast at the foot of 记录, with 撤销 for what `undo` names.
     fn say_history(&self, text: &str, undo: Option<SeatAdded>) {
         self.history_undo.set(undo);
         let data = self.window.global::<crate::HistoryData>();
@@ -540,12 +540,12 @@ impl MainUi {
         });
     }
 
-    /// A toast at the foot of 嘉宾 (ui._say) that goes after a few seconds.
+    /// A toast at the foot of 嘉宾 that goes after a few seconds.
     fn say_guests(&self, text: &str) {
         self.guests_toast_for(text, false);
     }
 
-    /// The toast after a change 撤销 can take back (ui_likes._done): `before` is what it puts back.
+    /// The toast after a change 撤销 can take back: `before` is what it puts back.
     fn say_guests_undo(&self, text: &str, before: GuestsBefore) {
         *self.guests_undo.borrow_mut() = Some(before);
         self.guests_toast_for(text, true);
@@ -567,7 +567,7 @@ impl MainUi {
         });
     }
 
-    /// A 嘉宾 or 组合 changed with no 撤销 of its own: an older 撤销 would put it back too, so it goes (toast.drop).
+    /// A 嘉宾 or 组合 changed with no 撤销 of its own: an older 撤销 would put it back too, so it goes.
     fn drop_guests_undo(&self) {
         let list = self.forget_list_undo_on(crate::shell::Page::Guests);
         if self.guests_undo.borrow_mut().take().is_some() || list {
@@ -580,7 +580,7 @@ impl MainUi {
         }
     }
 
-    /// 撤销 on the 嘉宾 toast (ui_likes._put_back, _combos_back).
+    /// 撤销 on the 嘉宾 toast.
     fn undo_guests(&self) -> bool {
         if self.forget_list_undo_on(crate::shell::Page::Guests) {
             if let Err(error) = self.undo_list_here() {
@@ -598,7 +598,7 @@ impl MainUi {
         true
     }
 
-    /// A toast at the foot of 设置 (ui._say) that goes after a few seconds: 已存到桌面：…, 开机启动没设上.
+    /// A toast at the foot of 设置 that goes after a few seconds: 已存到桌面：…, 开机启动没设上.
     pub fn say_settings(&self, text: &str) {
         self.settings_toast_for(text, false);
     }
@@ -616,7 +616,7 @@ impl MainUi {
         });
     }
 
-    /// 添加's and 批量导入's toast (ui._say), on the page in view as v1.0.1's one toast over the window was: Ctrl+N and
+    /// 添加's and 批量导入's toast, on the page in view as v1.0.1's one toast over the window was: Ctrl+N and
     /// Ctrl+I open them from any page, and 撤销 there takes the 黑名单 back.
     fn say_list(&self, outcome: &ops::Outcome) {
         use crate::shell::Page;
@@ -666,7 +666,7 @@ impl MainUi {
         }
     }
 
-    /// The 黑名单 changed with no 撤销 of its own: a toast anywhere that offers the older one goes (toast.drop).
+    /// The 黑名单 changed with no 撤销 of its own: a toast anywhere that offers the older one goes.
     fn drop_list_toast(&self) {
         use crate::shell::Page;
         self.list.drop_toast(&self.window);
@@ -722,7 +722,7 @@ impl MainUi {
         true
     }
 
-    /// A check reached 记录 (ui._history_after_check): the pages show it, 记录 its newest check.
+    /// A check reached 记录: the pages show it, 记录 its newest check.
     pub fn history_after_check(&self) {
         self.history.borrow_mut().picked = 0;
         self.refresh();
@@ -736,7 +736,7 @@ impl MainUi {
         }
     }
 
-    /// 发现新版本 opens under 有更新 (ui.py _announce_update): only on a window in view, not minimised.
+    /// 发现新版本 opens under 有更新: only on a window in view, not minimised.
     pub fn announce_update(&self) -> bool {
         let window = self.window.window();
         if !self.update.borrow().offered.is_some() || !window.is_visible() || window.is_minimized() {
@@ -772,7 +772,7 @@ impl MainUi {
             let listed = self.list.handle(&self.window, &mut store, &mut self.undo.borrow_mut()).unwrap_or_default();
             if store.entries != before {
                 // Changed on the 黑名单 page itself: its own toast says so, every older 撤销 goes, and the tab's count,
-                // 记录's seats and 嘉宾 follow (ui._list_changed, _refresh_blacklist_tab).
+                // 记录's seats and 嘉宾 follow.
                 drop(store);
                 self.drop_older_undos(crate::shell::Page::Blacklist);
                 changed = true;
@@ -847,7 +847,7 @@ impl MainUi {
             }
             UiEvent::History(HistoryAction::Delete(scan)) => {
                 store.remove_scan(*scan);
-                // The check that takes its place is shown (ui._delete_scan's _reload_history(index)).
+                // The check that takes its place is shown.
                 self.history.borrow_mut().picked = *scan;
             }
             UiEvent::History(HistoryAction::Clear) => {
@@ -878,15 +878,15 @@ impl MainUi {
                         self.window.set_settings_notice("".into());
                         self.window.set_settings_notice_undo(false);
                     }
-                    // 黑名单 shows every tag again (ui._reset_data: _tag_filter = "").
+                    // 黑名单 shows every tag again.
                     self.list.state.borrow_mut().view.tag.clear();
                     *self.history.borrow_mut() = history::View::default();
-                    // The hotkey boxes start over too (ui._ask_reset: _set_settings_note(""), clearFocus).
+                    // The hotkey boxes start over too.
                     self.hotkey_waiting.set(false);
                     self.key_note.borrow_mut().clear();
                     self.dropped_note.borrow_mut().clear();
                     self.sound.key_note.borrow_mut().clear();
-                    // 场景管理 opens next on the hotkey's 场景 (ui._reset_data: effects_page.select(quick_scene)).
+                    // 场景管理 opens next on the hotkey's 场景.
                     self.sound.shown.borrow_mut().clear();
                     return None;
                 }
@@ -899,18 +899,18 @@ impl MainUi {
             }
             UiEvent::Shell(ShellAction::PageShown(_)) => {}
             UiEvent::List(ListAction::Copy { text, say }) => {
-                // 复制名字 / 复制名单 (ui._copy_text): the clipboard, then the toast.
+                // 复制名字 / 复制名单: the clipboard, then the toast.
                 #[cfg(windows)]
                 let copied = win::clipboard::set_text(text);
                 #[cfg(not(windows))]
                 let copied = !text.is_empty();
                 let words = if copied { say.as_str() } else { "复制失败，再试一次" };
-                // Through the toast as ui._say: it goes by itself, and an older 撤销 goes with it.
+                // Through the toast: it goes by itself, and an older 撤销 goes with it.
                 self.list.say(&self.window, &crate::list::ops::Outcome { say: words.into(), undo: false, pick_tag: None });
                 return Some(false);
             }
             UiEvent::Guests(crate::guests::GuestAction::Say(text)) => {
-                // ui._say on 嘉宾 (添加组合 with fewer than two 嘉宾).
+                // A toast on 嘉宾 (添加组合 with fewer than two 嘉宾).
                 self.say_guests(text);
                 return Some(false);
             }
@@ -919,12 +919,12 @@ impl MainUi {
                 return Some(self.undo_guests());
             }
             UiEvent::Guests(action) => {
-                // 删除, 删除组合, 复制名字, 置顶, a dragged row, 复制名单 (ui_likes.py): the store, then the toast.
+                // 删除, 删除组合, 复制名字, 置顶, a dragged row, 复制名单: the store, then the toast.
                 use crate::guests::GuestAction as A;
                 let before = GuestsBefore::of(&store);
                 let done = crate::guests::effect(&mut store, action)?.ok()?;
                 drop(store);
-                // 置顶 and a dragged row leave the toast and its 撤销 as they are (ui_likes.to_top, _moved).
+                // 置顶 and a dragged row leave the toast and its 撤销 as they are.
                 if done.changed && matches!(action, A::DeleteGuest(_) | A::DeleteCombo(_) | A::Clear) {
                     self.say_guests_undo(&done.say, before);
                     return Some(true);
@@ -965,7 +965,7 @@ impl MainUi {
                 ask.set_confirm(confirm.into());
                 ask.set_danger(yes.danger());
                 if yes == Yes::FullMode {
-                    // ConfirmDialog.ask(..., cancel=...): no danger, the safe choice named.
+                    // No danger: the safe choice named.
                     ask.set_cancel(crate::ui_events::FULL_CONSENT.3.into());
                 }
                 *self.asking.borrow_mut() = Some(yes);
@@ -985,7 +985,7 @@ impl MainUi {
                         let _ = ask.hide();
                     }
                 });
-                // Esc and a click outside: as ×, the safe choice (ConfirmDialog is a ui_kit.Modal).
+                // Esc and a click outside: as ×, the safe choice.
                 let weak = ask.as_weak();
                 crate::modal::ways_out(&ask, move || if let Some(ask) = weak.upgrade() { ask.invoke_closed() }, || false);
                 ui_dialogs::show_laid(&ask)?;
@@ -1157,7 +1157,7 @@ impl MainUi {
                 self.close_current();
                 let save = NameSave { name: name.clone(), tags: tags.clone(), detail: detail.clone(), edit };
                 if self.store.borrow().like_index(name).is_some() {
-                    // A player is on one list: the 嘉宾 moves over only when asked (ui._take_from_likes).
+                    // A player is on one list: the 嘉宾 moves over only when asked.
                     let yes = Yes::MoveToList(save);
                     let body = question(&self.store.borrow(), &yes);
                     self.open(Dialog::Confirm { heading: "移到黑名单".into(), body, confirm: "移到黑名单".into(), yes });
@@ -1181,7 +1181,7 @@ impl MainUi {
             }
             (UiEvent::Dialog(D::ImportWithTags(records)), About::Suggest(..)) => self.import(records),
             (UiEvent::Dialog(D::BackToPaste), About::Suggest(records, _)) => {
-                // The paste as it was, with its ticks (ui._add_many_by_dialog: the same dialog shown again).
+                // The paste as it was, with its ticks.
                 let (text, ticks) = self.pasted.borrow_mut().take().unwrap_or_else(|| {
                     (records.iter().map(|record| record.0.clone()).collect::<Vec<_>>().join("\n"), Vec::new())
                 });
@@ -1205,9 +1205,9 @@ impl MainUi {
                 let before = GuestsBefore::of(&store);
                 match about {
                     About::Me => saved(store.set_me(scenes)),
-                    // 编辑嘉宾 says nothing and leaves an older toast and its 撤销 for its eight seconds (ui_likes.edit).
+                    // 编辑嘉宾 says nothing and leaves an older toast and its 撤销 for its eight seconds.
                     About::Guest(Some(index)) => saved(store.update_like(index, name, nickname, reason, scenes).map(drop)),
-                    // 添加嘉宾: 「昵称 or name」加进嘉宾了, with 撤销 (ui_likes.add_one).
+                    // 添加嘉宾: 「昵称 or name」加进嘉宾了, with 撤销.
                     _ => match store.add_like(name, nickname, reason, scenes) {
                         Ok(Some(like)) => {
                             drop(store);
@@ -1238,7 +1238,7 @@ impl MainUi {
                     }
                     _ => {}
                 }
-                // As 编辑嘉宾: an older toast and its 撤销 stay (ui_likes.add_combo, edit_combo).
+                // As 编辑嘉宾: an older toast and its 撤销 stay.
                 saved(store.set_combos(combos));
             }
             _ => return None,
@@ -1247,7 +1247,7 @@ impl MainUi {
         Some(true)
     }
 
-    /// 添加 / 编辑's save (ui._add_by_dialog, _edit_entry), once a 嘉宾 of that name may move over: 添加 says so with
+    /// 添加 / 编辑's save, once a 嘉宾 of that name may move over: 添加 says so with
     /// 撤销 (which puts the 嘉宾 back too); 编辑 says nothing and drops an older 撤销, which would put this edit back too.
     fn save_name(&self, save: &NameSave) -> bool {
         let mut store = self.store.borrow_mut();
@@ -1323,7 +1323,7 @@ impl GuestsBefore {
         GuestsBefore { likes: store.likes.clone(), entries: store.entries.clone(), combos: store.combos.clone() }
     }
 
-    /// ui_likes._put_back: the 嘉宾 as they were, and the 黑名单 and 组合 only where they changed.
+    /// The 嘉宾 as they were, and the 黑名单 and 组合 only where they changed.
     fn put_back(self, store: &mut Store) -> std::io::Result<()> {
         store.restore_likes(self.likes)?;
         let names = |entries: &[data::store::Entry]| entries.iter().map(|entry| entry.name.clone()).collect::<Vec<_>>();
@@ -1353,7 +1353,7 @@ pub fn question(store: &Store, yes: &Yes) -> String {
     }
 }
 
-/// A key the box took becomes 检查's hotkey only if it can be registered (ui.py `_take_hotkey`): one another program
+/// A key the box took becomes 检查's hotkey only if it can be registered: one another program
 /// holds is refused and the key it had before is kept, which works again as the box lets go. The box's note back.
 /// The modifiers held with a key pressed in a hotkey box.
 fn held_modifiers(ctrl: bool, alt: bool, shift: bool, meta: bool) -> Vec<win::hotkey::Modifier> {
@@ -1362,7 +1362,7 @@ fn held_modifiers(ctrl: bool, alt: bool, shift: bool, meta: bool) -> Vec<win::ho
     held.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect()
 }
 
-/// A key an earlier version took that is no hotkey now (Shift+Q, Ctrl+S), and the one in its place (ui._dropped_note).
+/// A key an earlier version took that is no hotkey now (Shift+Q, Ctrl+S), and the one in its place.
 fn dropped_note(what: &str, dropped: &str, now: &str) -> String {
     let instead = if now.is_empty() { "换一个".to_string() } else { format!("换成了 {now}") };
     format!("{what} {dropped} 已不能用，{instead}")
@@ -1373,7 +1373,7 @@ fn held_scene_note() -> String {
     format!("检查已在用 {DEFAULT_EFFECT_HOTKEY}，场景快捷键未设置")
 }
 
-/// What the hotkey box in 设置 and the 场景 hotkey's in 场景管理 say from the start (ui._restore_hotkey).
+/// What the hotkey box in 设置 and the 场景 hotkey's in 场景管理 say from the start.
 fn start_notes(settings: &data::store::settings::Settings) -> (String, String) {
     let check = if settings.dropped_hotkey.is_empty() {
         String::new()

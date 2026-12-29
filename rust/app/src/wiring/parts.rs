@@ -1,12 +1,12 @@
-//! The small real parts behind the flow's ports: the sound (ui_music), the tray icon (ui.py's tray) and 直播姬's
-//! state for 直播模式 (livehime.status).
+//! The small real parts behind the flow's ports: the sound, the tray icon and 直播姬's
+//! state for 直播模式.
 
 use super::stubs::{LiveHime, Player, TrayAction};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// Each 场景's sound as 场景管理 set it (Store.scene_sound): the chosen song, or None for the scene's own, and 音量.
+/// Each 场景's sound as 场景管理 set it: the chosen song, or None for the scene's own, and 音量.
 pub type SharedSounds = Arc<Mutex<HashMap<String, (Option<PathBuf>, i32)>>>;
 
 /// Copies every scene's sound from the store (the sound thread cannot borrow it).
@@ -60,7 +60,7 @@ pub fn tray_action(action: win::tray::TrayAction) -> TrayAction {
     }
 }
 
-/// 直播姬's state as the header shows it (livehime.Status), in the flow's words; None: not known yet.
+/// 直播姬's state as the header shows it, in the flow's words; None: not known yet.
 pub fn live_hime(status: Option<win::livehime::Status>) -> LiveHime {
     use win::livehime::Status;
     match status {

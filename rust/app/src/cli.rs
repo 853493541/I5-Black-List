@@ -1,11 +1,11 @@
-//! The command line, as blacklist_detect/__main__.py reads it, for the app-wiring package to call from main.
+//! The command line, as v1.0.1 reads it, for the app-wiring package to call from main.
 //!
-//! Start-up order (what runs before the window), as in Python:
-//! 1. OMP_NUM_THREADS: the value the copy was started with is kept (paths.inherited_threads, for the log)
+//! Start-up order (what runs before the window), as in v1.0.1:
+//! 1. OMP_NUM_THREADS: the value the copy was started with is kept (for the log)
 //!    and the copy sets its own, one per physical core, 2 to 8. Programs the app starts get
 //!    `common::paths::child_env`, which leaves it out (an inherited 1 left the next copy's OCR on one core).
-//! 2. Console windows of child programs are kept hidden (ocr_engine.silence_console_children; on Windows the
-//!    Rust app starts children with CREATE_NO_WINDOW instead).
+//! 2. Console windows of child programs are kept hidden: on Windows children start with
+//!    CREATE_NO_WINDOW.
 //! 3. [`parse`] the arguments (everything after the program's own path):
 //!    - `check <image>`: read one image without opening the window; prints [`Check`]'s lines; exit 0 when the
 //!      lobby's header was found, 1 when not or when reading failed (the error goes to stderr).
@@ -15,9 +15,9 @@
 //!      [`BACKGROUND`] is among them (autostart passes it). `check` with no image or more than one prints
 //!      [`usage`] on stderr and exits 2; that is the only way the arguments are refused.
 //! 4. The window's own start (single instance, logs, store, tray, hotkeys) is the app's, then on close the
-//!    process ends at once with the window's exit code (single.exit_now).
+//!    process ends at once with the window's exit code.
 
-/// The flag autostart puts on the command it registers (autostart.BACKGROUND): start in the tray.
+/// The flag autostart puts on the command it registers: start in the tray.
 pub const BACKGROUND: &str = "--background";
 /// Exit code for arguments refused.
 pub const USAGE_CODE: i32 = 2;
@@ -39,12 +39,12 @@ pub enum Command {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UsageError;
 
-/// The usage line for `check`; `program` is how the user started the app ("python -m blacklist_detect" in Python).
+/// The usage line for `check`; `program` is how the user started the app (v1.0.1's says "python -m blacklist_detect").
 pub fn usage(program: &str) -> String {
     format!("用法: {program} check <图片.png>")
 }
 
-/// The arguments after the program's own path, as __main__.main reads them: case matters, and only the first
+/// The arguments after the program's own path: case matters, and only the first
 /// word picks `check` or `download-models`.
 pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Command, UsageError> {
     let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
@@ -65,7 +65,7 @@ pub enum SeatState {
 }
 
 impl SeatState {
-    /// Unclear wins over truncated, as in _check_cli.
+    /// Unclear wins over truncated.
     pub fn of(unclear: bool, truncated: bool) -> SeatState {
         if unclear {
             SeatState::Unclear

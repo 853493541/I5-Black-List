@@ -3,7 +3,7 @@
 
 import { Palette } from "../theme.slint";
 
-// ui_theme's colours the shared Palette lacks: the gray of an off pill and +N, by theme.
+// The colours the shared Palette lacks: the gray of an off pill and +N, by theme.
 export global ListInk {
     out property <color> pill-off-bg-light: #f7f8fa;
     out property <color> pill-off-line-light: #8b93a1;
@@ -13,7 +13,7 @@ export global ListInk {
     out property <color> gray-dark: #8d95a3;
 }
 
-// The line icons this page uses, on ui_icons' 24 x 24 grid (Icon in kit.slint has only 设置's).
+// The line icons this page uses, on a 24 x 24 grid (Icon in kit.slint has only 设置's).
 export component Glyph inherits Rectangle {
     in property <string> name;
     in property <length> size: 16px;
@@ -56,7 +56,7 @@ export component Glyph inherits Rectangle {
     }
 }
 
-// A tag as a red pill (ui_widgets._draw_pill), or gray and outlined for +N.
+// A tag as a red pill, or gray and outlined for +N.
 export component Pill inherits Rectangle {
     in property <string> label;
     in property <bool> active: true;
@@ -81,7 +81,7 @@ export component Pill inherits Rectangle {
     }
 }
 
-// QPushButton: outlined, or #primary filled with the accent.
+// A button: outlined, or primary, filled with the accent.
 export component Button inherits Rectangle {
     // UIAutomation (and screen readers) see it as a button named by its words.
     accessible-role: button;
@@ -117,7 +117,7 @@ export component IconButton inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// The × of a search box with words in it (Qt's line-edit clear button): it clears them.
+// The × of a search box with words in it: it clears them.
 export component ClearMark inherits Rectangle {
     in property <Palette> p;
     callback clicked();
@@ -137,13 +137,13 @@ export component ClearMark inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// A text box (QLineEdit): a border that turns the accent while typing, a gray placeholder, maybe an icon in front.
+// A text box: a border that turns the accent while typing, a gray placeholder, maybe an icon in front.
 export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <string> icon;
     in property <Palette> p;
     in-out property <string> text <=> input.text;
-    // A × at the end once there are words, which clears them (QLineEdit.setClearButtonEnabled).
+    // A × at the end once there are words, which clears them.
     in property <bool> clearable;
     callback edited(string);
     callback accepted(string);
@@ -193,7 +193,7 @@ export component Field inherits Rectangle {
     }
 }
 
-// A menu item (QMenu with ui._mark_menu_item's icon): an icon, the words, red for 删除 / 清空.
+// A menu item: an icon, the words, red for 删除 / 清空.
 export component MenuItem inherits Rectangle {
     // UIAutomation (and screen readers) see it as a button named by its words.
     accessible-role: button;

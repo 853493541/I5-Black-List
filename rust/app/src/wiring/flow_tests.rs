@@ -1,4 +1,4 @@
-//! The check flow against ui.py's behaviour, with fakes: the sample lobby as the screen, a scripted checker, the
+//! The check flow against v1.0.1's behaviour, with fakes: the sample lobby as the screen, a scripted checker, the
 //! real lists in a data folder of their own, and every mark, notice, scene and sound recorded instead of shown.
 
 use super::flow::{Done, Flow, Job, Mode, Ports, Status};
@@ -17,7 +17,7 @@ type Calls = Rc<RefCell<Vec<String>>>;
 /// The overlay, the corner message and the music; the music's turn (ThemeMusic::turn) moves on with each tune.
 struct Fake(Calls, Rc<Cell<u64>>, Rc<Heard>);
 
-/// The music's memory of lobbies greeted (ThemeMusic.lobby / mine): the same players again are the same lobby within
+/// The music's memory of lobbies greeted: the same players again are the same lobby within
 /// a minute until `last` is cleared (a minute passed); `ungreeted` counts greetings taken back.
 #[derive(Default)]
 struct Heard {
@@ -282,8 +282,8 @@ fn blacklist_and_guest_show_both_cards_and_the_guest_still_greets() {
     assert_eq!(rig.calls(), ["overlay Both Screen 1", "alert", "scene stars Screen", "tune stars"]);
 }
 
-/// P0-2: a hotkey check that finds a 嘉宾 plays its scene, and the 400 ms glance waits while it plays
-/// (ui._border_on_screen): the scene covers 推演成功, so a glance would take the marks down or start a check that
+/// P0-2: a hotkey check that finds a 嘉宾 plays its scene, and the 400 ms glance waits while it plays:
+/// the scene covers 推演成功, so a glance would take the marks down or start a check that
 /// stops the scene. Once it has ended the glance comes back.
 #[test]
 fn a_guests_scene_from_a_hotkey_check_is_not_cut_short_by_the_glance() {
@@ -492,7 +492,7 @@ fn the_scene_hotkey_plays_over_the_last_lobby_and_ends_on_its_own() {
     assert!(rig.flow.quick_play("stars", place, 0.0));
     assert_eq!(rig.calls(), ["overlay Liked Screen 0", "scene stars Screen", "tune stars"]);
     assert!(rig.flow.log.iter().any(|line| line == "场景 hotkey: stars plays over the screen under the pointer."));
-    // Its marks stay up a moment once the scene is over (QUICK_HOLD_MS), and its music plays on.
+    // Its marks stay up a moment once the scene is over, and its music plays on.
     let over = stage::clock::duration("stars");
     rig.flow.tick(over + 0.1);
     assert!(rig.calls().is_empty(), "held a moment after the scene");
@@ -562,7 +562,7 @@ fn a_scene_still_being_made_leaves_the_music_to_the_scene_manager_if_it_took_it_
     assert!(rig.calls().is_empty(), "the player's last ask keeps the music");
 }
 
-// The header pill (ui.py _report_problem / _clear_problem): every failed check says so in 完整模式 too.
+// The header pill: every failed check says so in 完整模式 too.
 
 fn capture_failed() -> CheckError {
     CheckError { message: "截图失败，再试一次".into(), plain: true, capture: true, step: "capture", ..CheckError::default() }
@@ -631,7 +631,7 @@ fn no_lobby_leaves_the_pill_as_it_was_and_shows_the_corner_message() {
     assert!(rig.calls().iter().any(|call| *call == "notice Missing"), "没有找到大厅 in 完整模式 too");
 }
 
-/// 完整模式 over a game in exclusive full screen (ui._on_result): the marks cannot show over it, so the corner message
+/// 完整模式 over a game in exclusive full screen: the marks cannot show over it, so the corner message
 /// comes too; over a windowed game it does not.
 #[test]
 fn full_mode_over_an_exclusive_full_screen_game_shows_the_corner_message_too() {
@@ -646,7 +646,7 @@ fn full_mode_over_an_exclusive_full_screen_game_shows_the_corner_message_too() {
     assert!(rig.flow.log.iter().any(|line| line.contains("exclusive full screen")));
 }
 
-/// ui._start's _notice_screen: every check asked for, in 完整模式 too, notes where it was asked, so its messages go on
+/// Every check asked for, in 完整模式 too, notes where it was asked, so its messages go on
 /// that screen; the second look is not asked for again.
 #[test]
 fn the_press_is_noted_for_the_messages_screen_once_per_check() {
@@ -721,7 +721,7 @@ fn a_same_minute_recheck_keeps_the_mark_of_a_seat_it_could_not_read() {
     rig.press(0.0);
     rig.calls();
     rig.press(10.0);
-    // 记录 fills seat 1 from the first press (_apply_filled), so its 黑名单 mark stays.
+    // 记录 fills seat 1 from the first press, so its 黑名单 mark stays.
     let calls = rig.calls();
     assert!(calls.contains(&"overlay Hit Screen 1".to_string()), "{calls:?}");
     assert!(rig.flow.log.iter().any(|line| line.ends_with("记录 filled.")), "{:?}", rig.flow.log);
@@ -822,7 +822,7 @@ fn a_check_with_names_read_reaches_the_records_page() {
     assert_eq!(rig.flow.recorded, 1, "no lobby: nothing new in 记录");
 }
 
-// A lobby's music once a minute (ThemeMusic.lobby / mine, third check smaller).
+// A lobby's music once a minute (the third check smaller).
 
 #[test]
 fn the_same_lobby_within_a_minute_gets_its_scene_again_but_not_its_music() {
@@ -859,7 +859,7 @@ fn a_greeting_dropped_unheard_is_taken_back() {
 
 #[test]
 fn basic_mode_cuts_a_scene_hotkey_play_short_music_and_all() {
-    // ui._set_safe_mode: _end_quick_play() with no turn, so its music stops too.
+    // The play is ended outright, not left to run out, so its music stops too.
     let mut rig = Rig::new(full(), Vec::new());
     let screen = Rect { x: 0, y: 0, w: 1920, h: 1080 };
     assert!(rig.flow.quick_play("stars", || (screen, "the screen".to_string(), screen), 0.0));
@@ -871,7 +871,7 @@ fn basic_mode_cuts_a_scene_hotkey_play_short_music_and_all() {
 
 #[test]
 fn full_mode_takes_the_corner_message_down() {
-    // ui._set_safe_mode(False): self.notice.hide().
+    // 完整模式 shows its result over the game, so the card in the corner is old news.
     let mut rig = Rig::new(Mode { safe: true, ..full() }, vec![Ok(lobby(&["示例坏人"], &[0]))]);
     rig.press(0.0);
     assert!(rig.calls().iter().any(|call| call.starts_with("notice Result")));
@@ -879,7 +879,7 @@ fn full_mode_takes_the_corner_message_down() {
     assert!(rig.calls().contains(&"notice hide".to_string()), "基础模式's corner message goes with 完整模式");
 }
 
-/// ui._on_check_done: a check nobody asked for that fails or finds no lobby takes the corner message down only while it
+/// A check nobody asked for that fails or finds no lobby takes the corner message down only while it
 /// says 检查中. A result shown over an exclusive full-screen game stays up for the player to read.
 #[test]
 fn an_unasked_check_that_fails_leaves_the_result_message_up() {
@@ -906,7 +906,7 @@ fn an_unasked_check_that_fails_takes_its_checking_message_down() {
 
 #[test]
 fn marks_stay_until_the_title_goes_and_the_log_says_how_long_they_were_up() {
-    // 1.0.1 (ui.py _on_glanced): no set time; a glance that still sees 推演成功 keeps the 黑名单 marks up.
+    // 1.0.1: no set time; a glance that still sees 推演成功 keeps the 黑名单 marks up.
     let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0]))]);
     rig.press(0.0);
     assert!(rig.flow.marks_shown());

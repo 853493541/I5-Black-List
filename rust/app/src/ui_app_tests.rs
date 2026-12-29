@@ -83,8 +83,8 @@ fn add_and_edit_save_through_the_dialog() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// 添加 / 编辑 (AddNameDialog): the 标签 pills stay where they opened as they are clicked (_tag_order), and a
-/// problem with the name shows on 保存, not while typing, which clears it (_clear_name_error).
+/// 添加 / 编辑 (AddNameDialog): the 标签 pills stay where they opened as they are clicked, and a
+/// problem with the name shows on 保存, not while typing, which clears it.
 #[test]
 fn the_name_dialogs_pills_stay_put_and_its_name_problem_shows_on_save() {
     use slint::Model;
@@ -114,7 +114,7 @@ fn the_name_dialogs_pills_stay_put_and_its_name_problem_shows_on_save() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
-/// A dialog opens with the keys in its first box (Qt gives a dialog's first field the focus): typing goes into
+/// A dialog opens with the keys in its first box: typing goes into
 /// 添加's 名字 and 批量导入's paste at once. A 确认's default is 取消 (ConfirmDialog): Enter answers no.
 #[test]
 fn a_dialog_opens_with_the_keys_in_its_first_box_and_enter_cancels_a_confirm() {
@@ -161,7 +161,7 @@ fn a_dialog_opens_with_the_keys_in_its_first_box_and_enter_cancels_a_confirm() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
-/// Ctrl+N and Ctrl+I work from any page (ui._add_shortcuts), and v1.0.1's one toast over the window said 已添加 with
+/// Ctrl+N and Ctrl+I work from any page, and v1.0.1's one toast over the window said 已添加 with
 /// 撤销 wherever it was: 记录, 嘉宾 and 设置 show it on their own toast, and its 撤销 takes the name back off.
 #[test]
 fn an_add_from_another_page_says_so_there_with_undo() {
@@ -232,7 +232,7 @@ fn batch_import_goes_through_the_tag_question() {
     let _ = std::fs::remove_dir_all(&store.root);
 }
 
-/// 批量导入: a row unticked by hand stays unticked as the paste is edited around it (BatchAddDialog._picked); a
+/// 批量导入: a row unticked by hand stays unticked as the paste is edited around it; a
 /// player on 嘉宾 already stays off.
 #[test]
 fn batch_import_keeps_a_row_unticked_while_the_paste_changes() {
@@ -261,7 +261,7 @@ fn batch_import_keeps_a_row_unticked_while_the_paste_changes() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
-/// 确认导入's 返回 brings back 批量导入 as it was left (ui._add_many_by_dialog shows the same dialog again): the whole
+/// 确认导入's 返回 brings back 批量导入 as it was left: the whole
 /// paste, the row taken out still out, not only the rows that went on.
 #[test]
 fn back_from_the_tag_question_keeps_the_paste_and_its_ticks() {
@@ -324,7 +324,7 @@ fn guest_combo_and_scene_dialogs_answer_through_the_bus() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// 场景管理's 音量 let go: the 场景 plays that loud from now on, saved, and a moment of it is heard (ui_effects._volume_set).
+/// 场景管理's 音量 let go: the 场景 plays that loud from now on, saved, and a moment of it is heard.
 #[test]
 fn scene_volume_is_saved_and_tasted() {
     use crate::guestedit::SceneAction as S;
@@ -450,7 +450,7 @@ fn settings_says_its_words_in_a_toast() {
 
 #[test]
 fn copying_takes_an_older_undo_off_the_toast() {
-    // ui._copy_text says 已复制 through ui._say: the toast's 撤销 goes, or pressing it would undo the delete before.
+    // 已复制 takes the toast's place: the toast's 撤销 goes, or pressing it would undo the delete before.
     let (ui, _store) = ui_with_store();
     step(&ui, UiEvent::List(crate::list::ListAction::Delete(0)));
     let data = ui.window.global::<crate::ListData>();
@@ -462,7 +462,7 @@ fn copying_takes_an_older_undo_off_the_toast() {
 
 #[test]
 fn a_column_edge_dragged_and_a_header_moved_are_kept() {
-    // ui.py's header: sections resized (sectionResized → column_widths) and moved (sectionMoved → column_order).
+    // The table's header: columns resized (kept in column_widths) and moved (kept in column_order).
     let (ui, store) = ui_with_store();
     let data = ui.window.global::<crate::ListData>();
     let before = store.borrow().settings.column_widths.clone();
@@ -476,7 +476,7 @@ fn a_column_edge_dragged_and_a_header_moved_are_kept() {
     assert_eq!(store.borrow().settings.column_order, [1, 2, 3, 0]);
 }
 
-/// 跟随系统 (ui._follow_system, _restyle): as Windows turns dark the window does, and so does a dialog open then; one
+/// 跟随系统: as Windows turns dark the window does, and so does a dialog open then; one
 /// opened after is dark from the start.
 #[test]
 fn following_the_system_turns_the_window_and_its_dialogs_dark() {
@@ -506,7 +506,7 @@ fn following_the_system_turns_the_window_and_its_dialogs_dark() {
     assert!(!ui.window.get_dark(), "浅色 chosen: Windows' dark does not matter");
 }
 
-/// Ctrl+1 to Ctrl+4, Ctrl+F, Ctrl+N and Ctrl+I (ui._add_shortcuts) do what their clicks do.
+/// Ctrl+1 to Ctrl+4, Ctrl+F, Ctrl+N and Ctrl+I do what their clicks do.
 #[test]
 fn the_window_shortcuts_show_pages_and_open_add_and_import() {
     use crate::shortcuts::{run, Shortcut};
@@ -526,7 +526,7 @@ fn the_window_shortcuts_show_pages_and_open_add_and_import() {
     assert!(matches!(ui.about(), Some(About::Batch(..))), "Ctrl+I: 批量导入");
 }
 
-/// On the 标签 picked (ui._list_key's tag_list): F2 or Enter renames it in place, Delete asks to remove it.
+/// On the 标签 picked: F2 or Enter renames it in place, Delete asks to remove it.
 #[test]
 fn the_picked_tag_is_renamed_with_f2_and_removed_with_delete() {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -568,8 +568,8 @@ fn the_picked_tag_is_renamed_with_f2_and_removed_with_delete() {
     assert_eq!(ui.dialogs.borrow().len(), asked + 1, "Delete asks first");
 }
 
-/// 记录 after a check shows that check (ui._history_after_check: _reload_history() picks the newest); a check
-/// removed shows the one that takes its place (_delete_scan: _reload_history(index)).
+/// 记录 after a check shows that check; a check
+/// removed shows the one that takes its place.
 #[test]
 fn records_show_a_new_check_and_after_a_delete_the_check_in_its_place() {
     use slint::Global;
@@ -601,7 +601,7 @@ fn records_show_a_new_check_and_after_a_delete_the_check_in_its_place() {
     assert_eq!(store.borrow().scans[1].at, later);
 }
 
-/// 记录's list of checks (ui._build_history_row, _list_key): × on a time removes that check; Delete on the time
+/// 记录's list of checks: × on a time removes that check; Delete on the time
 /// clicked last does too.
 #[test]
 fn a_check_is_removed_by_its_cross_or_the_delete_key() {
@@ -679,7 +679,7 @@ fn enter_opens_the_seat_the_arrow_keys_reach_on_the_records() {
     assert!(matches!(ui.about(), Some(About::Name(Some(_)))), "Enter opens its 编辑: {:?}", ui.about());
 }
 
-/// 记录 by keyboard, as v1.0.1's lists (QListWidget, QTableWidget): Tab reaches the days and times, where the arrows
+/// 记录 by keyboard, as v1.0.1's lists: Tab reaches the days and times, where the arrows
 /// go line to line and show the check they land on, and Enter folds a day; Tab reaches the seats too, on the first
 /// one, with no click first.
 #[test]
@@ -778,8 +778,8 @@ fn esc_closes_the_check_panel_and_a_click_on_it_keeps_it_open() {
     assert!(!ui.window.get_update_open(), "Esc closes 发现新版本");
 }
 
-/// v1.0.1 kept a new 标签 or a renamed one when the box lost the keys to a click elsewhere (eventFilter: FocusOut →
-/// _finish_tag_new / _finish_tag_edit), not only on Enter.
+/// v1.0.1 kept a new 标签 or a renamed one when the box lost the keys to a click elsewhere,
+/// not only on Enter.
 #[test]
 fn a_tag_typed_is_kept_when_a_click_goes_elsewhere() {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -827,7 +827,7 @@ fn a_tag_typed_is_kept_when_a_click_goes_elsewhere() {
     let catalog = store.borrow().tag_catalog();
     assert!(catalog.iter().any(|tag| tag == "改个名") && !catalog.contains(&first), "{first} -> {catalog:?}");
 
-    // A rename kept by a click on + (ui._new_tag: _finish_tag_edit first) and by another tag's ✎ (ui._edit_tag).
+    // A rename kept by a click on + and by another tag's ✎.
     let key = |key: Key| {
         window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
         window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
@@ -881,7 +881,7 @@ fn a_word_for_the_whole_window_shows_on_the_page_in_view() {
     assert_eq!(ui.window.get_settings_notice(), "已更新到 2.0.1", "on 设置");
 }
 
-/// ui_kit.Modal.paintEvent: a dialog shows the main window through a black wash (72/255 in 浅色, 120/255 in 深色),
+/// A dialog shows the main window through a black wash (72/255 in 浅色, 120/255 in 深色),
 /// not a flat grey.
 #[test]
 fn a_dialog_shows_the_main_window_dimmed_behind_its_card() {
@@ -925,7 +925,7 @@ fn a_dialog_shows_the_main_window_dimmed_behind_its_card() {
     }
 }
 
-/// ui_header.CheckPanel.eventFilter: a click outside the open panel (or 发现新版本) closes it and still does what it
+/// A click outside the open panel (or 发现新版本) closes it and still does what it
 /// was on, so a tab switches at once; on the panel's own pill it only closes it.
 #[test]
 fn a_click_outside_the_panel_closes_it_and_still_reaches_the_tab() {
@@ -1014,7 +1014,7 @@ fn the_lists_keep_their_scroll_when_their_tab_comes_back() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
-/// 嘉宾's rows (ui_likes.refresh): a 昵称 in rose and 最近遇到 in grey, the rest in the text colour.
+/// 嘉宾's rows: a 昵称 in rose and 最近遇到 in grey, the rest in the text colour.
 #[test]
 fn guests_show_the_nickname_in_rose_and_when_met_in_grey() {
     crate::shots::init();
@@ -1061,7 +1061,7 @@ fn a_question_closed_is_let_go() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
-/// The name on the chip is kept the way the next start reads it back (ui._save_player_name): cleaned, at most 64.
+/// The name on the chip is kept the way the next start reads it back: cleaned, at most 64.
 #[test]
 fn the_players_name_is_saved_cleaned_and_cut_as_the_next_start_reads_it() {
     let (ui, store) = ui_with_store();
@@ -1074,7 +1074,7 @@ fn the_players_name_is_saved_cleaned_and_cut_as_the_next_start_reads_it() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A 嘉宾 row dragged to another place stays the row picked there (ui_likes._moved: selectRow(to)): Enter then opens
+/// A 嘉宾 row dragged to another place stays the row picked there: Enter then opens
 /// the 嘉宾 dragged, not the one now in its old place.
 #[test]
 fn a_dragged_guest_row_stays_picked_where_it_was_dropped() {
@@ -1142,7 +1142,7 @@ fn step_close(ui: &MainUi) {
     }
 }
 
-/// 嘉宾's and 黑名单's search boxes have Qt's × once there are words (setClearButtonEnabled): a click on it empties
+/// 嘉宾's and 黑名单's search boxes have a × once there are words: a click on it empties
 /// the box and the whole list is back.
 #[test]
 fn the_search_boxes_have_a_clearing_x_once_there_are_words() {
@@ -1194,8 +1194,8 @@ fn the_search_boxes_have_a_clearing_x_once_there_are_words() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// 黑名单's table by keyboard as v1.0.1's QTableWidget: Tab reaches it, ↑ ↓ light a row (kept in view), Enter opens
-/// it and Delete removes it; and its right-click menu has v1.0.1's icons (_mark_menu_item: 编辑, 复制名字, 删除).
+/// 黑名单's table by keyboard as in v1.0.1: Tab reaches it, ↑ ↓ light a row (kept in view), Enter opens
+/// it and Delete removes it; and its right-click menu has v1.0.1's icons (编辑, 复制名字, 删除).
 #[test]
 fn the_blacklist_rows_take_the_arrow_keys_and_its_menu_has_icons() {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -1273,9 +1273,9 @@ fn the_blacklist_rows_take_the_arrow_keys_and_its_menu_has_icons() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
-/// ui_kit.TabButton, ui_header.StatusChip and ProfileChip (Qt.TabFocus) and the 有更新 QPushButton: Tab reaches each
+/// The page tabs, the status pill, the name chip and 有更新: Tab reaches each
 /// header control and Space or Enter presses it, with a ring only when the keyboard brought the focus; Esc on the
-/// panel puts the focus back on its pill (CheckPanel.keyPressEvent).
+/// panel puts the focus back on its pill.
 #[test]
 fn the_header_is_reached_by_the_tab_key() {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -1361,7 +1361,7 @@ fn the_header_is_reached_by_the_tab_key() {
     assert!(renamed.is_some_and(|tabs| tabs > pill), "Tab reaches the player's name: Enter opens its box");
 }
 
-/// ui._save_player_name and the box's setMaxLength(64): the name is kept cleaned and at most 64 characters, the
+/// The player's name is kept cleaned and at most 64 characters, the
 /// way the next start reads it back.
 #[test]
 fn the_players_name_is_cleaned_and_cut_to_64() {
@@ -1443,7 +1443,7 @@ fn settings_is_worked_by_the_keyboard() {
         crate::shots::save(std::path::Path::new(&path), &picture(&ui)).unwrap();
     }
     assert!(changed(&before, &picture(&ui)) >= 40, "the dropdown has its ring");
-    // ↓, or ↑ where its choice is already the last: it steps, with no list, and stops at the ends (QComboBox).
+    // ↓, or ↑ where its choice is already the last: it steps, with no list, and stops at the ends.
     let up = named(Key::UpArrow);
     let first = {
         use slint::Model;

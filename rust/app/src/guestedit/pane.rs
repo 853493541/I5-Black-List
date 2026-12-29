@@ -1,4 +1,4 @@
-//! ScenePane's rules (ui_guest_scenes.ScenePane): 播放场景 over 随机 and every scene, each with its box.
+//! ScenePane's rules: 播放场景 over 随机 and every scene, each with its box.
 //!
 //! 播放场景 off is 不放 (every box empty, their ticks kept while the dialog is open); on, 随机 or the scenes ticked.
 //! A scene ticked unticks 随机, 随机 ticked unticks every scene, and the last scene unticked is 随机. A box ticked
@@ -117,8 +117,8 @@ impl Pane {
         self.set_chosen(&next);
     }
 
-    /// The scene the preview opens on, still: the highlighted row's, or for 随机 one drawn at random (ScenePane's
-    /// show_still of `_scene`), never 经典 for it.
+    /// The scene the preview opens on, still: the highlighted row's, or for 随机 one drawn at random,
+    /// never 经典 for it.
     pub fn first_scene(&self, pick: impl FnOnce(usize) -> usize) -> String {
         if self.selected != RANDOM.0 {
             return self.selected.clone();

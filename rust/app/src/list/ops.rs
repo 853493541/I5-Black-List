@@ -1,5 +1,4 @@
-//! What the 黑名单 page's actions do to the store, and the toast each one shows (ui._delete_entry, _confirm_clear_list,
-//! _put_back, _recheck_tags, _finish_tag_new, _finish_tag_edit, _remove_tag, _toggle_name_hiding, the column handlers).
+//! What the 黑名单 page's actions do to the store, and the toast each one shows.
 
 use std::io;
 
@@ -43,7 +42,7 @@ impl Undo {
         self.likes = Some(store.likes.clone());
     }
 
-    /// toast.drop(): a later change makes an older 撤销 wrong.
+    /// A later change makes an older 撤销 wrong.
     pub fn drop_it(&mut self) {
         *self = Undo::default();
     }
@@ -54,12 +53,12 @@ impl Undo {
     }
 }
 
-/// 黑名单 names masked: by the eye, or always while 直播模式 is on (ui._names_hidden).
+/// 黑名单 names masked: by the eye, or always while 直播模式 is on.
 pub fn names_hidden(store: &Store) -> bool {
     store.settings.names_hidden || store.settings.stream_mode
 }
 
-/// A name for a toast or a question, masked whenever the page masks it (ui._listed).
+/// A name for a toast or a question, masked whenever the page masks it.
 pub fn listed(store: &Store, name: &str) -> String {
     if names_hidden(store) {
         masked_name(name)
@@ -76,7 +75,7 @@ pub fn clear_question(store: &Store) -> String {
 /// 复制名字 for the entry at `index`, and 复制名单 for the whole list.
 pub fn copy_name(store: &Store, index: usize) -> Option<ListAction> {
     let entry = store.entries.get(index)?;
-    // ui._copy_text: the clipboard gets the name itself; the toast shows it masked when the page does.
+    // The clipboard gets the name itself; the toast shows it masked when the page does.
     Some(ListAction::Copy { text: entry.name.clone(), say: format!("已复制「{}」", listed(store, &entry.name)) })
 }
 

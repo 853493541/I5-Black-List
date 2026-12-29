@@ -1,4 +1,4 @@
-//! 场景管理's 配乐 as it sounds (ui_effects.EffectsPage, ui_sound_trim.SoundTrimDialog): one sound at a time from its
+//! 场景管理's 配乐 as it sounds: one sound at a time from its
 //! ▶s, played, paused and played on; and 选择片段's, the sound from a moment on and 试听 the part picked. What is
 //! heard goes through the app's [`ThemeMusic`], at the 场景's own 音量 and never while 静音; with no music (tests,
 //! a build without sound) every ▶ still says what it would do.
@@ -51,7 +51,7 @@ pub enum Preview {
     Go,
 }
 
-/// What a ▶ in 场景管理 started (EffectsPage._what and its clock): one sound at a time, its end timed from its length,
+/// What a ▶ in 场景管理 started: one sound at a time, its end timed from its length,
 /// as the speakers say nothing when a sound ends. `now` is seconds on a clock that only goes forward.
 #[derive(Debug, Default)]
 pub struct ScenePlay {
@@ -105,7 +105,7 @@ impl ScenePlay {
         vec![Preview::Start]
     }
 
-    /// The preview's scene started (_scene_started): ▶ 播放's music with it, from the scene's start to the end of the
+    /// The preview's scene started: ▶ 播放's music with it, from the scene's start to the end of the
     /// longer of the two. A click on a scene in the list plays quietly and is not this.
     pub fn scene_started(&mut self, now: f64, scene: &str, duration: f64, music: Option<&mut ThemeMusic>) {
         if !self.starting {
@@ -124,7 +124,7 @@ impl ScenePlay {
         self.run(What::Scene, 0.0, duration.max(music_s), started, now);
     }
 
-    /// A row's ▶ (_listen): its sound whole at the 场景's 音量, in place of whatever a ▶ here started; on the row
+    /// A row's ▶: its sound whole at the 场景's 音量, in place of whatever a ▶ here started; on the row
     /// playing, ⏸, and ▶ again on from there. path: the player's song, None for 默认.
     pub fn listen(&mut self, now: f64, scene: &str, row: usize, path: Option<PathBuf>, mut music: Option<&mut ThemeMusic>) -> Vec<Preview> {
         if matches!(&self.what, Some(What::Row(playing, _)) if *playing == row) {
@@ -185,7 +185,7 @@ impl ScenePlay {
         Vec::new()
     }
 
-    /// Nothing a ▶ here started plays or waits paused (_settle): a scene held still goes on, and with stop the music
+    /// Nothing a ▶ here started plays or waits paused: a scene held still goes on, and with stop the music
     /// a ▶ started is stopped.
     pub fn settle(&mut self, stop: bool, music: Option<&mut ThemeMusic>) -> Vec<Preview> {
         if let Some(music) = music {
@@ -220,7 +220,7 @@ impl ScenePlay {
     }
 }
 
-/// 选择片段 (SoundTrimDialog with EffectsPage._trim's play, preview and check): a sound longer than a 场景's may be,
+/// 选择片段: a sound longer than a 场景's may be,
 /// the part picked, the sound playing from its playhead and 试听 the part as the 场景 will play it.
 pub struct Trimming {
     pub key: String,

@@ -1,4 +1,4 @@
-//! 记录, the checks so far (ui.py `_history_page`, `_reload_history`, `_show_history_scan`, `_set_history_seat`).
+//! 记录, the checks so far.
 //!
 //! `ui/history/page.slint` exports `HistoryPage` and the `HistoryData` global it reads. [`model`] works out its lines
 //! and seats from the store; [`fill`] puts them in the window; [`connect`] turns the player's clicks into
@@ -9,7 +9,7 @@
 #[cfg(test)]
 mod tests;
 
-/// ui_shots' 嘉宾 for the pictures: 心动小鹿 (昵称 小鹿) and 心动星星.
+/// The 嘉宾 for the pictures: 心动小鹿 (昵称 小鹿) and 心动星星.
 #[cfg(test)]
 pub fn tests_seed_likes() -> Vec<data::store::Like> {
     [("心动小鹿", "小鹿"), ("心动星星", "")]
@@ -43,7 +43,7 @@ pub enum HistoryAction {
     ToggleDay(String),
     /// A seat clicked: 编辑 a listed one (the seat's name as read); a stranger's does nothing.
     Seat { scan: usize, seat: usize, name: String, tone: Tone },
-    /// A stranger's ♥ or 🚫, or 加入嘉宾列表 / 加入黑名单 on its right-click (ui._like_seat, _ban_seat): on 嘉宾 (`like`)
+    /// A stranger's ♥ or 🚫, or 加入嘉宾列表 / 加入黑名单 on its right-click: on 嘉宾 (`like`)
     /// or 黑名单 at once.
     AddSeat { scan: usize, seat: usize, like: bool },
     /// 复制名字 on a seat's right-click.
@@ -93,7 +93,7 @@ pub struct Line {
     pub hits: usize,
 }
 
-/// ui._day_and_clock: 今天 / 昨天 / 11月3日, and HH:MM; a time that cannot be read is its own day-less line.
+/// 今天 / 昨天 / 11月3日, and HH:MM; a time that cannot be read is its own day-less line.
 pub fn day_and_clock(stamp: &str, now: DateTime<FixedOffset>) -> (String, String) {
     let Ok(moment) = DateTime::parse_from_rfc3339(stamp) else {
         return (String::new(), stamp.to_string());
@@ -135,12 +135,12 @@ fn entries(names: impl Iterator<Item = String>) -> Vec<lobby::model::Entry> {
     names.map(|name| lobby::model::Entry { name, ..Default::default() }).collect()
 }
 
-/// The seats of check `scan`, as _set_history_seat shows them: the 嘉宾's 昵称, masked 黑名单 names in 直播模式.
+/// The seats of check `scan`, as the page shows them: the 嘉宾's 昵称, masked 黑名单 names in 直播模式.
 pub fn seats(store: &Store, scan: usize) -> Vec<(String, Tone)> {
     read_seats(store, scan).into_iter().map(|(shown, tone, _, _)| (shown, tone)).collect()
 }
 
-/// Each seat's 黑名单：note (_set_history_seat's listed): the list's spelling beside a name read that matched it
+/// Each seat's 黑名单：note: the list's spelling beside a name read that matched it
 /// but differs in more than a cut, so a near match can be told from an exact one; "" for every other seat.
 pub fn listed_notes(store: &Store, scan: usize) -> Vec<String> {
     read_seats(store, scan).into_iter().map(|(_, _, _, listed)| listed).collect()
@@ -168,7 +168,7 @@ fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>, S
                 return ("未识别".to_string(), Tone::Unclear, None, String::new());
             }
             let read = label(&seat.name);
-            // The name as read off the screen, less the game's …: what the seat shows (_set_history_seat's title).
+            // The name as read off the screen, less the game's …: what the seat shows.
             let title = match common::text::split_ellipsis(&seat.name).0 {
                 cut if cut.is_empty() => seat.name.clone(),
                 cut => cut,
@@ -198,19 +198,19 @@ fn read_seats(store: &Store, scan: usize) -> Vec<(String, Tone, Option<usize>, S
         .collect()
 }
 
-/// The read name of a seat on neither list (what ♥ and 🚫 add); None for any other seat (ui._seat_name).
+/// The read name of a seat on neither list (what ♥ and 🚫 add); None for any other seat.
 pub fn stranger(store: &Store, scan: usize, seat: usize) -> Option<String> {
     let (_, tone, _, _) = read_seats(store, scan).into_iter().nth(seat)?;
     let name = store.scans.get(scan)?.names.get(seat)?.name.clone();
     (tone == Tone::Plain).then_some(name)
 }
 
-/// Whether a seat shows ♥ and 🚫 under the pointer: a stranger's alone (ui._seat_buttons).
+/// Whether a seat shows ♥ and 🚫 under the pointer: a stranger's alone.
 pub fn adds(tone: Tone) -> bool {
     tone == Tone::Plain
 }
 
-/// A seat's right-click (ui._seat_menu): 编辑 for a listed one, 加入黑名单 and 加入嘉宾列表 for a stranger, then
+/// A seat's right-click: 编辑 for a listed one, 加入黑名单 and 加入嘉宾列表 for a stranger, then
 /// 复制名字; none for a seat too unclear to read.
 pub fn menu(tone: Tone) -> &'static [&'static str] {
     match tone {
@@ -234,7 +234,7 @@ pub fn menu_action(scan: usize, seat: usize, name: &str, tone: Tone, label: &str
     })
 }
 
-/// 复制名字 (ui._copy_text): the name as read off the screen, less the game's … (the seat's title, though it shows a
+/// 复制名字: the name as read off the screen, less the game's … (the seat's title, though it shows a
 /// 昵称, the list's spelling or a masked name), and the toast's words, masked as the page masks it.
 pub fn copy(store: &Store, scan: usize, seat: usize) -> Option<(String, String)> {
     let (_, tone, _, _) = read_seats(store, scan).into_iter().nth(seat)?;
@@ -251,7 +251,7 @@ pub fn copy(store: &Store, scan: usize, seat: usize) -> Option<(String, String)>
     Some((text, format!("已复制「{say}」")))
 }
 
-/// ♥ on a stranger's seat (ui._like_seat): on 嘉宾 at once, on 随机; a 黑名单 name stays there. The toast's words and
+/// ♥ on a stranger's seat: on 嘉宾 at once, on 随机; a 黑名单 name stays there. The toast's words and
 /// whether the 嘉宾 changed.
 pub fn like_seat(store: &mut Store, scan: usize, seat: usize) -> std::io::Result<Option<(String, bool)>> {
     let Some(name) = stranger(store, scan, seat) else { return Ok(None) };
@@ -304,7 +304,7 @@ where
     data.set_how(how_to_check(&store.settings).into());
 }
 
-/// How a check starts now, for 记录's empty page and the welcome guide (ui._how_to_check): 自动 says so, 手动 names the
+/// How a check starts now, for 记录's empty page and the welcome guide: 自动 says so, 手动 names the
 /// hotkey.
 pub fn how_to_check(settings: &data::store::settings::Settings) -> String {
     if settings.auto_capture {

@@ -1,9 +1,9 @@
-// The pieces 添加嘉宾 / 编辑嘉宾, 添加组合 / 编辑组合 and 场景管理 share: the dialog card (ui_kit.Modal), the scene
-// preview (ui_love_pick.ScenePreview), a scene's row (SceneChoice), the boxes (paint_box, TickBox) and ScenePane.
+// The pieces 添加嘉宾 / 编辑嘉宾, 添加组合 / 编辑组合 and 场景管理 share: the dialog card, the scene
+// preview, a scene's row (SceneChoice), the boxes (TickBox) and ScenePane.
 
 import { Palette, Palettes, Light, Dark } from "../theme.slint";
 
-// The colours these dialogs take from the kit's palette (ui_theme.py's), by scheme.
+// The colours these dialogs take from the kit's palette, by scheme.
 export struct GuestTones { field-line: color, on-accent: color, danger-hover: color }
 export global Tones {
     out property <GuestTones> light: { field-line: Palettes.blue-light.field-line, on-accent: Palettes.blue-light.on-accent, danger-hover: Palettes.blue-light.danger-hover };
@@ -138,7 +138,7 @@ export component ScenePreview inherits Rectangle {
     in property <bool> play;
     in property <Palette> p;
     callback replay();
-    // The sample lobby's shape, love_scenes.DESIGN (1635 x 848).
+    // The sample lobby's shape (1635 x 848).
     height: self.width * 848 / 1635;
     border-radius: 10px;
     clip: true;
@@ -160,7 +160,7 @@ export component ScenePreview inherits Rectangle {
     }
 }
 
-// The scroll bar _CardScroll shows beside a list once it has more rows than it shows (_SCROLL_BAR wide).
+// The scroll bar beside a list once it has more rows than it shows.
 export component ThinBar inherits Rectangle {
     in property <length> view;
     in property <length> whole;
@@ -240,21 +240,21 @@ export component DialogButton inherits Rectangle {
     touch := TouchArea { clicked => { root.clicked(); } }
 }
 
-// A label over its control, as ui_dialogs._field lays them.
+// A label over its control.
 export component FieldLabel inherits Text {
     in property <Palette> p;
     font-size: 14px;
     color: p.text;
 }
 
-// QLineEdit / QPlainTextEdit as the dialogs style them: a 1 px line, 6 px corners, 10 px in.
+// A text box, of one line or several: a 1 px line, 6 px corners, 10 px in.
 export component Field inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
     in property <bool> multiline;
     in property <Palette> p;
     in property <GuestTones> t;
-    // Enter in a one-line box (QLineEdit.returnPressed), and any typing.
+    // Enter in a one-line box, and any typing.
     callback accepted();
     callback edited();
     forward-focus: input;
@@ -285,7 +285,7 @@ export component Field inherits Rectangle {
     }
 }
 
-// stub: ui-kit. ui_kit.Modal's card: the title and a × in its first row, the content, and the band of buttons at
+// stub: ui-kit. A dialog's card: the title and a × in its first row, the content, and the band of buttons at
 // its foot (none on 场景管理).
 export component DialogCard inherits Rectangle {
     in property <string> title;

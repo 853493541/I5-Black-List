@@ -1,4 +1,4 @@
-//! 直播模式, the stream side of the UI (blacklist_detect/ui_stream.py and the parts of ui.py that drive it).
+//! 直播模式, the stream side of the UI.
 //!
 //! What the player sees while 直播模式 is on:
 //! - [`StreamPanel`](ui/stream/panel.slint): the 检查 panel's 直播模式 row, right of its name: 关闭 | 开启,
@@ -23,13 +23,13 @@ pub mod render;
 // stub: livehime
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LivehimeState {
-    /// 直播姬 is not running (Python `livehime.CLOSED`).
+    /// 直播姬 is not running.
     NotFound,
     /// 直播姬 runs, and its current scene does not show 直播画面 yet, for this reason.
     Found(SceneIssue),
-    /// The current scene shows 直播画面, nothing of the game's over it (Python `livehime.OK`).
+    /// The current scene shows 直播画面, nothing of the game's over it.
     Capturing,
-    /// Its log or scene could not be read (Python: no log file): the row says nothing, the log has it.
+    /// Its log or scene could not be read: the row says nothing, the log has it.
     Error(String),
 }
 
@@ -37,13 +37,13 @@ pub enum LivehimeState {
 // stub: livehime
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SceneIssue {
-    /// The scene is not known yet (Python `""`): nothing is said.
+    /// The scene is not known yet: nothing is said.
     Unknown,
-    /// No capture of 直播画面 in the scene (`livehime.MISSING`).
+    /// No capture of 直播画面 in the scene.
     Missing,
-    /// It is there, hidden: the eye in 直播姬's list (`livehime.HIDDEN`).
+    /// It is there, hidden: the eye in 直播姬's list.
     Hidden,
-    /// The game's capture is over it, so the marks are under the game (`livehime.BEHIND`).
+    /// The game's capture is over it, so the marks are under the game.
     Behind,
 }
 
@@ -55,18 +55,18 @@ pub enum Tone {
     Warn,
 }
 
-/// The window's title, as 直播姬 lists it (`ui_stream.TITLE`).
+/// The window's title, as 直播姬 lists it.
 pub const TITLE: &str = app::wiring::area::STREAM_TITLE;
-/// How often the marks are copied, in ms (`ui_stream.FRAME_MS`).
+/// How often the marks are copied, in ms.
 pub const FRAME_MS: u64 = 45;
-/// After the window shows or moves, before Windows is asked whether it captures it (`ASK_MS`).
+/// After the window shows or moves, before Windows is asked whether it captures it.
 pub const ASK_MS: u64 = 300;
-/// How often 直播姬's scene file is read again (`FOLLOW_MS`).
+/// How often 直播姬's scene file is read again.
 pub const FOLLOW_MS: u64 = 3_000;
-/// How often 直播姬's state is checked while 直播模式 is on (ui.py `_stream_watch`).
+/// How often 直播姬's state is checked while 直播模式 is on.
 pub const WATCH_MS: u64 = 2_000;
 
-/// When 直播姬 is looked at (ui.py `_stream_watch`, `_check_stream_setup`): every WATCH_MS while 直播模式 is on, and
+/// When 直播姬 is looked at: every WATCH_MS while 直播模式 is on, and
 /// at once when the mode changes (at start, 关闭 / 开启, 清空数据) or, while it is on, a check finds the game's window
 /// somewhere new.
 #[derive(Default)]
@@ -93,7 +93,7 @@ impl Watch {
 }
 
 impl LivehimeState {
-    /// win::livehime's answer (`livehime.status`); None, not known yet, says nothing.
+    /// win::livehime's answer; None, not known yet, says nothing.
     pub fn from_status(status: Option<win::livehime::Status>) -> LivehimeState {
         use win::livehime::Status;
         match status {
@@ -106,7 +106,7 @@ impl LivehimeState {
         }
     }
 
-    /// The Python key of this state (`livehime.OK` …), "" where Python has none.
+    /// The key of this state for the log, "" for one that says nothing.
     pub fn key(&self) -> &'static str {
         match self {
             Self::NotFound => "closed",
@@ -118,7 +118,7 @@ impl LivehimeState {
         }
     }
 
-    /// Everything said of this state (`livehime.WORDS`), "" when nothing is.
+    /// Everything said of this state, "" when nothing is.
     pub fn words(&self) -> &'static str {
         match self.key() {
             "ok" => "✓ 已连上直播姬",
@@ -139,7 +139,7 @@ impl LivehimeState {
     }
 }
 
-/// What the row says, without how to set it right after the comma (ui.py `_said_first`).
+/// What the row says, without how to set it right after the comma.
 pub fn said_first(words: &str) -> &str {
     words.split('，').next().unwrap_or_default()
 }
@@ -150,7 +150,7 @@ pub fn row_status(stream_mode: bool, state: &LivehimeState) -> Option<(String, T
     (stream_mode && !words.is_empty()).then(|| (words.to_string(), state.tone()))
 }
 
-/// 黑名单's names masked: by the eye, or always while 直播模式 is on (ui.py `_names_hidden`).
+/// 黑名单's names masked: by the eye, or always while 直播模式 is on.
 pub fn names_hidden(eye_closed: bool, stream_mode: bool) -> bool {
     eye_closed || stream_mode
 }
@@ -192,7 +192,7 @@ pub enum StreamAction {
     CheckSetup,
 }
 
-/// Where the marks go (ui.py `_overlay_target`).
+/// Where the marks go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayTarget {
     /// Over the game (完整模式).
@@ -211,7 +211,7 @@ pub fn overlay_target(safe_mode: bool, stream_mode: bool) -> OverlayTarget {
     }
 }
 
-/// 直播模式 turned on or off (ui.py `_set_stream_mode`), in the order the app does it.
+/// 直播模式 turned on or off, in the order the app does it.
 pub fn set_stream_mode(on: bool, safe_mode: bool) -> Vec<StreamAction> {
     let mut actions = vec![StreamAction::SetStreamMode(on)];
     if safe_mode {
@@ -221,7 +221,7 @@ pub fn set_stream_mode(on: bool, safe_mode: bool) -> Vec<StreamAction> {
     actions
 }
 
-/// 关闭 | 开启 clicked (ui.py `_on_stream_choice`): the first time it is turned on, the guide comes with it.
+/// 关闭 | 开启 clicked: the first time it is turned on, the guide comes with it.
 pub fn on_choice(on: bool, guided: bool, safe_mode: bool) -> Vec<StreamAction> {
     let mut actions = set_stream_mode(on, safe_mode);
     if on && !guided {

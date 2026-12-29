@@ -1,4 +1,4 @@
-// 直播画面: the window a streaming app captures (ui_stream.StreamMirror). Clear behind the marks, 16:9, as wide
+// 直播画面: the window a streaming app captures. Clear behind the marks, 16:9, as wide
 // as the game's screen; the win package places it (src/stream/mirror.rs says where) and never shows it to the
 // streamer. The marks are the overlay package's pictures, each drawn where it is over the game, scaled by `fit`.
 
@@ -9,7 +9,7 @@ export struct MirrorMark {
     y: length,
     width: length,
     height: length,
-    // 0 to 1: the red glow breathes and fades (ui_stream.paintEvent copies its windowOpacity); the rest is 1.
+    // 0 to 1: the red glow breathes and fades, as it does on the screen; the rest is 1.
     opacity: float,
 }
 

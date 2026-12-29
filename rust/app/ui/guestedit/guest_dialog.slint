@@ -1,6 +1,6 @@
-// 添加嘉宾 / 编辑嘉宾 (ui_likes.LikeDialog): 名字 and 昵称 side by side, 原因 under them and the scene preview under
+// 添加嘉宾 / 编辑嘉宾: 名字 and 昵称 side by side, 原因 under them and the scene preview under
 // that on the left; on the right the 场景 that greet them (ScenePane). 编辑嘉宾 has 删除 at the foot's left.
-// With `me` it is 我的场景 (ui_likes.MeDialog): the player's own name, or 点右上角填写游戏名 while there is none, over the
+// With `me` it is 我的场景: the player's own name, or 点右上角填写游戏名 while there is none, over the
 // preview on the left, no fields, and only 保存 at the foot.
 
 import { Modal, Backdrop } from "../dialogs/modal.slint";
@@ -9,7 +9,7 @@ import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, ScenePane, Sce
 
 export component GuestDialog inherits Window {
     in property <bool> dark;
-    // ui_kit.Modal: frameless, laid over the main window\'s client area by the app (ui_dialogs::place).
+    // Frameless, laid over the main window's client area by the app (ui_dialogs::place).
     no-frame: true;
     // 编辑嘉宾: its title, 保存 and 删除; else 添加嘉宾 and 添加.
     in property <bool> editing;
@@ -23,7 +23,7 @@ export component GuestDialog inherits Window {
     in property <string> selected;
     in property <bool> playing;
     in property <image> frame;
-    // The scene rows shown before the list scrolls (ScenePane.ROWS).
+    // The scene rows shown before the list scrolls.
     in property <int> rows: 11;
     callback play-toggled();
     callback picked(string);
@@ -52,9 +52,9 @@ export component GuestDialog inherits Window {
     title: heading;
     background: #b9b9b9;
     default-font-family: "Microsoft YaHei";
-    // The card at its own size in the middle (ui_kit.Modal), with room round it for its shadow, as the other
+    // The card at its own size in the middle, with room round it for its shadow, as the other
     // dialogs (dialogs/frame.slint Stage) draw theirs; never stretched over the window.
-    // A click on the dimming, outside the card (ui_kit.Modal.mousePressEvent).
+    // A click on the dimming, outside the card.
     Backdrop { }
     card := DialogCard {
         width: self.preferred-width;
@@ -73,7 +73,7 @@ export component GuestDialog inherits Window {
                 width: 448px;
                 spacing: 12px;
                 alignment: start;
-                // MeDialog's name_label: "field" (body text) with a name, "sub" (small, gray) without.
+                // 我的场景's name: "field" (body text) with a name, "sub" (small, gray) without.
                 if me: Text {
                     text: root.name != "" ? root.name : "点右上角填写游戏名";
                     font-size: root.name != "" ? 14px : 12px;
@@ -85,8 +85,8 @@ export component GuestDialog inherits Window {
                         horizontal-stretch: 3;
                         spacing: 6px;
                         FieldLabel { text: "名字"; p: p; }
-                        // LikeDialog: Enter saves; typing takes the error away (_clear_name_error).
-                        // The dialog opens with the keys in it (QLineEdit, the first in the tab order).
+                        // Enter saves; typing takes the error away.
+                        // The dialog opens with the keys in it (the first in the tab order).
                         Field {
                             init => { self.focus(); }
                             height: 32px;
@@ -113,7 +113,7 @@ export component GuestDialog inherits Window {
                 if !me: VerticalLayout {
                     spacing: 6px;
                     FieldLabel { text: "原因"; p: p; }
-                    // REASON_LINES (3) lines of the body font and the box's own padding, as 添加's 原因 (dialogs/names.slint).
+                    // Three lines of the body font and the box's own padding, as 添加's 原因 (dialogs/names.slint).
                     Field { height: 68px; multiline: true; text <=> root.reason; p: p; t: t; }
                 }
                 ScenePreview { width: 448px; frame: frame; p: p; play: true; replay => { root.replay(); } }

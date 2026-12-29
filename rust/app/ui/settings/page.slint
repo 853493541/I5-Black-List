@@ -1,4 +1,4 @@
-// 设置 (blacklist_detect/ui.py _settings_page): the catalog on the left (常规, 帮助, 关于), the chosen section on the
+// 设置: the catalog on the left (常规, 帮助, 关于), the chosen section on the
 // right, its name in bold, then one row per setting with thin lines between. Rows and wording come from Rust
 // (src/settings/rows.rs); actions go out through the callbacks (src/settings/mod.rs, Action).
 
@@ -38,7 +38,7 @@ export component SettingsPage inherits Rectangle {
     in property <[RowData]> general-rows;
     in property <[RowData]> help-rows;
     in property <[RowData]> about-rows;
-    // The toast (ui._say): 已存到桌面：…, 开机启动没设上.
+    // The toast: 已存到桌面：…, 开机启动没设上.
     in property <string> notice;
     // 撤销 beside it: the 黑名单's, after 添加 or 批量导入 by Ctrl+N / Ctrl+I here.
     in property <bool> notice-undo;
@@ -65,7 +65,7 @@ export component SettingsPage inherits Rectangle {
         if chosen-index + by >= 0 && chosen-index + by < sections.length { choose(sections[chosen-index + by].key); }
     }
 
-    // The catalog (ui_kit.SettingsCatalog): a click or Tab gives it the focus (Qt.StrongFocus), with no ring of its
+    // The catalog: a click or Tab gives it the focus, with no ring of its
     // own; ↑ ↓ Home End choose as a click does, and Enter goes on to the chosen section's first control.
     catalog := FocusScope {
         x: 24px;
@@ -136,7 +136,7 @@ export component SettingsPage inherits Rectangle {
     }
 }
 
-// The page alone in a window of the Python app's size, for the headless pictures and tests.
+// The page alone in a window of the app's size, for the headless pictures and tests.
 export component SettingsPreview inherits Window {
     in property <bool> dark;
     in-out property <string> section: "general";

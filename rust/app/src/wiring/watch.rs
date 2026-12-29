@@ -1,7 +1,7 @@
-//! 自动检查's trigger (watch.py LobbyWatch): fire once when 推演成功 appears, then wait until it has really left.
+//! 自动检查's trigger: fire once when 推演成功 appears, then wait until it has really left.
 //! A blink of the title does not start another check; the title has to stay gone for a second.
 
-/// How often the top band is glanced at, in ms (watch.GLANCE_INTERVAL_MS).
+/// How often the top band is glanced at, in ms.
 pub const GLANCE_INTERVAL_MS: u64 = 400;
 /// After a check that never started or found nothing: try again this long after (RETRY_COOLDOWN_S).
 pub const RETRY_COOLDOWN_S: f64 = 1.0;
@@ -65,7 +65,7 @@ impl LobbyWatch {
 mod tests {
     use super::*;
 
-    // The same steps as tests/test_watch.py walks LobbyWatch through.
+    // The same steps as tests/test_watch.py walks v1.0.1's watch through.
     #[test]
     fn fires_once_then_waits_for_the_title_to_leave() {
         let mut watch = LobbyWatch::default();

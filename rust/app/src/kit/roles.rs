@@ -1,8 +1,8 @@
-//! The fields of the Slint Palette by their ui_theme role names, for the golden check. Generated with palettes.slint.
+//! The fields of the Slint Palette by their role names in golden_theme.json, for the golden check. Generated with palettes.slint.
 
 use crate::Palette;
 
-/// Each ui_theme role and its colour in `p`.
+/// Each role and its colour in `p`.
 pub fn roles(p: &Palette) -> Vec<(&'static str, slint::Color)> {
     vec![
         ("bg", p.bg),

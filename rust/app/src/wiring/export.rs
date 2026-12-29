@@ -1,4 +1,4 @@
-//! 导出日志 (diagnostics.export_logs from ui.py): the computer and the 设置 in a few lines, the last 环境测试, and
+//! 导出日志: the computer and the 设置 in a few lines, the last 环境测试, and
 //! every log, in one text file on the Desktop with the account's name hidden.
 
 use data::diag::{self, Machine, Screen};
@@ -6,7 +6,7 @@ use data::export::FullExport;
 use data::logs::export::{export_logs, Account};
 use std::path::{Path, PathBuf};
 
-/// This computer as machine_line names it (the registry, memory, GPUs on Windows; Python's fallback elsewhere).
+/// This computer in one line (the registry, memory, GPUs on Windows; what the system says of itself elsewhere).
 pub fn machine() -> Machine {
     #[cfg(windows)]
     {
@@ -97,7 +97,7 @@ mod tests {
         let store = data::store::Store::open(Some(root.clone()), data::store::Clock::default());
         let account = Account { home: "/home/xiaolu".into(), user: "xiaolu".into(), short: String::new() };
         let path = export_into(&root, &store, "v9.9.9", "", &dir.path().join("desk"), &account).unwrap();
-        // Windows writes the export with CRLF line ends, as Python's text mode does.
+        // Windows writes the export with CRLF line ends, as v1.0.1's was.
         let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
         assert!(text.starts_with("==== 电脑和设置 ====\n模仿者小工具 v9.9.9\n"));
         assert!(text.contains("==== app.log ====\nchecked at ~/x"));

@@ -1,6 +1,6 @@
 //! Every dialog drawn without a display, with made-up data at its tallest: each must draw, and each card must fit
-//! 672 px of usable height (1080p at 150 %) with its buttons in view, as tests/test_dialog_fit.py asks of the
-//! Python ones. With DIALOG_SHOTS=<dir> the pictures are saved there at scale 1.5 (rust/app/shots/dialogs).
+//! 672 px of usable height (1080p at 150 %) with its buttons in view.
+//! With DIALOG_SHOTS=<dir> the pictures are saved there at scale 1.5 (rust/app/shots/dialogs).
 
 use std::path::Path;
 
@@ -327,8 +327,8 @@ fn every_dialog_draws_and_fits_a_short_screen_with_its_buttons() {
     }
 }
 
-/// 选择片段 by keyboard and held buttons, as v1.0.1's (ui_sound_trim): Tab or a press reaches the strip, and ← → nudge
-/// it; ◀ ▶ held click again after 300 ms and every 100 ms after (QAbstractButton.setAutoRepeat), and a quick click
+/// 选择片段 by keyboard and held buttons, as v1.0.1's: Tab or a press reaches the strip, and ← → nudge
+/// it; ◀ ▶ held click again after 300 ms and every 100 ms after, and a quick click
 /// is one nudge.
 #[test]
 fn the_trim_strip_takes_the_arrow_keys_and_a_held_nudge_repeats() {

@@ -1,4 +1,4 @@
-// 黑名单, the list page (blacklist_detect/ui.py _list_page and _list_side): 标签 on the left, picking which names show;
+// 黑名单, the list page: 标签 on the left, picking which names show;
 // on the right the search box, 批量导入, 添加 and 更多 over the table (名字, 标签, 原因, 最近遇到), or the empty state.
 // Rust fills it (src/list/bind.rs) and gets each callback as a ListAction.
 
@@ -26,7 +26,7 @@ export global ListData {
     // they were (v1.0.1's tabs kept their pages).
     in-out property <length> table-scroll;
     in-out property <length> tags-scroll;
-    // Ctrl+F (ui._focus_search): the search box takes the focus, its words picked, as soon as it is there.
+    // Ctrl+F: the search box takes the focus, its words picked, as soon as it is there.
     in-out property <bool> search-wanted;
     // The table's width, for the columns and the +N pills.
     in-out property <length> table-width;
@@ -97,7 +97,7 @@ export component ListPage inherits Rectangle {
     out property <length> table-width: table.width;
     changed table-width => { ListData.table-width = self.table-width; }
     init => { ListData.table-width = table.width; }
-    // 原因 takes what the others leave (ui._FLEX_COLUMN); Rust has already narrowed the others to fit.
+    // 原因 takes what the others leave; Rust has already narrowed the others to fit.
     function col-width(column: int) -> length {
         if column == 2 { return max(72px, table.width - 2px - widths[0] - widths[1] - widths[3]); }
         return widths[column];
@@ -109,7 +109,7 @@ export component ListPage inherits Rectangle {
     property <string> menu-tag;
     property <string> editing-tag;
     // What the rename box holds while it is open, so another way out (+, another tag's ✎) keeps it as a click
-    // elsewhere does (ui._new_tag and _edit_tag call _finish_tag_edit first).
+    // elsewhere does.
     property <string> editing-text;
     property <bool> new-tag;
     function finish-edit() {
@@ -119,7 +119,7 @@ export component ListPage inherits Rectangle {
             ListData.rename-tag(tag, editing-text);
         }
     }
-    // A tag's row turns into its rename box; a new tag being typed goes (ui._edit_tag: _finish_tag_new(keep=False)).
+    // A tag's row turns into its rename box; a new tag being typed goes, not kept.
     function start-edit(tag: string) {
         finish-edit();
         new-tag = false;
@@ -380,7 +380,7 @@ export component ListPage inherits Rectangle {
         }
     }
 
-    // On the tag picked: Enter or F2 renames it, Delete removes it, after asking (ui._list_key's tag_list).
+    // On the tag picked: Enter or F2 renames it, Delete removes it, after asking.
     tag-keys := FocusScope {
         width: 0px;
         height: 0px;
@@ -399,8 +399,8 @@ export component ListPage inherits Rectangle {
         }
     }
 
-    // The row lit is the table's current one (ui._hover_blacklist_row: selectRow): the pointer's, or one moved to
-    // with ↑ ↓ as in a QTableWidget, kept in view. Enter opens it, Delete removes it (ui._list_key).
+    // The row lit is the table's current one: the pointer's, or one moved to
+    // with ↑ ↓, kept in view. Enter opens it, Delete removes it.
     keys := FocusScope {
         width: 0px;
         height: 0px;
@@ -429,7 +429,7 @@ export component ListPage inherits Rectangle {
         }
     }
 
-    // The toast (ui_notice's, stub: ui-notice): the words, and 撤销 when the change can be taken back.
+    // The toast (stub: ui-notice): the words, and 撤销 when the change can be taken back.
     if notice != "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - 24px;

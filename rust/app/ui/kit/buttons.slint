@@ -1,4 +1,4 @@
-// The buttons of ui_theme._button_rules and ui_kit: KitButton, IconButton, Switch, SegmentedControl.
+// The buttons: KitButton, IconButton, Switch, SegmentedControl.
 //
 // KitButton: in label, in kind ("plain" outlined | "primary" filled | "danger" red outline | "link" small accent
 //   words), in enabled (true), in p (Theme.p); callback clicked. 32 px high, 14 px words, 14 px side padding.
@@ -6,7 +6,7 @@
 // Switch: in text (words on its left, optional), in-out checked, in enabled, in p; callback toggled(bool).
 //   A 40 x 22 track; the knob slides in Motion.switch (140 ms, OutCubic).
 // SegmentedControl: in choices, in-out value, in off (a choice drawn red, as 关闭 is), in p; callback chosen(string).
-// Hover and press colours fade in Motion.hover (140 ms), as Qt's style sheets change at once but read softer here.
+// Hover and press colours fade in Motion.hover (140 ms): v1.0.1's change at once, a fade reads softer.
 
 import { Palette, Theme, Tokens, Motion } from "../theme.slint";
 import { LineIcon } from "icons.slint";
@@ -132,7 +132,7 @@ export component SegmentedControl inherits Rectangle {
     in property <Palette> p: Theme.p;
     callback chosen(string);
     height: Tokens.control-h;
-    // Neighbours overlap by their 1 px edge, as Qt's border-left: none keeps one line between them.
+    // Neighbours overlap by their 1 px edge: none keeps one line between them.
     HorizontalLayout {
         spacing: -1px;
         for choice[i] in choices: Rectangle {

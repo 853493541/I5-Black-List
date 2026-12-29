@@ -1,4 +1,4 @@
-//! The worker thread (CheckWorker): one job at a time, the screen copied and read off the window's thread.
+//! The worker thread: one job at a time, the screen copied and read off the window's thread.
 
 use super::flow::{Done, Job};
 use super::stubs::{CheckError, CheckResult, Checker};
@@ -11,20 +11,20 @@ use win::frame::Frame;
 
 /// Where the pictures come from: the real screens, or a fixed frame in tests.
 pub trait Screen: Send {
-    /// Every display (capture.capture_displays).
+    /// Every display.
     fn displays(&mut self) -> Result<Vec<Frame>, CheckError>;
-    /// The top band of the screens, where 推演成功 shows (capture.capture_top_band).
+    /// The top band of the screens, where 推演成功 shows.
     fn top_band(&mut self) -> Result<Frame, CheckError>;
-    /// The windows front to back, noted just before the copy (game_area.window_order); none in tests.
+    /// The windows front to back, noted just before the copy; none in tests.
     fn window_order(&mut self) -> Vec<isize> {
         Vec::new()
     }
-    /// Where the game is drawn for a check's result (ui._game_area), with the windows as they were at the copy;
+    /// Where the game is drawn for a check's result, with the windows as they were at the copy;
     /// None leaves the lobby's own estimate.
     fn game_area(&mut self, _result: &CheckResult, _order: &[isize]) -> Option<super::stubs::Rect> {
         None
     }
-    /// The game's whole window for 直播画面 (ui._window_frame(innermost=False)); None: the game's picture stands in.
+    /// The game's whole window for 直播画面; None: the game's picture stands in.
     fn window_frame(&mut self, _result: &CheckResult, _order: &[isize]) -> Option<super::stubs::Rect> {
         None
     }
@@ -112,7 +112,7 @@ fn run_job(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done
     }
 }
 
-/// Each screen in turn: the first with a lobby wins, else the last answer (pipeline.check_frames).
+/// Each screen in turn: the first with a lobby wins, else the last answer.
 pub fn check_frames(frames: &[Frame], checker: &mut dyn Checker) -> Result<CheckResult, CheckError> {
     checker.check_frames(frames)
 }
@@ -124,9 +124,9 @@ pub struct Worker {
     no_thread: Option<Sender<Done>>,
     pub results: Receiver<Done>,
     thread: Option<JoinHandle<()>>,
-    /// The models still loading, before any job (start_warmup: 正在准备识别 until _on_warmed).
+    /// The models still loading, before any job: the pill says 正在准备识别 meanwhile.
     warming: Arc<AtomicBool>,
-    /// Why they would not load, once, for the pill (_on_warmed → _report_problem).
+    /// Why they would not load, once, for the pill.
     warm_failed: Arc<Mutex<Option<CheckError>>>,
 }
 
@@ -187,7 +187,7 @@ impl Worker {
         }
     }
 
-    /// Stop taking jobs and wait for the one running, 20 s at most (worker.wait(20_000)): ending the thread under a
+    /// Stop taking jobs and wait for the one running, 20 s at most: ending the thread under a
     /// check crashes on exit, and a hung check must not keep 退出 from quitting. False when it was still running.
     pub fn stop(&mut self) -> bool {
         self.stop_within(STOP_WAIT)

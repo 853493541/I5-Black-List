@@ -32,7 +32,7 @@ fn the_clear_questions_clear_after_yes() {
     assert!(store.borrow().scans.is_empty(), "清空记录");
     assert!(store.borrow().likes.is_empty(), "清空嘉宾");
     assert!(!store.borrow().entries.is_empty());
-    // A tag picked on 黑名单, one an emptied store still lists: 清空数据 shows every tag again (ui._reset_data).
+    // A tag picked on 黑名单, one an emptied store still lists: 清空数据 shows every tag again.
     let kept = data::store::settings::Settings::default().tag_catalog();
     let picked = kept.first().cloned().expect("an emptied store still lists its tags");
     ui.list.state.borrow_mut().view.tag = picked.clone();
@@ -115,8 +115,8 @@ fn guests_undo(ui: &MainUi) {
     ui.pump();
 }
 
-/// 添加嘉宾's save and the 删除 in 编辑嘉宾 / 编辑组合 say what they did, with 撤销 that puts it back (ui_likes._done,
-/// delete_combo); they were silent.
+/// 添加嘉宾's save and the 删除 in 编辑嘉宾 / 编辑组合 say what they did, with 撤销 that puts it back; they were
+/// silent.
 #[test]
 fn guest_dialog_saves_and_deletes_toast_with_undo() {
     use crate::guestedit::{ComboAction as C, GuestAction as G, Scenes};
@@ -146,7 +146,7 @@ fn guest_dialog_saves_and_deletes_toast_with_undo() {
     guests_undo(&ui);
     assert_eq!(store.borrow().combos.len(), 1, "撤销 puts the 组合 back");
 
-    // An edit within the eight seconds leaves the toast and its 撤销 (ui_likes.edit says nothing); 撤销 then puts
+    // An edit within the eight seconds leaves the toast and its 撤销 (编辑 says nothing); 撤销 then puts
     // back the list as it was before the 删除, as v1.0.1's did.
     step(&ui, UiEvent::Guests(GuestAction::DeleteGuest(0)));
     let toast = guests_toast(&ui);
@@ -239,7 +239,7 @@ fn tab_count(ui: &MainUi, page: crate::shell::Page) -> i32 {
     ui.window.get_tabs().row_data(page as usize).map_or(-1, |tab| tab.count)
 }
 
-/// 删除 on a 黑名单 row and its toast's 撤销 change the list: the 黑名单 tab's count follows each (ui._refresh_blacklist_tab).
+/// 删除 on a 黑名单 row and its toast's 撤销 change the list: the 黑名单 tab's count follows each.
 #[test]
 fn the_blacklist_tab_counts_a_row_deleted_and_put_back() {
     use crate::shell::Page;

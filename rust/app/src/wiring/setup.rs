@@ -1,7 +1,7 @@
-//! 环境测试's card (blacklist_detect/ui_setup.py `SetupCheck`): five steps, a bar that eases toward the step running,
+//! 环境测试's card: five steps, a bar that eases toward the step running,
 //! 准备好了 when all pass, 环境测试没通过 with which step and why when one fails.
 
-/// The steps, in order (ui_setup.STEPS).
+/// The steps, in order.
 pub const STEPS: [&str; 5] = ["屏幕截图", "识别功能", "识别测试", "自动检查", "手动检查"];
 pub const RUNNING: &str = "正在测试环境";
 pub const OK: &str = "准备好了";
@@ -107,7 +107,7 @@ impl SetupModel {
         going
     }
 
-    /// The bar as Python's QProgressBar holds it, 0..=1000.
+    /// The bar in whole steps, 0..=1000.
     pub fn bar(&self) -> i64 {
         (self.value * 1000.0).round() as i64
     }

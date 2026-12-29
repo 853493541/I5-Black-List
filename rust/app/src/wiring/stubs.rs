@@ -12,7 +12,7 @@ pub struct Rect {
     pub h: i32,
 }
 
-/// One seat as read (pipeline.NameSlot): index 0..12, raw text, what is shown, cut by the game, too unclear to use.
+/// One seat as read: index 0..12, raw text, what is shown, cut by the game, too unclear to use.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Slot {
     pub index: usize,
@@ -22,7 +22,7 @@ pub struct Slot {
     pub unclear: bool,
 }
 
-/// A 黑名单 player found at a seat (pipeline.Hit).
+/// A 黑名单 player found at a seat.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Hit {
     pub index: usize,
@@ -30,7 +30,7 @@ pub struct Hit {
     pub line: String,
 }
 
-/// What one check found (pipeline.CheckResult), the parts the flow reads.
+/// What one check found, the parts the flow reads.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CheckResult {
     pub header_found: bool,
@@ -40,11 +40,11 @@ pub struct CheckResult {
     pub button_box: Option<Rect>,
     /// The game's picture on the screen.
     pub game_box: Option<Rect>,
-    /// Where the game is drawn, for the border and the scenes (ui._game_area): the window under the button, cut to its
+    /// Where the game is drawn, for the border and the scenes: the window under the button, cut to its
     /// screen; None where no window was asked (off Windows, tests), and the lobby's `game_box` places them.
     pub game_area: Option<Rect>,
     /// The game's whole window, what a 窗口捕捉 captures (an emulator with its frame, or the screen of a full-screen
-    /// game), not cut to its screen (ui._window_frame(innermost=False)): what 直播画面 mirrors. None where no window
+    /// game), not cut to its screen: what 直播画面 mirrors. None where no window
     /// was asked (off Windows, tests): the game's picture stands in.
     pub window_frame: Option<Rect>,
     pub message: String,
@@ -89,7 +89,7 @@ pub struct CheckError {
 /// Reads the copies of the screen (pipeline, in `engine`).
 pub trait Checker: Send {
     fn check(&mut self, frame: &Frame) -> Result<CheckResult, CheckError>;
-    /// Each screen in turn: the first with a lobby wins, else the last answer (pipeline.check_frames).
+    /// Each screen in turn: the first with a lobby wins, else the last answer.
     fn check_frames(&mut self, frames: &[Frame]) -> Result<CheckResult, CheckError> {
         let mut last = Ok(CheckResult { message: "没有找到大厅".into(), ..CheckResult::default() });
         for frame in frames {
@@ -100,15 +100,15 @@ pub trait Checker: Send {
         }
         last
     }
-    /// Whether 推演成功 is on the top band (watch.glance_title).
+    /// Whether 推演成功 is on the top band.
     fn glance(&mut self, band: &Frame) -> Result<bool, CheckError>;
-    /// The models loaded now, so the first check does not wait for them (engine.warmup); nothing to load by default.
+    /// The models loaded now, so the first check does not wait for them; nothing to load by default.
     fn warm(&mut self) -> Result<(), CheckError> {
         Ok(())
     }
 }
 
-/// The look of the marks over the game (ui_overlay: the panel's modes).
+/// The look of the marks over the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Look {
     /// A 黑名单 player: the red ring and the 黑名单 card.
@@ -166,21 +166,21 @@ pub trait ScenePlayer {
     fn covers_screen(&self) -> bool {
         false
     }
-    /// Where 直播画面 takes the scene's frames from while 直播模式 is on (ui_stream._borders).
+    /// Where 直播画面 takes the scene's frames from while 直播模式 is on.
     fn feed_into(&mut self, _feed: super::scene_feed::Feed) {}
     /// The scene asked for is still being made (演说家遇袭's and 竖琴清风's pictures take a while): it shows, and its
-    /// music starts, once it is (LoveBorder.waiting).
+    /// music starts, once it is.
     fn waiting(&self) -> bool {
         false
     }
-    /// Make a scene whose pictures take a while ahead, off the window's thread, for where a lobby will play it
-    /// (LoveBorder.warm_ahead), so it starts at once. False while another is being made: try again later.
+    /// Make a scene whose pictures take a while ahead, off the window's thread, for where a lobby will play it,
+    /// so it starts at once. False while another is being made: try again later.
     fn warm_ahead(&mut self, _scene_key: &str, _stage: Stage) -> bool {
         true
     }
 }
 
-/// The sound (the sound crate, in `sound`). Silent until `allow_sound` is called, which only the real app does (ui_music.allow_sound).
+/// The sound (the sound crate, in `sound`). Silent until `allow_sound` is called, which only the real app does.
 pub trait Player {
     fn play_tune(&mut self, scene_key: &str);
     fn play_alert(&mut self);
@@ -193,7 +193,7 @@ pub trait Player {
     fn music_turn(&mut self) -> Option<u64> {
         self.music().map(|music| music.turn())
     }
-    /// Whether this lobby's music plays (ThemeMusic.lobby / mine, now=false): not when the same lobby was greeted
+    /// Whether this lobby's music plays: not when the same lobby was greeted
     /// within a minute. me: 我's 场景, `players` the names read (a player joining or a name misread hears it once
     /// too); else the 嘉宾 there. Where there is no music, it would.
     fn greets(&mut self, me: bool, players: &[String], scene: &str) -> bool {
@@ -218,7 +218,7 @@ pub trait Player {
     }
 }
 
-/// The corner message (ui_notice): 基础模式's whole answer, and a manual check's 没有找到大厅 / 检查失败.
+/// The corner message: 基础模式's whole answer, and a manual check's 没有找到大厅 / 检查失败.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoticeKind {
     Checking,
@@ -231,7 +231,7 @@ pub enum NoticeKind {
 
 /// The corner message (app/src/notices).
 pub trait Notice {
-    /// A check was asked for (ui._start's _notice_screen): its messages go on the screen the pointer is on now, the
+    /// A check was asked for: its messages go on the screen the pointer is on now, the
     /// result on the screen of the lobby's button once it is found.
     fn pressed(&mut self) {}
     /// The 黑名单 players and 嘉宾 of the result about to be shown (the cards name them).
@@ -242,7 +242,7 @@ pub trait Notice {
     fn hide(&mut self);
 }
 
-/// The tray menu (ui.py's tray): what a click asks for, sent over a channel.
+/// The tray menu: what a click asks for, sent over a channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
     Show,
@@ -255,13 +255,13 @@ pub enum TrayAction {
 pub trait Tray {
     fn visible(&self) -> bool;
     /// Whether there is a tray icon to stay in, shown now or once the taskbar is up (at 开机启动 it may not be yet):
-    /// run_app's `window.tray is not None`.
+    /// Whether there is a tray icon.
     fn exists(&self) -> bool {
         self.visible()
     }
 }
 
-/// 直播姬's state for 直播模式 (livehime.status).
+/// 直播姬's state for 直播模式.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LiveHime {
     #[default]

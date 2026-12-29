@@ -228,7 +228,7 @@ fn the_setup_card_is_set_in_the_app_font() {
     assert_eq!(card.get_font_family().as_str(), crate::shell::font_family(), "Microsoft YaHei on Windows, which has no Noto");
 }
 
-/// ui._show_update_button: 有更新 is the primary button, filled in the accent color, where 检查更新 is a plain one.
+/// 有更新 is the primary button, filled in the accent color, where 检查更新 is a plain one.
 #[test]
 fn a_waiting_version_fills_the_update_button_with_the_accent() {
     render::init();
@@ -248,7 +248,7 @@ fn a_waiting_version_fills_the_update_button_with_the_accent() {
     assert!(waiting >= plain + 1500, "有更新 is not filled: {plain} accent pixels before, {waiting} with a version waiting");
 }
 
-/// ui_setup.SetupCheck.fail: why 环境测试 did not pass is red and underlined (QLabel#setupMessage).
+/// Why 环境测试 did not pass is red and underlined.
 #[test]
 fn the_setup_cards_failure_is_underlined() {
     render::init();

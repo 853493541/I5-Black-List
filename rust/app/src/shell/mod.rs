@@ -1,5 +1,5 @@
 //! The main window's frame: the header (page tabs, 有更新, the 检查 pill and its panel, the player's name) and the
-//! page area (blacklist_detect/ui.py MainWindow._build, ui_header.py). ui/shell/main.slint draws it.
+//! page area. ui/shell/main.slint draws it.
 //!
 //! For the app-wiring package: build a [`ShellModel`] from the store ([`ShellModel::from_settings`]), show it with
 //! [`apply`], and take what the player does from [`connect`] as [`ShellAction`]s. The frame's own rules are here
@@ -18,7 +18,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use app::wiring::flow::Problem;
 use crate::{MainWindow, ShellTab};
 
-/// The window's smallest and first size, in logical pixels (MainWindow.setMinimumSize(900, 560)).
+/// The window's smallest and first size, in logical pixels.
 pub const MIN_SIZE: (u32, u32) = (900, 560);
 
 /// The pages, in the header's order.
@@ -42,7 +42,7 @@ impl Page {
     }
 }
 
-/// The pill's look: ui_header.StatusChip's tones.
+/// The pill's look: its tones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     /// 正在准备识别 and the like: gray dot.
@@ -90,9 +90,9 @@ pub struct ShellModel {
     pub guests_count: usize,
     pub status_text: String,
     pub tone: Tone,
-    /// The hotkey after the words: only while 手动检查 waits for it (MainWindow._set_result, kind "idle").
+    /// The hotkey after the words: only while 手动检查 waits for it.
     pub status_key: String,
-    /// The plain reason under a problem (ui.py _watch_tip): kept with the pill, said in the log; v1.0.1 draws none.
+    /// The plain reason under a problem: kept with the pill, said in the log; v1.0.1 draws none.
     pub status_tip: String,
     pub has_update: bool,
     pub player_name: String,
@@ -140,7 +140,7 @@ impl ShellModel {
 }
 
 impl ShellModel {
-    /// The models still loading (start_warmup: _set_result("正在准备识别", "idle", "loading")); a problem shown after
+    /// The models still loading (正在准备识别); a problem shown after
     /// this wins.
     pub fn show_warming(&mut self, warming: bool) {
         if warming {
@@ -151,8 +151,8 @@ impl ShellModel {
         }
     }
 
-    /// A check's problem over the pill (MainWindow._report_problem: _set_result(label, "hit", "error", tip)); with
-    /// none the pill stays 手动检查 or 自动检查中 (_clear_problem → _sync_watch_idle).
+    /// A check's problem over the pill; with
+    /// none the pill stays 手动检查 or 自动检查中.
     pub fn show_problem(&mut self, problem: Option<&Problem>) {
         if let Some(problem) = problem {
             self.status_text = problem.label.to_string();
@@ -163,7 +163,7 @@ impl ShellModel {
     }
 }
 
-/// ui_header._initial: the name's first letter, upper-cased; "" for no name.
+/// The name's first letter, upper-cased; "" for no name.
 pub fn initial(name: &str) -> String {
     name.trim().chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default()
 }
@@ -185,7 +185,7 @@ fn clamp(value: i64, least: u32) -> u32 {
     u32::try_from(value).unwrap_or(0).max(least)
 }
 
-/// Where and how big the window opens (ui.py: resize(window_size), then restoreGeometry(window_geometry)).
+/// Where and how big the window opens: `window_size`, then what `window_geometry` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
     /// The client size, in logical pixels.
@@ -207,8 +207,8 @@ pub fn first_place(settings: &Settings) -> Place {
     }
 }
 
-/// A window left maximised that started hidden in the tray: maximised the first time it is shown, as Qt's
-/// restoreGeometry keeps it for a window shown later. A window shown at start is maximised there.
+/// A window left maximised that started hidden in the tray: maximised the first time it is shown.
+/// A window shown at start is maximised there.
 #[derive(Debug, Default)]
 pub struct MaximizeLater(bool);
 
@@ -233,7 +233,7 @@ pub fn place_window(window: &slint::Window, place: &Place) {
     }
 }
 
-/// The window's place saved as v1.0.1 saves it (ui.py _remember_size): `window_size`, the client size when it is at
+/// The window's place saved as v1.0.1 saves it: `window_size`, the client size when it is at
 /// least the minimum, and `window_geometry`, Qt's record. While maximised the record keeps the place and size the
 /// window goes back to, and `window_size` stays. Whether anything changed.
 pub fn remember(settings: &mut Settings, now: &win::placement::Record) -> bool {
@@ -266,7 +266,7 @@ pub fn remember(settings: &mut Settings, now: &win::placement::Record) -> bool {
     changed
 }
 
-/// How long the window stands still before its place is saved (ui.py _geometry_timer).
+/// How long the window stands still before its place is saved.
 pub const SETTLE_MS: u64 = 600;
 
 /// Moving or resizing saves once the window stops, not on every step of a drag: the place is looked at often, and
@@ -314,7 +314,7 @@ pub enum CloseOutcome {
     Quit,
 }
 
-/// MainWindow.closeEvent: the player's X with 关闭窗口时 最小化到托盘 hides to the tray, if there is one; without a
+/// The player's X with 关闭窗口时 最小化到托盘 hides to the tray, if there is one; without a
 /// tray icon there would be no way back, so it quits. A close the app asks for (退出, an update) always quits.
 pub fn close_outcome(by_player: bool, close_to_tray: bool, tray_shown: bool) -> CloseOutcome {
     if by_player && close_to_tray && tray_shown {
@@ -335,7 +335,7 @@ pub enum Pressed {
     Key(Option<String>),
 }
 
-/// The key of a press in the hotkey box (ui._qt_key_name).
+/// The key of a press in the hotkey box.
 pub fn pressed_key(text: &str) -> Pressed {
     use slint::platform::Key;
     let mut chars = text.chars();
@@ -363,19 +363,19 @@ pub enum ShellAction {
     OpenUpdate,
     /// The player's name, typed in the header (trimmed; "" clears it).
     RenamePlayer(String),
-    /// 显示: true for 基础模式 (safe_mode), false for 完整模式 (asked first until it is agreed to, MainWindow._consent).
+    /// 显示: true for 基础模式 (safe_mode), false for 完整模式 (asked first until it is agreed to).
     SetSafeMode(bool),
     /// 开启完整模式 answered yes: kept in `consented`, then 完整模式.
     AgreeFullMode,
-    /// 方式: true for 自动. Asks for consent first where the Python app does (MainWindow._consent).
+    /// 方式: true for 自动. Not offered in 基础模式.
     SetAutoCapture(bool),
-    /// The hotkey box: wait for a key (MainWindow._begin_hotkey).
+    /// The hotkey box: wait for a key.
     BeginHotkey,
-    /// A key pressed in the waiting hotkey box (MainWindow._take_hotkey): its text and Ctrl, Alt, Shift, Win.
+    /// A key pressed in the waiting hotkey box: its text and Ctrl, Alt, Shift, Win.
     TakeHotkey { text: String, ctrl: bool, alt: bool, shift: bool, win: bool },
     /// 直播模式: 开启 or 关闭.
     SetStreamMode(bool),
-    /// 使用声明 at the first start (MainWindow.show_first_run_guide): agreed to, or declined (the app closes).
+    /// 使用声明 at the first start: agreed to, or declined (the app closes).
     AnswerDisclaimer(bool),
     /// ⓘ beside 显示: the two modes in pictures.
     ShowDisplayGuide,
@@ -479,7 +479,7 @@ pub fn connect(window: &MainWindow, act: impl Fn(ShellAction) + 'static) {
 #[cfg(test)]
 mod tests;
 
-/// The player's name the way the next start reads it back (ui._save_player_name): cleaned, at most 64 characters.
+/// The player's name the way the next start reads it back: cleaned, at most 64 characters.
 pub fn stored_player_name(typed: &str) -> String {
     let cleaned = data::store::text::clean_stored_name(typed.trim());
     cleaned.chars().take(data::store::text::MAX_NAME).collect::<String>().trim().to_string()

@@ -1,5 +1,5 @@
 //! The app's life outside a check: when to look for updates, what closing the window does, the tray menu, and
-//! how 显示 / 方式 / 直播模式 changes are saved (ui.py MainWindow).
+//! how 显示 / 方式 / 直播模式 changes are saved.
 
 use super::flow::Mode;
 use super::stubs::TrayAction;
@@ -21,10 +21,10 @@ pub enum UpdateLook {
     Offer,
 }
 
-/// When to look (_check_updates, _check_updates_later, _check_updates_on_return). Times in ms since start.
+/// When to look. Times in ms since start.
 #[derive(Debug, Clone, Default)]
 pub struct UpdateClock {
-    /// Only an installed copy updates (updater.app_root() is not None); a build run from source never does.
+    /// Only an installed copy updates; a build run from source never does.
     pub installed: bool,
     pub updating: bool,
     first_done: bool,
@@ -70,7 +70,7 @@ impl UpdateClock {
     }
 }
 
-/// What an answer to a look does (ui.py _on_update_found, _on_update_latest, _on_update_failed).
+/// What an answer to a look does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateThen {
     Nothing,
@@ -80,7 +80,7 @@ pub enum UpdateThen {
     Offer { announce: bool },
 }
 
-/// The look running and what 检查更新 says beside it (ui.py _update_asked, _update_later, _announced, _show_update_note).
+/// The look running and what 检查更新 says beside it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UpdateTalk {
     look: Option<UpdateLook>,
@@ -106,7 +106,7 @@ impl UpdateTalk {
         self.asked && self.look.is_some()
     }
 
-    /// The version is offered as 有更新 (ui.py _offer_update): whether 发现新版本 is to open, the first time it is.
+    /// The version is offered as 有更新: whether 发现新版本 is to open, the first time it is.
     pub fn offer(&mut self, version: &str) -> bool {
         let announce = self.announced.as_deref() != Some(version);
         self.announced = Some(version.to_string());
@@ -209,7 +209,7 @@ pub fn mode_of(settings: &Settings) -> Mode {
     }
 }
 
-/// 方式 picked (_on_auto_mode): 自动 is not offered in 基础模式; the player's own choice ends auto_resume.
+/// 方式 picked: 自动 is not offered in 基础模式; the player's own choice ends auto_resume.
 /// Returns whether 设置 changed (and is to be saved).
 pub fn set_auto(settings: &mut Settings, auto: bool) -> bool {
     if auto && settings.safe_mode {
@@ -221,7 +221,7 @@ pub fn set_auto(settings: &mut Settings, auto: bool) -> bool {
     changed
 }
 
-/// 显示 picked (_set_safe_mode): 基础模式 checks on the hotkey only, and 自动检查 comes back with 完整模式.
+/// 显示 picked: 基础模式 checks on the hotkey only, and 自动检查 comes back with 完整模式.
 pub fn set_safe(settings: &mut Settings, safe: bool) -> bool {
     let before = (settings.safe_mode, settings.auto_capture, settings.auto_resume);
     settings.safe_mode = safe;
@@ -246,7 +246,7 @@ pub fn set_stream(settings: &mut Settings, on: bool) -> bool {
 #[path = "life_tests.rs"]
 mod tests;
 
-/// After an update, how long the new version runs before the launcher is told it started well (ui.py's 3000 ms).
+/// After an update, how long the new version runs before the launcher is told it started well.
 pub const CONFIRM_UPDATE_MS: u64 = 3_000;
 
 /// What `confirm_update` has the app do.
@@ -258,7 +258,7 @@ pub enum Confirmed {
     Say(String),
 }
 
-/// This version opened (ui._confirm_update): what the launcher did goes to the log, the launcher is told, and a
+/// This version opened: what the launcher did goes to the log, the launcher is told, and a
 /// player who was just updated reads 已更新到 <version>.
 pub fn confirm_update(install: &std::path::Path, version: &str) -> Vec<Confirmed> {
     let mut out = Vec::new();

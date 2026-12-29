@@ -1,5 +1,5 @@
-// Frames: DialogFrame (ui_kit.Modal.frame + footer), Toast (ui_kit.Toast), EmptyState (ui_kit.EmptyState) and
-// KitScroll (ui_theme._scroll_rules). No tooltip: the Python app eats every one (ui_theme.NoHoverText, ask #71).
+// Frames: DialogFrame (a dialog's card and its footer), Toast, EmptyState and
+// KitScroll. No tooltip anywhere: the player asked for none (ask #71).
 //
 // DialogFrame: in title, in right-buttons (the footer's buttons, main action last), in primary (which of them is
 //   filled; -1 = none, default the last), in left-button (a danger button standing apart on the left; "" = none),
@@ -28,7 +28,7 @@ export component DialogFrame inherits Rectangle {
     callback close;
     property <float> wobble: shake ? 1 : 0;
     animate wobble { duration: Motion.shake; easing: linear; }
-    // Three swings that die away, as the Qt shake's keyframes do.
+    // Three swings that die away.
     property <length> offset: wobble > 0 && wobble < 1 ? 10px * sin(wobble * 6 * 180deg) * (1 - wobble) : 0;
     card := Rectangle {
         x: offset;

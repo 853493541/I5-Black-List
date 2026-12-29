@@ -30,8 +30,8 @@ pub trait Keys {
     }
 }
 
-/// The note under a hotkey's box when another program holds its key (ui._sync_hotkey_mode, _sync_effect_hotkey):
-/// shown, so the key in the box is not taken for one that works ("" when the key is ours).
+/// The note under a hotkey's box when another program holds its key: shown,
+/// so the key in the box is not taken for one that works ("" when the key is ours).
 pub fn taken_note(taken: bool) -> String {
     if taken { "这个键被别的程序占了，换一个".to_string() } else { String::new() }
 }
@@ -45,7 +45,7 @@ impl Keys for NoKeys {
     }
 }
 
-/// The global hotkeys of 设置 (hotkey.py GlobalHotkey), registered on this thread.
+/// The global hotkeys of 设置, registered on this thread.
 #[cfg(windows)]
 pub struct SystemKeys {
     _held: Vec<win::global_hotkey::Registration>,
@@ -154,7 +154,7 @@ impl Runner {
     pub fn new(root: PathBuf, log: AppLog, claim: Option<Box<dyn std::any::Any>>, store: Rc<RefCell<Store>>, parts: Parts) -> Runner {
         let mode = life::mode_of(&store.borrow().settings);
         let mut flow = Flow::new(mode, parts.ports);
-        // The scenes whose pictures take a while are made ahead a moment after the start (ui.warm_ahead_soon).
+        // The scenes whose pictures take a while are made ahead a moment after the start.
         flow.warm_ahead_soon(0.0);
         Runner {
             flow,
@@ -206,7 +206,7 @@ impl Runner {
     /// 立即检查: the hotkey, the tray's item.
     pub fn check_now(&mut self) {
         if self.worker.warming() {
-            // Still loading the models: this press does nothing (MainWindow._on_hotkey while the warmup runs).
+            // Still loading the models: this press does nothing.
             self.log.info("Hotkey: busy, the press was ignored.");
             return;
         }
@@ -247,7 +247,7 @@ impl Runner {
             let job = self.flow.tick(seconds);
             self.request(job);
         }
-        // No look while a version downloads (ui.py _check_updates_later returns while _updating).
+        // No look while a version downloads.
         self.updates.updating = self.updating();
         if let Some(look) = self.updates.tick(now) {
             self.look_for_update(look);
@@ -277,7 +277,7 @@ impl Runner {
         }
         let tested = self.env.pump(self.now_ms());
         if tested.passed {
-            // The sample read right: no test at the next start, and 开机启动 may stay in the tray (ui._on_env_sample).
+            // The sample read right: no test at the next start, and 开机启动 may stay in the tray.
             self.log.info("环境测试: the sample read right; env_checked is this version.");
             self.change_settings(|settings| {
                 let changed = settings.env_checked != VERSION;
@@ -315,7 +315,7 @@ impl Runner {
         }
     }
 
-    /// A look's answer (ui.py _on_update_found, _on_update_latest, _on_update_failed): at start or from 检查更新 a new
+    /// A look's answer: at start or from 检查更新 a new
     /// version installs; found while the app is open it is offered as 有更新.
     pub fn update_answered(&mut self, found: super::updates::Found) {
         match &found {
@@ -324,7 +324,7 @@ impl Runner {
             Err(error) => self.log.warn(&format!("Update: {}", error.message())),
         }
         let then = self.update_talk.answered(&found, self.installing.is_some());
-        // While one installs, the release it restarts into stays the one offered (ui.py _on_update_found, _updating).
+        // While one installs, the release it restarts into stays the one offered.
         if let (Ok(Some(release)), None) = (found, &self.installing) {
             self.offer = Some(release);
         }
@@ -338,7 +338,7 @@ impl Runner {
         }
     }
 
-    /// The version was not installed after all (ui.py _update_skipped, _quiet_update_failed): 跳过 or 前往下载 closed
+    /// The version was not installed after all: 跳过 or 前往下载 closed
     /// 正在更新, or the download in the tray failed. It is offered as 有更新 to try again, 发现新版本 opening under it the
     /// first time; the next start tries too.
     pub fn offer_again(&mut self) {
@@ -347,7 +347,7 @@ impl Runner {
         self.announce_due |= self.update_talk.offer(&version);
     }
 
-    /// 检查更新 in 设置 (ui.py _check_updates_now): once 有更新 is up it installs that version; otherwise a look now,
+    /// 检查更新 in 设置: once 有更新 is up it installs that version; otherwise a look now,
     /// whose answer shows beside the button. A copy run from source cannot update, and says so.
     pub fn check_updates_now(&mut self) {
         self.check_updates(super::startup::install_root().is_some());
@@ -381,7 +381,7 @@ impl Runner {
     }
 
     /// 发现新版本 is to open under 有更新 (the first time a version is found while the app is open), once.
-    /// The middle of the game's button from the last check, on the desktop (ui._game_point): 直播姬's check that
+    /// The middle of the game's button from the last check, on the desktop: 直播姬's check that
     /// the game's window is not over 直播画面 looks there.
     pub fn game_point(&self) -> Option<(i32, i32)> {
         self.flow.last_game.map(|(_, button)| (button.x + button.w / 2, button.y + button.h / 2))
@@ -408,7 +408,7 @@ impl Runner {
         true
     }
 
-    /// After the window opens (ui.begin), once 使用声明 is agreed to: 环境测试 when it is due, else the welcome guide.
+    /// After the window opens, once 使用声明 is agreed to: 环境测试 when it is due, else the welcome guide.
     pub fn begin(&mut self) {
         if !self.start_env_test(false) {
             self.env.skip();
@@ -506,14 +506,13 @@ impl Runner {
         self.keys = keys;
     }
 
-    /// The 检查 hotkey box's note: another program holds its key. Said in 手动检查 only, where the key is used
-    /// (ui._sync_hotkey_mode).
+    /// The 检查 hotkey box's note: another program holds its key. Said in 手动检查 only, where the key is used.
     pub fn hotkey_note(&self) -> String {
         let manual = !self.store.borrow().settings.auto_capture;
         taken_note(manual && self.keys.taken().contains(&CHECK_HOTKEY))
     }
 
-    /// 场景管理's hotkey note: another program holds the 场景 key (ui._sync_effect_hotkey).
+    /// 场景管理's hotkey note: another program holds the 场景 key.
     pub fn scene_key_note(&self) -> String {
         taken_note(self.keys.taken().contains(&SCENE_HOTKEY))
     }
@@ -581,7 +580,7 @@ impl Runner {
 }
 
 
-/// Where the 场景 hotkey plays with no lobby found yet (ui._quick_place): with 直播模式 in the window 直播姬 shows the
+/// Where the 场景 hotkey plays with no lobby found yet: with 直播模式 in the window 直播姬 shows the
 /// game with, else in the window under the pointer, else on the pointer's screen; one screen, never the whole desktop.
 #[cfg(windows)]
 fn quick_place(stream_mode: bool) -> (super::stubs::Rect, String, super::stubs::Rect) {
@@ -693,7 +692,7 @@ mod key_note_tests {
         }
     }
 
-    /// ui._sync_hotkey_mode and _sync_effect_hotkey: each taken key is said under its own box, in v1.0.1's words;
+    /// Each taken key is said under its own box, in v1.0.1's words;
     /// 检查's only in 手动检查, where its key is used.
     #[test]
     fn each_taken_key_is_said_under_its_own_box() {

@@ -93,15 +93,15 @@ pub struct GuestFields {
     pub scenes: Scenes,
     /// 编辑嘉宾 (保存 and 删除) rather than 添加嘉宾.
     pub editing: bool,
-    /// 我的场景 (ui_likes.MeDialog): `name` is the player's game name, shown, not edited; only 保存.
+    /// 我的场景: `name` is the player's game name, shown, not edited; only 保存.
     pub me: bool,
-    /// Folded names already on 嘉宾 (this one's left out when editing) and on 黑名单: LikeDialog's taken and
-    /// blacklisted, which 保存 refuses.
+    /// Folded names already on 嘉宾 (this one's left out when editing) and on 黑名单, both of which
+    /// 保存 refuses.
     pub taken: Vec<String>,
     pub blacklisted: Vec<String>,
 }
 
-/// Why 添加嘉宾 / 编辑嘉宾 cannot save `typed`, or "" when it can (LikeDialog._accept).
+/// Why 添加嘉宾 / 编辑嘉宾 cannot save `typed`, or "" when it can.
 pub fn guest_name_problem(typed: &str, taken: &[String], blacklisted: &[String]) -> &'static str {
     let key = data::store::text::fold(&data::store::text::clean_stored_name(typed));
     if typed.trim().is_empty() {
@@ -149,7 +149,7 @@ pub fn guest(fields: GuestFields, on: impl Fn(GuestAction) + 'static) -> Result<
     });
     let o = on.clone();
     ui.on_remove(move || o(GuestAction::Delete));
-    // ui_likes.LikeDialog / MeDialog.has_changes: a field or the 场景 not as they opened.
+    // A field or the 场景 not as they opened.
     let (weak, before) = (ui.as_weak(), (ui.get_name(), ui.get_nickname(), ui.get_reason()));
     let o = on.clone();
     crate::modal::ways_out(&ui, move || o(GuestAction::Close), move || {
@@ -172,8 +172,7 @@ pub fn combo(likes: &[Person], combo: Option<(&[String], Scenes)>, on: impl Fn(C
     combo_among(likes, combo, &[], on)
 }
 
-/// The same, with `others` the 嘉宾 of every other 组合 saved: those cannot be saved again (ui_guests.ComboDialog's
-/// others).
+/// The same, with `others` the 嘉宾 of every other 组合 saved: those cannot be saved again.
 pub fn combo_among(
     likes: &[Person],
     combo: Option<(&[String], Scenes)>,
@@ -221,7 +220,7 @@ pub fn combo_among(
                 picked.push(name.clone());
             }
         }
-        // ui_guests.ComboDialog._accept: two or more, and not another 组合's 嘉宾; else why, under 已添加的嘉宾.
+        // Two or more, and not another 组合's 嘉宾; else why, under 已添加的嘉宾.
         let refused = if picked.len() < 2 {
             Some(TOO_FEW_PICKED)
         } else if taken.contains(&folded(&picked)) {
@@ -239,7 +238,7 @@ pub fn combo_among(
     });
     let o = on.clone();
     ui.on_remove(move || o(ComboAction::Delete));
-    // ui_guests.ComboDialog.has_changes: other 嘉宾 ticked, or the 场景 not as they opened.
+    // Other 嘉宾 ticked, or the 场景 not as they opened.
     let o = on.clone();
     crate::modal::ways_out(&ui, move || o(ComboAction::Close), move || {
         let ticked: Vec<bool> = ticks.borrow().iter().map(|(_, item)| item.ticked).collect();
@@ -249,7 +248,7 @@ pub fn combo_among(
     Ok(ui)
 }
 
-/// A 组合's 嘉宾 as they compare (match.fold): the same people in any order or case are the same 组合.
+/// A 组合's 嘉宾 as they compare: the same people in any order or case are the same 组合.
 fn folded(names: &[String]) -> BTreeSet<String> {
     names.iter().map(|name| common::text::fold(name)).collect()
 }
@@ -378,7 +377,7 @@ pub fn scene_manager(state: &ManagerState, on: impl Fn(SceneAction) + 'static) -
     let o = on.clone();
     ui.on_hotkey_key(move |text, ctrl, alt, shift, win| o(SceneAction::HotkeyKey { text: text.into(), ctrl, alt, shift, win }));
     // 场景管理 keeps each change as it is made: nothing in it is lost by closing. Esc while the hotkey's box waits
-    // only ends the wait (ui._take_hotkey's clearFocus).
+    // only ends the wait.
     let o = on.clone();
     crate::modal::ways_out(&ui, move || o(SceneAction::Close), || false);
     let (o, weak) = (on.clone(), ui.as_weak());

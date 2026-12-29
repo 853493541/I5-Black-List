@@ -1,5 +1,5 @@
-//! The 嘉宾 场景 dialogs: 添加嘉宾 / 编辑嘉宾 (ui_likes.LikeDialog), 添加组合 / 编辑组合 (ui_guests.ComboDialog) and
-//! 场景管理 (ui_effects.EffectsDialog), drawn by ui/guestedit/*.slint.
+//! The 嘉宾 场景 dialogs: 添加嘉宾 / 编辑嘉宾, 添加组合 / 编辑组合 and
+//! 场景管理, drawn by ui/guestedit/*.slint.
 //!
 //! For the app-wiring package: open a dialog with `dialogs::guest`, `dialogs::combo` or `dialogs::scene_manager`,
 //! each taking what it shows and a handler. What the player asks of the app comes out through that handler:
@@ -28,12 +28,12 @@ mod tests;
 
 use slint::Color;
 
-/// 随机's key and name, the first row of every ScenePane list (ui_love_pick.RANDOM).
+/// 随机's key and name, the first row of every ScenePane list.
 pub const RANDOM: (&str, &str) = ("random", "随机");
 const RANDOM_DOT: u32 = 0xa0d23c;
 
-/// love_scenes.SCENES with each scene's dot, its look's glow (ui_overlay.LOOKS): the order every list shows.
-// stub: scenes. The scenes crate will own this catalog; the keys, names and colours are the Python app's.
+/// Every scene with its dot, its look's glow: the order every list shows.
+// stub: scenes. The scenes crate will own this catalog; the keys, names and colours are v1.0.1's.
 pub const SCENES: [(&str, &str, u32); 11] = [
     ("classic", "经典", 0xe9c987),
     ("lace", "玫瑰花边", 0xff96c8),
@@ -48,7 +48,7 @@ pub const SCENES: [(&str, &str, u32); 11] = [
     ("lyre", "竖琴清风", 0x38b66a),
 ];
 
-/// love_scenes.shown: a scene that was replaced is its replacement.
+/// A scene that was replaced is its replacement.
 pub fn shown(key: &str) -> &str {
     if key == "champagne" {
         "angel"
@@ -62,7 +62,7 @@ pub fn known(key: &str) -> bool {
     SCENES.iter().any(|(k, _, _)| *k == key)
 }
 
-/// model.Scenes, the shape of the data crate's `store::Scenes`: the keys ticked and whether 随机; neither is 不放.
+/// The shape of the data crate's `store::Scenes`: the keys ticked and whether 随机; neither is 不放.
 // stub: data. The app crate does not depend on the data crate yet; the wiring copies the two fields across.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Scenes {
@@ -94,7 +94,7 @@ pub enum GuestAction {
     Replay,
 }
 
-/// 添加 / 保存 on 添加组合 / 编辑组合 with fewer than two 嘉宾 ticked (ui_guests.ComboDialog._accept), under 已添加的嘉宾.
+/// 添加 / 保存 on 添加组合 / 编辑组合 with fewer than two 嘉宾 ticked, under 已添加的嘉宾.
 pub const TOO_FEW_PICKED: &str = "至少选两位嘉宾";
 /// The same, with the 嘉宾 of another 组合 already saved, in any order or case.
 pub const SAME_COMBO: &str = "已有这几位嘉宾的组合";
@@ -123,9 +123,9 @@ pub enum SceneAction {
     /// ✕ on a song's row (its row, 1 for the first song).
     RemoveSong(usize),
     Upload,
-    /// A click on the 场景 hotkey's box: it waits for a key (ui._begin_hotkey).
+    /// A click on the 场景 hotkey's box: it waits for a key.
     BeginHotkey,
-    /// A key pressed while it waits (ui._take_hotkey): its text and Ctrl, Alt, Shift, Win.
+    /// A key pressed while it waits: its text and Ctrl, Alt, Shift, Win.
     HotkeyKey { text: String, ctrl: bool, alt: bool, shift: bool, win: bool },
     Close,
     /// 选择片段, open over 场景管理 for a long song being uploaded.

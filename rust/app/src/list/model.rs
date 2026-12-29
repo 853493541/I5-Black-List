@@ -1,5 +1,5 @@
-//! What the 黑名单 page shows, worked out without Slint: the rows as ui.py's `_ordered_entries` and `_show_list`
-//! give them (tag filter, search, sort), the 标签 column beside the list, 最近遇到 and the empty state.
+//! What the 黑名单 page shows, worked out without Slint: the rows
+//! (tag filter, search, sort), the 标签 column beside the list, 最近遇到 and the empty state.
 
 use std::collections::HashMap;
 
@@ -9,7 +9,7 @@ use data::store::Entry;
 
 use super::collate;
 
-/// 最近遇到 for someone not met in any record yet (ui_widgets.NEVER_MET).
+/// 最近遇到 for someone not met in any record yet.
 pub const NEVER_MET: &str = "—";
 
 /// The two columns a click on the title sorts by (名字 and 最近遇到); the others do not sort.
@@ -28,7 +28,7 @@ pub struct View {
 }
 
 impl View {
-    /// ui._sort_blacklist: the first click on a column sorts one way (名字 A to Z, 最近遇到 newest first), the next
+    /// The first click on a column sorts one way (名字 A to Z, 最近遇到 newest first), the next
     /// the other way, and so on.
     pub fn click_sort(&mut self, column: SortColumn) {
         let first = self.sort != Some((column, true));
@@ -70,7 +70,7 @@ impl Empty {
     }
 }
 
-/// ui_widgets.masked_name: the first character, then a star for every one after it, and always at least one star.
+/// The first character, then a star for every one after it, and always at least one star.
 pub fn masked_name(name: &str) -> String {
     let mut chars = name.chars();
     match chars.next() {
@@ -79,7 +79,7 @@ pub fn masked_name(name: &str) -> String {
     }
 }
 
-/// ui_widgets._local_moment: an ISO time, one without a zone read as this PC's.
+/// An ISO time, one without a zone read as this PC's.
 pub fn local_moment(stamp: &str, now: DateTime<FixedOffset>) -> Option<DateTime<FixedOffset>> {
     if let Ok(moment) = DateTime::parse_from_rfc3339(stamp) {
         return Some(moment.with_timezone(now.offset()));
@@ -91,7 +91,7 @@ pub fn local_moment(stamp: &str, now: DateTime<FixedOffset>) -> Option<DateTime<
     now.offset().from_local_datetime(&naive).single()
 }
 
-/// ui_widgets._zh_ago: 刚刚, 5分钟前, 3小时前, 2天前, 4个月前, 1年前; "" for a time that cannot be read.
+/// 刚刚, 5分钟前, 3小时前, 2天前, 4个月前, 1年前; "" for a time that cannot be read.
 pub fn zh_ago(stamp: &str, now: DateTime<FixedOffset>) -> String {
     let Some(moment) = local_moment(stamp, now) else {
         return String::new();
@@ -118,12 +118,12 @@ pub fn zh_ago(stamp: &str, now: DateTime<FixedOffset>) -> String {
     format!("{}年前", days / 365)
 }
 
-/// match.last_seen through the lobby crate: when each listed name was last in a record (its record time).
+/// Through the lobby crate: when each listed name was last in a record (its record time).
 pub fn last_met(entries: &[Entry], scans: &[Scan]) -> HashMap<usize, String> {
     seen(entries, scans).0
 }
 
-/// How many seats of each record were on the list (ui._scan_hit_counts, the same pass as 最近遇到), by record.
+/// How many seats of each record were on the list (the same pass as 最近遇到), by record.
 pub fn hit_counts(entries: &[Entry], scans: &[Scan]) -> HashMap<usize, usize> {
     seen(entries, scans).1
 }
@@ -147,7 +147,7 @@ fn seen(entries: &[Entry], scans: &[Scan]) -> (HashMap<usize, String>, HashMap<u
     lobby::matching::last_seen(&entries, &scans)
 }
 
-/// The page's rows, in ui._ordered_entries' order, as ui._show_list fills them.
+/// The page's rows, in the order they show.
 pub fn rows(
     entries: &[Entry],
     met: &HashMap<usize, String>,
@@ -203,7 +203,7 @@ pub fn rows(
         .collect()
 }
 
-/// ui._fill_tag_list: 全部 with everyone, then each tag of the catalog with how many names carry it.
+/// 全部 with everyone, then each tag of the catalog with how many names carry it.
 pub fn tag_rows(entries: &[Entry], catalog: &[String]) -> Vec<(String, usize)> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for tag in entries.iter().flat_map(|entry| entry.tags.iter()) {
@@ -226,7 +226,7 @@ pub fn empty(count: usize, shown: usize, view: &View) -> Empty {
     }
 }
 
-/// ui._remove_tag's question.
+/// The question before a tag is removed.
 pub fn remove_tag_question(entries: &[Entry], tag: &str) -> String {
     let users = entries.iter().filter(|entry| entry.tags.iter().any(|own| own == tag)).count();
     if users == 0 {

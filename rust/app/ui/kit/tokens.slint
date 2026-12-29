@@ -1,8 +1,8 @@
-// The type scale, spacing and timings of blacklist_detect/ui_theme.py and ui_kit.py, in px at 100 % (1 pt = 4/3 px).
+// The type scale, spacing and timings of every page and dialog, in px at 100 % (1 pt = 4/3 px).
 //
 // Tokens: body 14, small 12, section 16, title 20, dialog-title 18, overlay 18 (font sizes); pad 24, gap 12,
 // dialog-pad 24, control-h 32, row-h 40, radius 6, card-radius 8 (spacing).
-// Motion: the durations ui_kit and ui_widgets give their QPropertyAnimations, all with Qt's OutCubic easing.
+// Motion: the durations, all with cubic ease-out.
 
 export global Tokens {
     out property <length> body: 14px;
@@ -21,16 +21,16 @@ export global Tokens {
 }
 
 export global Motion {
-    // Switch knob slide (ui_kit.Switch).
+    // Switch knob slide.
     out property <duration> switch: 140ms;
-    // Toast and popup fade (ui_kit.Toast, the menu fade).
+    // Toast and popup fade, menus too.
     out property <duration> fade: 150ms;
-    // A refused dialog's shake (ui_kit.Modal).
+    // A refused dialog's shake.
     out property <duration> shake: 320ms;
-    // A tag pill's highlight (ui_widgets.TagPill).
+    // A tag pill's highlight.
     out property <duration> highlight: 200ms;
-    // Hover wash on cards and folders (ui_widgets.DayFolderIcon).
+    // Hover wash on cards and folders.
     out property <duration> hover: 140ms;
-    // A folder or chevron turning open (ui_widgets.DayFolderIcon).
+    // A folder or chevron turning open.
     out property <duration> turn: 160ms;
 }

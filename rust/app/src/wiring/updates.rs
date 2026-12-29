@@ -1,4 +1,4 @@
-//! The look for a new version (updater.fetch_release) on a thread of its own, its answer picked up by the runner.
+//! The look for a new version on a thread of its own, its answer picked up by the runner.
 
 use super::stubs::UpdateCheck;
 use data::update::fetch::{fetch_release, Http};
@@ -115,7 +115,7 @@ mod tests {
         panic!("the look never answered");
     }
 
-    /// UpdateDialog.start: a version already staged in update.new is restarted into, not downloaded again.
+    /// A version already staged in update.new is restarted into, not downloaded again.
     #[test]
     fn a_staged_version_is_not_downloaded_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_staged_update_leaves_no_zip_in_the_data_folder() {
-        // ui_update.Download._run: once update.new is laid out, the downloaded zip (up to 100 MB) goes.
+        // Once update.new is laid out, the downloaded zip (up to 100 MB) goes.
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("app")).unwrap();
         let payload = update_zip();
@@ -203,7 +203,7 @@ mod tests {
     }
 }
 
-/// What the download of an update says as it goes (ui_update's worker signals).
+/// What the download of an update says as it goes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Install {
     /// Bytes got of the whole.
@@ -216,7 +216,7 @@ pub enum Install {
 /// Downloads `release` into `<data>/updates` and stages it in the release folder, on a thread of its own.
 pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, connect: Connect) -> Receiver<Install> {
     let (sender, events) = channel();
-    // Already downloaded and not yet restarted into: restart now, with nothing fetched again (UpdateDialog.start).
+    // Already downloaded and not yet restarted into: restart now, with nothing fetched again.
     if data::update::stage::staged_version(Some(&install_root)) == release.version {
         let _ = sender.send(Install::Staged);
         return events;
@@ -230,7 +230,7 @@ pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, conn
         let folder = data_root.join("updates");
         let done = data::update::fetch::download(&release, &folder, Some(&mut progress), http.as_mut(), &data_root).and_then(|zip| {
             let staged = data::update::stage::stage(&zip, &install_root, &release.version)?;
-            // update.new holds it all now: the zip (up to 100 MB) goes, as ui_update.Download._run lets it go.
+            // update.new holds it all now: the zip (up to 100 MB) goes.
             let _ = std::fs::remove_file(&zip);
             Ok(staged)
         });

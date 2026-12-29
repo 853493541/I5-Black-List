@@ -1,7 +1,6 @@
 //! Notices: the corner result cards of 基础模式 (检查中, the result, 嘉宾, 没有找到大厅, 检查失败), the
 //! toast at the bottom of a window, the red glow round a game with 黑名单 players, the update offer
-//! (发现新版本) and the update dialog (正在更新), and the sample game screen. Ported from
-//! blacklist_detect/ui_notice.py, ui_kit.Toast, ui_alert.py, ui_update.py and ui_demo.py.
+//! (发现新版本) and the update dialog (正在更新), and the sample game screen.
 //!
 //! The words and the timings live in plain Rust (`corner`, `queue`, `toast`, `update`, `glow`),
 //! tested against the Python app; ui/notices/*.slint draws them; `view` fills the Slint windows from

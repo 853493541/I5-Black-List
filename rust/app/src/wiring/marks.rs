@@ -1,4 +1,4 @@
-//! The marks over the game (ui_overlay through the overlay crate): the check's seats as the overlay draws them,
+//! The marks over the game (drawn by the overlay crate): the check's seats as the overlay draws them,
 //! dressed in the look of the scene that greets the lobby.
 
 use super::stubs::{CheckResult, MarkKind, Rect};
@@ -26,18 +26,18 @@ pub fn overlay_result(result: &CheckResult) -> overlay::CheckResult {
     overlay::CheckResult { seats, button_box: result.button_box.map(ltrb), game_box: result.game_box.map(ltrb) }
 }
 
-/// Whether the check found 黑名单 players: the red glow goes round the game's screen while it is shown (ui._show_alert).
+/// Whether the check found 黑名单 players: the red glow goes round the game's screen while it is shown.
 pub fn glows(result: &CheckResult) -> bool {
     result.seats.iter().any(|seat| matches!(seat.kind, MarkKind::Blacklist { .. }))
 }
 
 /// The look for the scene that greets the lobby: its own (LOOKS; the scenes that draw their own marks bring them),
-/// 经典's for none (ui._dress_love).
+/// 经典's for none.
 pub fn look_of(scene: &str) -> overlay::Look {
     scenes::look(scene, &stage::scene_own::assets_dir())
 }
 
-/// The marks fade in over 120 ms (ui_overlay._fade_in, linear): the opacity `ms` after they showed, None once done.
+/// The marks fade in over 120 ms, linear: the opacity `ms` after they showed, None once done.
 pub const FADE_MS: u128 = 120;
 
 pub fn fade_opacity(ms: u128) -> Option<u8> {
@@ -101,7 +101,7 @@ mod windows {
     /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
     type Tracked = ([i32; 4], (i32, i32), [i64; 4]);
 
-    /// The game's window at a point (game_area.window_rect_at, the innermost one).
+    /// The game's window at a point (the innermost one).
     fn window_at((x, y): (i32, i32)) -> Option<[i64; 4]> {
         pipeline::game_area::window_rect_at(x, y, &pipeline::game_area::window_order(), true)
     }
@@ -128,7 +128,7 @@ mod windows {
             self.window.as_mut()
         }
 
-        /// The glow round `game` (ui._show_alert), or away with a fade (alert.leave) when `on` is false.
+        /// The glow round `game`, or away with a fade when `on` is false.
         fn glow(&mut self, game: [i32; 4], on: bool) {
             if !on {
                 if let Some(glow) = self.glow.as_mut() {
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_marks_wear_the_greeting_scenes_look() {
-        // No scene greets it (不放, 随机 not settled): 经典's, the default (ui._dress_love's "classic").
+        // No scene greets it (不放, 随机 not settled): 经典's, the default.
         assert_eq!(look_of("").key, "classic");
         assert!(look_of("").marks.is_some(), "经典 draws its own marks");
         assert_eq!(look_of("lace").key, overlay::rose().key);

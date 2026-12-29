@@ -1,11 +1,11 @@
-//! The 嘉宾 page (blacklist_detect/ui_likes.py LikesPage, with ui_guests.py's scene words): the 我 row in green, the
+//! The 嘉宾 page: the 我 row in green, the
 //! 组合 with their blue tag, then the 嘉宾, newest first until dragged; search, 场景管理, 添加组合, 添加嘉宾 and 更多
 //! (复制名单, 清空嘉宾列表); a row's click, keys and right-click menu; the empty states.
 //!
 //! The page changes nothing itself. Everything it asks for goes out as a [`GuestAction`], which the app-wiring package
 //! performs on the store, then calls [`view::GuestsView::show`] again with the lists as they are now:
 //!
-//! | action | what the app does (as ui_likes.py does) |
+//! | action | what the app does |
 //! |---|---|
 //! | `ManageScenes` | opens 场景管理 (ui-guest-edit) |
 //! | `AddGuest` | opens 添加嘉宾; on 添加: store.add_like, toast 「名字」加进嘉宾了 with 撤销 |
@@ -55,7 +55,7 @@ pub enum GuestAction {
     Undo,
 }
 
-/// What a 嘉宾 action did to the store (ui_likes.py): whether the lists changed, the toast, and text for the clipboard.
+/// What a 嘉宾 action did to the store: whether the lists changed, the toast, and text for the clipboard.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Done {
     pub changed: bool,
@@ -79,7 +79,7 @@ pub fn effect(store: &mut data::store::Store, action: &GuestAction) -> Option<st
                 return None;
             }
             let gone = combos.remove(*number);
-            // As the 组合 shows: its 嘉宾 by 昵称 (ui_likes.delete_combo).
+            // As the 组合 shows: its 嘉宾 by 昵称.
             let who: Vec<String> = model::members(&gone, &store.likes).into_iter().map(|(name, _)| name).collect();
             store.set_combos(combos).map(|()| Done { changed: true, say: format!("已删除组合「{}」", who.join(" + ")), copy: None })
         }

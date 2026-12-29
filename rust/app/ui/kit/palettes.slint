@@ -1,9 +1,8 @@
-// Every colour of blacklist_detect/ui_theme.py, by role, for each accent in light and dark: _palette() exactly.
+// Every colour of the app, by role, for each accent in light and dark: v1.0.1's exactly.
 // Written from rust/app/src/kit/golden_theme.json (tools/rust_golden_theme.py); kit::tests checks they still match.
 //
-// Palette: one field per ui_theme role (snake_case there, kebab-case here), plus red-edge, the outline of a
-// red tag in the 设置 mock-up. Palettes.get(accent, dark) gives one; an unknown accent falls back to 蓝色,
-// as use_theme does.
+// Palette: one field per role (snake_case in golden_theme.json, kebab-case here), plus red-edge, the outline of a
+// red tag in the 设置 mock-up. Palettes.get(accent, dark) gives one; an unknown accent falls back to 蓝色.
 
 export struct Palette {
     bg: color,
@@ -46,7 +45,7 @@ export struct Palette {
     toast-text: color,
     toast-action: color,
     red-edge: color,
-    // ui_theme's scheme == "dark".
+    // Whether this is a 深色 palette.
     scheme-dark: bool,
 }
 

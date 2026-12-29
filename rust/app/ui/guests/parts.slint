@@ -2,7 +2,7 @@
 
 import { Palette } from "../theme.slint";
 
-// ui_theme.THEME's colours the 嘉宾 page needs beyond the palette: the 我 row's green, the 组合 tag's blue, 昵称's rose.
+// The colours the 嘉宾 page needs beyond the palette: the 我 row's green, the 组合 tag's blue, 昵称's rose.
 export struct GuestTones { green: color, green-wash: color, green-hover: color, blue: color, blue-wash: color, rose: color }
 
 export global GuestColors {
@@ -14,7 +14,7 @@ export global GuestColors {
     };
 }
 
-// The line icons ui_icons draws that the page uses: search, heart, more (three dots), copy, delete.
+// The line icons the page uses: search, heart, more (three dots), copy, delete.
 export component GuestIcon inherits Rectangle {
     in property <string> name;
     in property <length> size: 16px;
@@ -50,7 +50,7 @@ export component GuestIcon inherits Rectangle {
     }
 }
 
-// A toolbar button: outlined, or primary (dark blue, white words) as QPushButton#primary.
+// A toolbar button: outlined, or primary (dark blue, white words).
 export component GuestButton inherits Rectangle {
     // UIAutomation (and screen readers) see it as a button named by its words.
     accessible-role: button;
@@ -80,7 +80,7 @@ export component GuestButton inherits Rectangle {
     }
 }
 
-// A tag before a row's words: 我 (green on the card's colour) or 组合 (blue on its wash), as ui_widgets._draw_pill.
+// A tag before a row's words: 我 (green on the card's colour) or 组合 (blue on its wash).
 export component GuestTag inherits Rectangle {
     in property <string> label;
     in property <color> ink;

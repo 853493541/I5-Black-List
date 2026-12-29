@@ -86,13 +86,13 @@ pub enum Yes {
     ClearRecords,
     ClearGuests,
     Reset,
-    /// 开启完整模式 (CONSENT["full"]): its cancel button is 保持基础模式.
+    /// 开启完整模式: its cancel button is 保持基础模式.
     FullMode,
-    /// 移到黑名单: the name saved in 添加 / 编辑 is a 嘉宾 (ui._take_from_likes); a player is on one list only.
+    /// 移到黑名单: the name saved in 添加 / 编辑 is a 嘉宾; a player is on one list only.
     MoveToList(NameSave),
 }
 
-/// CONSENT["full"]: the question before 完整模式 is first used (heading, body, confirm, cancel).
+/// The question before 完整模式 is first used (heading, body, confirm, cancel).
 pub const FULL_CONSENT: (&str, &str, &str, &str) =
     ("开启完整模式", "提醒和场景直接显示在游戏窗口，可能被游戏当成异常。", "开启完整模式", "保持基础模式");
 
@@ -121,8 +121,8 @@ fn confirm(heading: &str, body: String, confirm: &str, yes: Yes) -> Dialog {
 }
 
 /// What a 检查 panel choice brings first, from 设置 as it is before the choice: 完整模式 not yet agreed to asks
-/// (MainWindow._consent, and the choice waits for the yes: true), and 直播模式 turned on the first time opens
-/// 直播模式说明 beside it (_on_stream_choice: false, the choice goes on).
+/// (and the choice waits for the yes: true), and 直播模式 turned on the first time opens
+/// 直播模式说明 beside it (false: the choice goes on).
 pub fn first_ask(event: &UiEvent, settings: &data::store::settings::Settings) -> Option<(Dialog, bool)> {
     match event {
         UiEvent::Shell(ShellAction::SetSafeMode(false)) if !settings.consented.contains(&Consent::Full) => {
@@ -186,7 +186,7 @@ impl Bus {
     }
 }
 
-/// A seat clicked in 记录 (ui._on_history_cell): a 黑名单 player's opens its 编辑, a 嘉宾's the 嘉宾 dialog, found
+/// A seat clicked in 记录: a 黑名单 player's opens its 编辑, a 嘉宾's the 嘉宾 dialog, found
 /// through the store by the seat's place (the name shown can be masked in 直播模式, or a 嘉宾's 昵称); a seat on
 /// neither list (or the player's own, or one too unclear to read) does nothing.
 pub fn seat_dialog(action: &HistoryAction, store: &data::store::Store) -> Option<Dialog> {

@@ -15,7 +15,7 @@ pub const FLOW_BAR_WIDTH: f32 = 452.0;
 const PILL_GAP: f32 = 8.0;
 
 /// How wide text is at `size` px: a full width for CJK and other wide characters, about 0.55 for the rest.
-/// An estimate (no font is measured), close enough to break lines where Qt breaks them.
+/// An estimate (no font is measured), close enough to break lines where v1.0.1 breaks them.
 pub fn text_width(text: &str, size: f32) -> f32 {
     text.chars()
         .map(|ch| {
@@ -28,12 +28,12 @@ pub fn text_width(text: &str, size: f32) -> f32 {
         .sum()
 }
 
-/// A pill's width: its words at 12 px and 9 px either side (ui_widgets.TagPill).
+/// A pill's width: its words at 12 px and 9 px either side.
 pub fn pill_width(tag: &str) -> f32 {
     text_width(tag, 12.0) + 18.0
 }
 
-/// Pills in lines, each as many as fit in `room` px with 8 px between them: _FlowHost's wrapping.
+/// Pills in lines, each as many as fit in `room` px with 8 px between them.
 pub fn flow(chips: &[(String, bool)], room: f32) -> Vec<Vec<(String, bool)>> {
     let mut lines: Vec<Vec<(String, bool)>> = Vec::new();
     let mut used = 0.0;
@@ -104,7 +104,7 @@ pub fn chips_in(order: &[String], on: &[String]) -> Vec<(String, bool)> {
     order.iter().map(|tag| (tag.clone(), on.contains(tag))).collect()
 }
 
-/// Why 添加 / 编辑 cannot save `typed`, or "" when it can: AddNameDialog._accept. `taken` holds the folded
+/// Why 添加 / 编辑 cannot save `typed`, or "" when it can. `taken` holds the folded
 /// names already on the list.
 pub fn name_problem(typed: &str, taken: &[String]) -> &'static str {
     let key = fold(&clean_stored_name(typed));

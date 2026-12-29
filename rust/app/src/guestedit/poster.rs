@@ -9,7 +9,7 @@ use slint::Image;
 
 use super::{known, shown, SCENES};
 
-/// Where the posters are (ui_love_pick.POSTERS, the app's own assets\posters): BLACKLIST_DETECT_POSTERS, else the
+/// Where the posters are (the app's own assets\posters): BLACKLIST_DETECT_POSTERS, else the
 /// installed app's assets as the sounds find them, else this checkout's.
 pub fn folder() -> PathBuf {
     let installed = app::wiring::assemble::assets_dir(app::wiring::startup::install_root().as_deref());

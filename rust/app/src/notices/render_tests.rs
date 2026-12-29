@@ -12,7 +12,7 @@ use super::view::{fill_notice, fill_offer, fill_toast, fill_update};
 use crate::{NoticeWindow, ToastWindow, UpdateDialogWindow, UpdateOfferWindow};
 use data::update::Release;
 
-/// The usable height of a 1080p screen at 150 % (tests/test_dialog_fit.py).
+/// The usable height of a 1080p screen at 150 %.
 const USABLE: f32 = 672.0;
 
 fn keep(picture: &Picture, name: &str) {

@@ -1,4 +1,4 @@
-// The 嘉宾 page (blacklist_detect/ui_likes.py LikesPage): toolbar, the list (我, 组合, 嘉宾), the right-click and 更多
+// The 嘉宾 page: toolbar, the list (我, 组合, 嘉宾), the right-click and 更多
 // menus, the empty states. It shows what src/guests/view.rs gives it and sends every click back out.
 
 import { Palette, Light, Dark } from "../theme.slint";
@@ -24,7 +24,7 @@ export struct GuestRow {
 export global GuestsBridge {
     // Where the list was scrolled to, for when the page is made again on a tab switch.
     in-out property <length> scroll;
-    // A word for the player at the foot of the page (ui._say), e.g. why 添加组合 does not open yet; "" for none.
+    // A word for the player at the foot of the page, e.g. why 添加组合 does not open yet; "" for none.
     in-out property <string> notice;
     // 撤销 beside the words, while the change can be taken back.
     in-out property <bool> notice-undo;
@@ -97,7 +97,7 @@ export component GuestsPage inherits Rectangle {
                 accessible-label: "搜索名字、昵称或原因";
                 edited => { GuestsBridge.search-edited(self.text); }
             }
-            // Its ×, once there are words (QLineEdit.setClearButtonEnabled): they go and the list is whole again.
+            // Its ×, once there are words: they go and the list is whole again.
             if search != "": ClearMark {
                 x: parent.width - self.width - 6px;
                 y: (parent.height - self.height) / 2;
@@ -242,7 +242,7 @@ export component GuestsPage inherits Rectangle {
                         width: cols[1] - 24px;
                         text: row.nickname;
                         font-size: 14px;
-                        // A 嘉宾's 昵称 in rose (ui_likes.refresh).
+                        // A 嘉宾's 昵称 in rose.
                         color: p.rose;
                         overflow: elide;
                     }
@@ -292,7 +292,7 @@ export component GuestsPage inherits Rectangle {
                             }
                             if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
                                 if (drag-from >= 0 && drag-to != drag-from) {
-                                    // The row picked goes with the 嘉宾 to where it was dropped (ui_likes._moved: selectRow).
+                                    // The row picked goes with the 嘉宾 to where it was dropped.
                                     current = drag-to;
                                     GuestsBridge.row-moved(drag-from, drag-to);
                                 } else if (self.has-hover) {

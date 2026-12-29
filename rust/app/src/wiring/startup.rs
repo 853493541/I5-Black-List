@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// The app's version as v1.0.1 writes it ("v1.0.1"), from blacklist_detect/__init__.py (build.rs): the update check,
 /// 关于 and env_checked compare with it.
 pub const VERSION: &str = env!("APP_VERSION");
-/// Started with Windows (autostart.BACKGROUND): stay in the tray.
+/// Started with Windows: stay in the tray.
 pub const BACKGROUND: &str = "--background";
 /// Run the start-up steps, then quit before any window opens (the CI start-up test).
 pub const QUIT_AFTER_START: &str = "--quit-after-start";
@@ -37,7 +37,7 @@ impl Options {
     }
 }
 
-/// The app's log, logs/app.log (five files of 1 MB at most), in logs.py's line format.
+/// The app's log, logs/app.log (five files of 1 MB at most), in v1.0.1's line format.
 pub struct AppLog {
     file: Option<RotatingLog>,
 }
@@ -156,7 +156,7 @@ pub fn without_text(debug: &str) -> String {
     out
 }
 
-/// The release folder this exe runs from (switchover.install_root), None for a build run from source.
+/// The release folder this exe runs from, None for a build run from source.
 pub fn install_root() -> Option<PathBuf> {
     // The preview runs from a plain folder and never takes part in a release's switch-over or sweep.
     if crate::preview::ON {
@@ -203,7 +203,7 @@ pub fn start_with(
             return Ok(Outcome::AlreadyRunning);
         }
     };
-    // Only the copy that runs looks at how the last run ended (ui.py: mark_running after single.claim): a second
+    // Only the copy that runs looks at how the last run ended: a second
     // launch finds the open copy's marker, which is no crash, and must leave it as it is.
     let crash = data::logs::last_crash(&root);
     if mark_running(&root) {
@@ -230,7 +230,7 @@ pub fn start_with(
     let models = model_dirs(&roots);
     match &models {
         Some((det, rec)) => log.info(&format!("Start-up: models ok ({}, {})", det.display(), rec.display())),
-        // Not fatal: the window opens and says the models are missing, as the Python app does.
+        // Not fatal: the window opens and says the models are missing.
         None => {
             let checked: Vec<String> = roots.iter().map(|root| root.display().to_string()).collect();
             let unzip = if unzip_first(install.as_deref()) { "; the zip looks not unpacked" } else { "" };
@@ -245,14 +245,14 @@ pub fn start_with(
     Ok(Outcome::Run(Box::new(Started { root, log, store, models, claim, install })))
 }
 
-/// A list or 设置 file that could not be read at start, in the header's pill as v1.0.1 says it (ui.py: _set_result(
-/// store.load_warning, "hit", "error")): the player learns the list is empty for now, or that changes are not saved.
+/// A list or 设置 file that could not be read at start, in the header's pill as v1.0.1 says it:
+/// the player learns the list is empty for now, or that changes are not saved.
 pub fn load_problem(store: &Store) -> Option<crate::wiring::flow::Problem> {
     let warning = store.load_warning.trim();
     (!warning.is_empty()).then(|| crate::wiring::flow::Problem { label: warning.to_string(), tip: warning.to_string(), raw: warning.to_string() })
 }
 
-/// The end of a run: the marker that says the app closed by itself goes (logs.mark_closed).
+/// The end of a run: the marker that says the app closed by itself goes.
 pub fn finish(started: &Started, code: i32) {
     started.log.info(&format!("Exit {code}"));
     mark_closed(&started.root);
@@ -278,7 +278,7 @@ pub fn instance_key() -> String {
     crate::preview::instance_key(&win::instance::instance_key(), crate::preview::ON)
 }
 
-/// One copy (single.claim, single.settle): Some(claim) to go on, None when another copy answered.
+/// One copy: Some(claim) to go on, None when another copy answered.
 #[cfg(windows)]
 fn one_copy(options: &Options, install: Option<PathBuf>, log: &AppLog) -> Option<Option<Box<dyn std::any::Any>>> {
     let key = instance_key();
@@ -303,7 +303,7 @@ fn one_copy(_options: &Options, _install: Option<PathBuf>, log: &AppLog) -> Opti
     Some(None)
 }
 
-/// 开机启动: an existing entry follows this copy when the app moved (autostart.refresh).
+/// 开机启动: an existing entry follows this copy when the app moved.
 fn autostart_refresh(_install: Option<&Path>) {
     #[cfg(windows)]
     {
@@ -312,8 +312,8 @@ fn autostart_refresh(_install: Option<&Path>) {
     }
 }
 
-/// Where the models may be (ocr_engine.model_dirs): BLACKLIST_DETECT_MODEL_DIR, the release's blacklist_detect\ocr
-/// (rust-switchover.md), models beside the exe, models here.
+/// Where the models may be: BLACKLIST_DETECT_MODEL_DIR, the release's blacklist_detect\ocr
+/// (docs/dev/research/rust-switchover.md), models beside the exe, models here.
 pub fn model_roots(install: Option<&Path>) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = std::env::var_os("BLACKLIST_DETECT_MODEL_DIR").map(PathBuf::from).into_iter().collect();
     roots.extend(install.map(|root| root.join("blacklist_detect").join("ocr")));
@@ -329,7 +329,7 @@ pub fn model_dirs(roots: &[PathBuf]) -> Option<(PathBuf, PathBuf)> {
 
 const MODEL_FILES: [&str; 5] = ["inference.yml", "inference.json", "inference.pdmodel", "inference.pdiparams", "inference.onnx"];
 
-/// ocr_engine._find_model_dir: the root itself when it is that model, else the first child folder named for it.
+/// The root itself when it is that model, else the first child folder named for it.
 fn find_model_dir(root: &Path, kind: &str) -> Option<PathBuf> {
     let has_model = |dir: &Path| MODEL_FILES.iter().any(|name| dir.join(name).exists());
     let named = |dir: &Path| dir.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase().contains(kind));

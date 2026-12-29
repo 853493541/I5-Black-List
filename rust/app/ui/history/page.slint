@@ -1,4 +1,4 @@
-// 记录: the lobbies checked (blacklist_detect/ui.py _history_page, _reload_history, _show_history_scan). Left, a
+// 记录: the lobbies checked. Left, a
 // 168 px column of days, each with the times of its checks under it; right, the card of the chosen check: its title,
 // 更多 (删除, 清空记录), and its twelve seats two to a row. With no checks, the empty state alone.
 // src/history fills HistoryData and takes its callbacks.
@@ -41,7 +41,7 @@ export global HistoryData {
     // The check shown on the right.
     in-out property <int> picked: -1;
     in-out property <bool> empty: true;
-    // How a check starts in the mode the app is in (ui._how_to_check), under 还没有记录.
+    // How a check starts in the mode the app is in, under 还没有记录.
     in-out property <string> how: "进入「推演成功」大厅时自动检查";
     callback picked-scan(int);
     callback day-toggled(string);
@@ -54,10 +54,10 @@ export global HistoryData {
     // A seat's right-click item, by its words.
     callback seat-menu-chosen(int, string);
     callback delete-record();
-    // × on a check's time, or Delete on the one picked with the keys (ui._delete_scan): that check.
+    // × on a check's time, or Delete on the one picked with the keys: that check.
     callback delete-scan(int);
     callback clear-records();
-    // A word for the player at the foot of the page (ui._say), "" for none; 撤销 beside it while the change can go back.
+    // A word for the player at the foot of the page, "" for none; 撤销 beside it while the change can go back.
     in-out property <string> notice;
     in-out property <bool> notice-undo;
     callback undo();
@@ -79,8 +79,7 @@ component DayRow inherits Rectangle {
         padding-left: 8px;
         padding-right: 8px;
         spacing: 8px;
-        // A folder at rest; under the pointer it becomes the open (down) or closed (right) arrow
-        // (ui_widgets.DayFolderIcon).
+        // A folder at rest; under the pointer it becomes the open (down) or closed (right) arrow.
         Rectangle {
             width: 16px;
             height: 16px;
@@ -127,7 +126,7 @@ component TimeRow inherits Rectangle {
         spacing: 3px;
         Text { text: item.text; color: p.text; font-size: Tokens.body; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
-        // Under the pointer the badge gives way to × (ui._build_history_row's rowDelete).
+        // Under the pointer the badge gives way to ×.
         if item.hits > 0 && !hovered: LineIcon { y: (parent.height - 14px) / 2; name: "warning"; size: 14px; tone: p.red; }
         if item.hits > 0 && !hovered: Text { text: item.hits; color: p.red; font-size: Tokens.small; vertical-alignment: center; }
     }
@@ -158,7 +157,7 @@ component SeatTile inherits Rectangle {
     callback added(bool);
     // A right-click at (x, y) in the tile.
     callback menu(length, length);
-    // The seat the arrow keys are on, lit as the pointer lights it (ui._on_seat_current).
+    // The seat the arrow keys are on, lit as the pointer lights it.
     in property <bool> lit;
     // The pointer on the tile (its ♥ / 🚫 included).
     property <bool> hot: touch.has-hover || lit;
@@ -174,7 +173,7 @@ component SeatTile inherits Rectangle {
         width: parent.width - 12px;
         height: parent.height - 6px;
         border-radius: Tokens.radius;
-        // A seat with no wash is a white tile with a hairline, as the Python app's seat frames.
+        // A seat with no wash is a white tile with a hairline.
         background: hot ? hover : wash == transparent ? p.surface : wash;
         border-width: wash == transparent ? 1px : 0px;
         border-color: p.border;
@@ -202,7 +201,7 @@ component SeatTile inherits Rectangle {
                 overflow: elide;
                 horizontal-stretch: 1;
             }
-            // The player's own seat: a 我 chip after the name (_set_history_seat's action 我).
+            // The player's own seat: a 我 chip after the name.
             if seat.tone == "me": Rectangle {
                 y: (parent.height - 20px) / 2;
                 height: 20px;
@@ -259,7 +258,7 @@ export component HistoryPage inherits Rectangle {
     }
 
     // The day or time last clicked in the list (the list's current item): Enter or Space folds that day, Delete removes
-    // that check (ui._list_key's history_list). The arrows go line to line, a time showing its check as a click does.
+    // that check. The arrows go line to line, a time showing its check as a click does.
     property <int> key-row: -1;
     // The seat the keys act on: the one last clicked, then wherever the arrows take it.
     property <int> key-seat: -1;
@@ -358,12 +357,12 @@ export component HistoryPage inherits Rectangle {
             }
         }
         Rectangle { x: 1px; y: head-h + 1px; width: parent.width - 2px; height: 1px; background: p.border; }
-        // The seats' keys (ui.eventFilter's history_table): Enter opens the seat as a click does, the arrows go seat to
+        // The seats' keys: Enter opens the seat as a click does, the arrows go seat to
         // seat, two to a row.
         seat-keys := FocusScope {
             width: 0px;
             height: 0px;
-            // Reached with Tab, the keys start on the first seat, lit (QAbstractItemView.focusInEvent's current cell).
+            // Reached with Tab, the keys start on the first seat, lit.
             focus-gained => {
                 if key-seat < 0 || key-seat >= HistoryData.seats.length {
                     key-seat = 0;
@@ -460,7 +459,7 @@ export component HistoryPage inherits Rectangle {
         }
     }
 
-    // The toast (ui._say), at the foot of the page.
+    // The toast, at the foot of the page.
     if HistoryData.notice != "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - 24px;

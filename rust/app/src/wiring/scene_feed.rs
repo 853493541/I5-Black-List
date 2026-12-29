@@ -1,7 +1,7 @@
-//! 直播画面's copy of the 嘉宾 scene (ui_stream._borders: the flower border while it plays): the frame the scene shows
+//! 直播画面's copy of the 嘉宾 scene while it plays: the frame the scene shows
 //! now, handed from the scenes to 直播画面 on the window's timer. Over the game (完整模式) the scene's window is read
 //! back; in 基础模式 with 直播模式 nothing goes on the screen, so the scene is drawn offscreen only (`Headless`), as
-//! v1.0.1 made it with WA_DontShowOnScreen and copied it into 直播画面.
+//! v1.0.1 kept its window off the screen and copied it into 直播画面.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -9,7 +9,7 @@ use std::rc::Rc;
 use stage::paint::{Gpu, Offscreen, Painter};
 use stage::scene::{shoot_into, Scene};
 
-/// How often 直播画面 takes a new frame (ui_stream.FRAME_MS).
+/// How often 直播画面 takes a new frame.
 pub const EVERY_MS: u128 = 45;
 
 /// One frame of the scene: where it plays on the screen (x, y, width, height in screen pixels) and its premultiplied

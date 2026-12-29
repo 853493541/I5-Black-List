@@ -1,4 +1,4 @@
-//! 黑名单, the list page (ui.py `_list_page`, `_list_side`, `_show_list` and the handlers around them).
+//! 黑名单, the list page.
 //!
 //! `ui/list/page.slint` exports `ListPage` (to put in the main window), the `ListData` global it reads and writes,
 //! and `ListWindow` (the page alone in a window). `bind::Page` fills `ListData` from the store and turns what the
@@ -6,11 +6,11 @@
 //! window, swap the type: only `window.global::<ListData>()` is used):
 //!
 //! - Call `Page::new(&window)` once, `Page::refresh(&window, &store)` whenever the list, the tags, the records or the
-//!   settings change (ui._list_changed), and `Page::handle(&window, &mut store, &mut undo)` after each callback: it
+//!   settings change, and `Page::handle(&window, &mut store, &mut undo)` after each callback: it
 //!   redraws, does what needs no dialog, shows the toast, and returns the actions below.
 //! - Actions the page cannot finish on its own, because they open a dialog or ask first, are handed out as they
 //!   are; the rest go through [`ops::apply`], which changes the store and says what to put in the toast:
-//!   * `Add { tag }`: open 添加 (ui_dialogs.AddNameDialog, the ui-dialogs package), with the picked tag ticked.
+//!   * `Add { tag }`: open 添加 (AddNameDialog, the ui-dialogs package), with the picked tag ticked.
 //!   * `AddMany`: open 批量导入 (BatchAddDialog, then TagSuggestDialog), then `ops::import`.
 //!   * `ManageGameWords`: open 游戏词 (GameWordsDialog).
 //!   * `Edit(index)`: open 编辑 for that entry; its 删除 is `Delete(index)`.

@@ -1,4 +1,4 @@
-//! Every section and row of 设置 as blacklist_detect/ui.py `_settings_page` builds them: wording, controls, and
+//! Every section and row of 设置 as v1.0.1 has them: wording, controls, and
 //! each dropdown's choices with its default first. `golden.json` (tools/rust_golden_settings_ui.py) proves it.
 
 use data::store::settings::{Appearance, Settings};
@@ -80,11 +80,11 @@ pub const ROWS: [RowSpec; 11] = [
     RowSpec { section: "about", key: RESET, name: "清空数据", description: "删除黑名单、嘉宾、记录和全部设置", control: Control::Danger("清空") },
 ];
 
-/// 清空数据's question before anything is dropped (ui.py `_ask_reset`): the text, the title, the button.
+/// 清空数据's question before anything is dropped: the text, the title, the button.
 pub const RESET_CONFIRM: (&str, &str, &str) = ("清空数据后无法恢复，是否确定清空？", "清空数据", "清空");
 /// The button 检查更新 turns into while a new version waits.
 pub const UPDATE_WAITING: &str = "有更新";
-/// 检查更新 while its look runs (ui.py _check_updates_now).
+/// 检查更新 while its look runs.
 pub const UPDATE_CHECKING: &str = "检查中…";
 
 /// What 设置 shows: the settings the store holds, and what only the app knows (autostart, the version, updates).
@@ -98,7 +98,7 @@ pub struct SettingsState {
     /// 直播画面: no 黑名单 card for viewers (v1.0.1's way).
     pub stream_card_off: bool,
     pub appearance: Appearance,
-    /// `__version__`, e.g. "v1.0.1"; shown without the v.
+    /// The app's version, e.g. "v1.0.1"; shown without the v.
     pub version: String,
     /// What 检查更新 found, in gray before the button; empty for none.
     pub update_note: String,
@@ -213,7 +213,7 @@ fn row(state: &SettingsState, spec: &RowSpec, first: bool) -> Row {
         }
         Control::Button(words) => match spec.key {
             UPDATE if state.update_checking => ("button", Vec::new(), String::new(), UPDATE_CHECKING),
-            // 有更新 in the accent color while a version waits (ui._show_update_button's "primary").
+            // 有更新 in the accent color while a version waits.
             UPDATE if state.update_waiting => ("primary", Vec::new(), String::new(), UPDATE_WAITING),
             _ => ("button", Vec::new(), String::new(), words),
         },

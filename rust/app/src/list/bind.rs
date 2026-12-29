@@ -29,12 +29,12 @@ impl ListHost for crate::MainWindow {
     }
 }
 
-/// 原因 takes whatever width is left (ui._FLEX_COLUMN).
+/// 原因 takes whatever width is left.
 const FLEX: usize = 2;
 const MIN_COLUMN: i64 = 72;
 
 /// What the page keeps between refreshes: how it is looked at, the tags in the side list, 最近遇到 per entry
-/// (worked out once per change of the list or the records, as ui._last_met_stamps caches it), and the actions asked.
+/// (worked out once per change of the list or the records), and the actions asked.
 #[derive(Default)]
 pub struct State {
     pub view: View,
@@ -59,11 +59,11 @@ pub struct Page {
     pub state: Rc<RefCell<State>>,
     rows: Rc<VecModel<ListRow>>,
     tags: Rc<VecModel<TagRow>>,
-    /// The toast goes when this runs out (ui_kit.Toast's timer): eight seconds with 撤销, four without.
+    /// The toast goes when this runs out: eight seconds with 撤销, four without.
     toast: slint::Timer,
 }
 
-/// How long the toast stays (ui._say): long enough to press 撤销, shorter for plain words.
+/// How long the toast stays: long enough to press 撤销, shorter for plain words.
 pub fn toast_ms(undo: bool) -> u64 {
     if undo {
         8000
@@ -195,7 +195,7 @@ impl Page {
                     if !outcome.say.is_empty() {
                         self.say(window, &outcome);
                     } else if !undo.can_undo() {
-                        // A tag renamed or removed: an older 撤销 would put back too much (toast.drop).
+                        // A tag renamed or removed: an older 撤销 would put back too much.
                         self.drop_toast(window);
                     }
                 }
@@ -272,7 +272,7 @@ impl Page {
         }
     }
 
-    /// The toast after an action (ui._say): it goes by itself after [`toast_ms`].
+    /// The toast after an action: it goes by itself after [`toast_ms`].
     pub fn say<W: ListHost + 'static>(&self, window: &W, outcome: &ops::Outcome) {
         let ui = window.data();
         ui.set_notice(outcome.say.as_str().into());
@@ -287,7 +287,7 @@ impl Page {
         });
     }
 
-    /// toast.drop(): the list changed under a toast that offers 撤销, so it goes at once (its 撤销 would undo too much).
+    /// The list changed under a toast that offers 撤销, so it goes at once (its 撤销 would undo too much).
     pub fn drop_toast(&self, window: &impl ListHost) {
         let ui = window.data();
         if ui.get_notice_undo() {
@@ -318,7 +318,7 @@ fn pill_width(text: &str) -> f32 {
     text.chars().map(|ch| if ch.is_ascii() { 7.0 } else { 12.0 }).sum::<f32>() + 18.0
 }
 
-/// ui_widgets.tag_row_layout: how many tags fit in a cell this wide, and the +N pill for the rest ("" when all fit).
+/// How many tags fit in a cell this wide, and the +N pill for the rest ("" when all fit).
 pub fn tag_row_layout(tags: &[String], width: f32) -> (usize, String) {
     let room = width - 24.0;
     let widths: Vec<f32> = tags.iter().map(|tag| pill_width(tag)).collect();
@@ -346,7 +346,7 @@ pub fn column_order(saved: &[i64]) -> Vec<usize> {
     }
 }
 
-/// ui._save_column_width then _fit_blacklist_columns(prefer): `column`'s edge dragged until it is `new` wide, the others
+/// `column`'s edge dragged until it is `new` wide, the others
 /// as `shown`, in a table `available` wide. 原因 takes what is left; when that is not enough the column being dragged
 /// gives way first, then the others from the right. 原因's own edge moves the boundary with the column on its right
 /// (none: it stays as it was).
@@ -360,7 +360,7 @@ pub fn resize_column(shown: [i64; 4], order: &[i64], available: i64, column: usi
         *w = (*w).max(MIN_COLUMN);
     }
     if available < MIN_COLUMN {
-        // Not laid out yet: nothing to fit into (ui._fit_blacklist_columns returns).
+        // Not laid out yet: nothing to fit into.
         return width;
     }
     let mut prefer = Some(column);
@@ -416,7 +416,7 @@ pub fn place_at(widths: &[i64; 4], order: &[i64], x: i64) -> usize {
     3
 }
 
-/// The order with the column at place `from` taken out and put back at `to` (QHeaderView.moveSection).
+/// The order with the column at place `from` taken out and put back at `to`.
 pub fn moved_order(order: &[i64], from: usize, to: usize) -> Vec<i64> {
     let mut order: Vec<i64> = column_order(order).iter().map(|&c| c as i64).collect();
     if from < order.len() && to < order.len() {
@@ -426,7 +426,7 @@ pub fn moved_order(order: &[i64], from: usize, to: usize) -> Vec<i64> {
     order
 }
 
-/// ui._fit_blacklist_columns (no column being dragged): the saved widths, with 原因 taking what is left and the
+/// No column being dragged: the saved widths, with 原因 taking what is left and the
 /// columns right of it giving way, last first, when the table is too narrow.
 pub fn fit_columns(saved: &[i64], order: &[i64], available: i64) -> [i64; 4] {
     let mut width: [i64; 4] = match saved {

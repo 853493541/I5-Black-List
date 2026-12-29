@@ -1,6 +1,6 @@
 //! The dialogs' tests: ScenePane's rules against what the Python pane does (golden/pane.txt, written by
 //! golden/pane.py), every dialog drawn, each fitting 672 px of usable height (1080p at 150 %) with its buttons in
-//! view (tests/test_dialog_fit.py), and the actions each sends.
+//! view, and the actions each sends.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -14,7 +14,7 @@ use super::render::{save, Renderer};
 use super::{poster, ComboAction, GuestAction, Scenes, RANDOM, SAME_COMBO, SCENES, TOO_FEW_PICKED};
 use crate::GuestSceneItem;
 
-/// tests/test_dialog_fit.py: the usable height of a 1080p screen at 150 %.
+/// The usable height of a 1080p screen at 150 %.
 const USABLE: f32 = 672.0;
 /// The gray margin the renderer leaves round the card (its shadow's room).
 const MARGIN: f32 = 22.0;
@@ -86,7 +86,7 @@ fn scene_manager_volume_goes_out_with_the_shown_scene() {
     assert!(sent.borrow().contains(&super::SceneAction::Volume("ice".into(), 55)));
 }
 
-/// 场景管理 by keyboard, as v1.0.1's (QSlider and the 配乐 radios take Tab): on 音量 ← → ↑ ↓ move it by 5, PageUp/
+/// 场景管理 by keyboard, as v1.0.1's (音量 and 配乐 take Tab): on 音量 ← → ↑ ↓ move it by 5, PageUp/
 /// PageDown by 10, Home/End to 0/100, each said at once; on 配乐 ↑ ↓ choose the row above or below, and stop at the ends.
 #[test]
 fn scene_manager_volume_and_songs_take_the_keys() {
@@ -127,7 +127,7 @@ fn scene_manager_volume_and_songs_take_the_keys() {
         sent.borrow_mut().clear();
         press(&ui, key);
         assert_eq!(ui.get_volume(), volume, "{key:?}");
-        // Said at once, and only when it moved (QSlider.valueChanged).
+        // Said at once, and only when it moved.
         let moved = !matches!((key, volume), (Key::RightArrow, 100) | (Key::DownArrow, 0));
         let said: &[S] = if moved { &[S::Volume("ice".into(), volume)] } else { &[] };
         assert_eq!(*sent.borrow(), said, "{key:?}");
@@ -241,7 +241,7 @@ fn dialogs_draw_and_fit() {
     ui.set_note("场景快捷键 Ctrl+Shift+F12 已不能用，换成了 Alt+F12".into());
     assert!(ui.get_natural_height() - 2.0 * MARGIN <= USABLE - 8.0, "场景管理: card {}", ui.get_natural_height());
     fits("场景管理", ui.get_natural_height(), ui.get_buttons_bottom());
-    // A song's long name ends in …: the dialog is no wider for it, so its ▶ and ✕ stay in view (ui_effects._SoundName).
+    // A song's long name ends in …: the dialog is no wider for it, so its ▶ and ✕ stay in view.
     let wide = ui.get_natural_width();
     state.songs[0] = "一个名字很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长的心动音乐.mp3".into();
     let longer = dialogs::scene_manager(&state, |_| {}).unwrap();
@@ -283,7 +283,7 @@ fn combo_dialog_keeps_its_height_however_many_guests() {
     assert!(heights.iter().all(|height| *height == heights[0]), "{heights:?}");
 }
 
-/// ui_kit.Modal keeps the card at its own size in the middle of the window it lies over (the main window's client
+/// A dialog keeps its card at its own size in the middle of the window it lies over (the main window's client
 /// area, ui_dialogs::place): a bigger window grows the dimming round it, never the card.
 #[test]
 fn the_cards_keep_their_own_size_over_a_bigger_window() {
@@ -306,7 +306,7 @@ fn the_cards_keep_their_own_size_over_a_bigger_window() {
     check("场景管理", (ui.get_card_x(), ui.get_card_y(), ui.get_card_width(), ui.get_card_height()), (ui.get_natural_width(), ui.get_natural_height()));
 }
 
-/// 我的场景 (ui_likes.MeDialog) is not 编辑嘉宾: the player's name shown, no fields, no 删除, only 保存.
+/// 我的场景 is not 编辑嘉宾: the player's name shown, no fields, no 删除, only 保存.
 #[test]
 fn my_scenes_is_its_own_dialog() {
     let _renderer = Renderer::new().unwrap();
@@ -365,7 +365,7 @@ fn combo_dialog_saves_those_ticked_in_order() {
     assert_eq!(*seen.borrow(), [save]);
 }
 
-/// test_combo_dialog_needs_two_guests / ui_guests.ComboDialog._accept: 添加 with fewer than two 嘉宾 ticked, or with
+/// 添加 in 添加组合 with fewer than two 嘉宾 ticked, or with
 /// the 嘉宾 of another 组合 (in any order or case), says why under 已添加的嘉宾 and saves nothing; ticking a 嘉宾 clears
 /// it, and two others save.
 #[test]
@@ -451,7 +451,7 @@ fn the_guest_dialog_refuses_a_name_as_v101_does_and_enter_saves() {
     assert!(seen.borrow().iter().any(|action| action.starts_with("Save")), "{:?}", seen.borrow());
 }
 
-/// An installed copy has no checkout beside it: the posters come from its own assets (ui_love_pick.POSTERS), as the
+/// An installed copy has no checkout beside it: the posters come from its own assets, as the
 /// sounds do, else every dialog's preview opened blank.
 #[test]
 fn the_posters_come_from_the_installed_assets() {
@@ -464,7 +464,7 @@ fn the_posters_come_from_the_installed_assets() {
     assert_eq!(poster::folder_from(Some(named.clone()), installed.path(), source), named, "the variable still wins");
 }
 
-/// ui_effects' note under the 场景 hotkey (rowHint, warn): muted and underlined, as v1.0.1 shows a key another
+/// The note under the 场景 hotkey: muted and underlined, as v1.0.1 shows a key another
 /// program holds, not red.
 #[test]
 fn the_scene_hotkey_note_is_muted_and_underlined() {

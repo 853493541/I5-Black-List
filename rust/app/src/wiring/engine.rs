@@ -1,4 +1,4 @@
-//! The real check (pipeline.py's check_frames and glance_title): the OCR models on ONNX Runtime, loaded on the
+//! The real check: the OCR models on ONNX Runtime, loaded on the
 //! worker thread at the first check, reading the screen copies against the lists as they are when the check starts.
 //! The pipeline matches the 嘉宾 itself, so the flow takes its `likes` as they are.
 
@@ -42,8 +42,8 @@ pub fn share(store: &data::store::Store, shared: &SharedLists) {
     *shared.lock().unwrap_or_else(PoisonError::into_inner) = Lists::of(store);
 }
 
-/// ONNX Runtime's library (rust-switchover.md): the release's blacklist_detect\onnxruntime.dll, else one beside the
-/// exe, else the system's.
+/// ONNX Runtime's library (docs/dev/research/rust-switchover.md): the release's blacklist_detect\onnxruntime.dll,
+/// else one beside the exe, else the system's.
 pub fn ort_library(install: Option<&Path>) -> PathBuf {
     let name = if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" };
     let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
@@ -211,7 +211,7 @@ impl Checker for PipelineChecker {
         Ok(convert(&found, &lists, origin))
     }
 
-    /// _glance_job: an unchanged top band keeps the last answer, so 自动检查 does not read the screen every 400 ms.
+    /// An unchanged top band keeps the last answer, so 自动检查 does not read the screen every 400 ms.
     fn glance(&mut self, band: &Frame) -> Result<bool, CheckError> {
         let signature = band_signature(band);
         if let Some((last, seen)) = &self.last_glance {
@@ -236,7 +236,7 @@ impl PipelineChecker {
     }
 }
 
-/// A tiny gray copy of a band (pipeline.band_signature): every (height / 36)th row and (width / 160)th column, each
+/// A tiny gray copy of a band: every (height / 36)th row and (width / 160)th column, each
 /// cell the mean of its three colours.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BandSignature {
@@ -262,7 +262,7 @@ pub fn band_signature(band: &Frame) -> BandSignature {
     BandSignature { rows, cols, cells }
 }
 
-/// pipeline.same_band: the band is unchanged (a mean difference under one gray level), so the last glance still
+/// The band is unchanged (a mean difference under one gray level), so the last glance still
 /// holds. A title appearing changes it a lot.
 pub fn same_band(previous: &BandSignature, current: &BandSignature) -> bool {
     if (previous.rows, previous.cols) != (current.rows, current.cols) || current.cells.is_empty() || previous.cells.len() != current.cells.len() {
@@ -337,7 +337,7 @@ pub fn convert(found: &pipeline::CheckResult, lists: &Lists, origin: (i32, i32))
     }
 }
 
-/// `check <image>` (pipeline.check_image): one picture read against the 黑名单, without the window. Err: the
+/// `check <image>`: one picture read against the 黑名单, without the window. Err: the
 /// message for stderr.
 pub fn check_image(image: &Path, blacklist: &[lobby::Entry], install: Option<&Path>) -> Result<pipeline::CheckResult, String> {
     use opencv::prelude::*;

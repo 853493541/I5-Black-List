@@ -1,4 +1,4 @@
-//! src/cli.rs against what __main__.py does with the same arguments (tools/rust_golden_diag.py's "cli" cases).
+//! src/cli.rs against what v1.0.1 did with the same arguments (tools/rust_golden_diag.py's "cli" cases).
 #[path = "../src/cli.rs"]
 mod cli;
 

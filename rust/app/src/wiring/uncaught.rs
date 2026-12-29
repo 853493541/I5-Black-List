@@ -1,11 +1,11 @@
-//! A panic nobody catches, on a thread of the app's own, is said in the header's pill as 出了点问题 (ui.py
-//! _show_uncaught: the error and its trace are in the log; the player sees only that something failed). A panic that
+//! A panic nobody catches, on a thread of the app's own, is said in the header's pill as 出了点问题
+//! (the error and its trace are in the log; the player sees only that something failed). A panic that
 //! code here catches and answers itself (a check's 检查失败, the models that would not load) is not one.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// What the pill says (ui.py _show_uncaught).
+/// What the pill says.
 pub const SAID: &str = "出了点问题";
 
 static SEEN: AtomicBool = AtomicBool::new(false);

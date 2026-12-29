@@ -1,4 +1,4 @@
-//! 发现新版本 / 正在更新 (ui_update.UpdateDialog): the dialog for the release the runner found, its buttons, and the
+//! 发现新版本 / 正在更新: the dialog for the release the runner found, its buttons, and the
 //! download's progress on its bar, carried out through the runner.
 
 use crate::notices::update::{Effect, UpdateDialog};
@@ -23,7 +23,7 @@ enum Press {
 pub struct UpdatePort {
     open: Option<(UpdateDialog, UpdateDialogWindow)>,
     presses: Rc<RefCell<Vec<Press>>>,
-    /// The card's shake when a click outside cannot close it (ui_update.UpdateDialog.click_outside).
+    /// The card's shake when a click outside cannot close it.
     shaker: Rc<slint::Timer>,
     /// The main window is hidden (in the tray): the update's restart keeps it there (main.rs sets it each turn).
     pub in_tray: bool,
@@ -32,7 +32,7 @@ pub struct UpdatePort {
     /// 深色 as the main window is (main.rs sets it each turn), and as the dialog was last filled.
     pub dark: bool,
     filled_dark: bool,
-    /// Words for the toast (ui._say): 更新没装上 when the update did not go in after its restarts. main.rs says them.
+    /// Words for the toast: 更新没装上 when the update did not go in after its restarts. main.rs says them.
     pub said: Vec<String>,
     /// How the update's restart is made (ui_wiring::restart_after; tests note it instead).
     restart: Restart,
@@ -48,7 +48,7 @@ impl Default for Restart {
 }
 
 impl UpdatePort {
-    /// The version found installs now (ui.py _on_update_found): in the tray it downloads out of sight and the new
+    /// The version found installs now: in the tray it downloads out of sight and the new
     /// version starts in the tray (unless it needs the full package); otherwise 正在更新 shows until it is done.
     pub fn install(&mut self, runner: &mut Runner) {
         let Some(release) = runner.offer.clone() else { return };
@@ -86,7 +86,7 @@ impl UpdatePort {
                 1 => window.on_skip(push),
                 2 => window.on_act(push),
                 3 => window.on_click_outside(push),
-                // Esc is ×: only a copy run from source closes (ui_update.UpdateDialog.reject).
+                // Esc is ×: only a copy run from source closes.
                 _ => crate::modal::on_escape(window.window(), Rc::new(push)),
             }
         }
@@ -94,7 +94,7 @@ impl UpdatePort {
         let mut dialog = UpdateDialog::new(&release, app::wiring::startup::VERSION, from_source);
         let first = dialog.start(None);
         window.set_dark(self.dark);
-        // Over the main window, as every dialog (ui_kit.Modal), not a window of its own somewhere else.
+        // Over the main window, as every dialog, not a window of its own somewhere else.
         let _ = crate::ui_dialogs::show_laid(&window);
         self.open = Some((dialog, window));
         self.carry(runner, first);
@@ -110,7 +110,8 @@ impl UpdatePort {
                 match event {
                     Install::Staged => {
                         self.quiet = false;
-                        // It starts where the window is now (ui.py not isVisible): opened meanwhile, with the window.
+                        // It starts where the window is now: out of sight in the tray, or with the window
+                        // when it was opened meanwhile.
                         // 有更新 tries again if the restart cannot happen; so does the next start.
                         if !(self.restart.0)(runner, 0, self.in_tray) {
                             self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
@@ -171,7 +172,7 @@ impl UpdatePort {
             }
             Effect::RestartAfter(ms) => {
                 // Restarted into this version too often already and it did not go in: the toast says so, and
-                // 正在重启… stays as it is (ui._restart_for_update).
+                // 正在重启… stays as it is.
                 if !(self.restart.0)(runner, ms, self.in_tray) {
                     self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
                 }
@@ -180,7 +181,7 @@ impl UpdatePort {
             Effect::Close => {
                 if let Some((_, window)) = self.open.take() {
                     let _ = window.hide();
-                    // 跳过 or 前往下载: this version goes on, with 有更新 to try again (ui._update_skipped).
+                    // 跳过 or 前往下载: this version goes on, with 有更新 to try again.
                     runner.log.info("Update: not installed: the window was closed (跳过 or 前往下载).");
                     runner.offer_again();
                 }

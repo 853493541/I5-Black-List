@@ -1,4 +1,4 @@
-//! What the 嘉宾 page shows, from the store's lists: ui_likes.LikesPage.refresh and its helpers, without Qt.
+//! What the 嘉宾 page shows, from the store's lists: the rows, the toolbar and the texts, worked out without Slint.
 //!
 //! `Page::build` is the whole page for one search: the 我 row, the 组合, the 嘉宾 (the last saved on top), the
 //! toolbar's state and the empty state. Every text is the Python page's, proven on golden.json.
@@ -11,7 +11,7 @@ use data::store::{Combo, Like};
 use lobby::fold;
 use std::collections::HashMap;
 
-/// love_scenes.SCENES: (key, name), in 设置's order.
+/// Every scene's (key, name), in 设置's order.
 pub const SCENES: [(&str, &str); 11] = [
     ("classic", "经典"),
     ("lace", "玫瑰花边"),
@@ -25,7 +25,7 @@ pub const SCENES: [(&str, &str); 11] = [
     ("claw", "演说家遇袭"),
     ("lyre", "竖琴清风"),
 ];
-/// 最近遇到 for someone not met in any record yet (ui_widgets.NEVER_MET).
+/// 最近遇到 for someone not met in any record yet.
 pub const NEVER_MET: &str = "—";
 pub const NO_NAME: &str = "点右上角填写游戏名";
 pub const TOO_FEW: &str = "先添加至少两位嘉宾";
@@ -111,7 +111,7 @@ pub fn scene_name(key: &str) -> &'static str {
     SCENES.iter().find(|(k, _)| *k == key).unwrap_or(&SCENES[0]).1
 }
 
-/// ui_guests.scene_dots: none on 不放, "random" for any scene, else each scene ticked that this version plays.
+/// None on 不放, "random" for any scene, else each scene ticked that this version plays.
 pub fn scene_dots(scenes: &Scenes) -> Vec<String> {
     if scenes.off() {
         return Vec::new();
@@ -130,7 +130,7 @@ pub fn scene_dots(scenes: &Scenes) -> Vec<String> {
     keys
 }
 
-/// ui_guests.scenes_said: nothing on 不放, 随机, the one scene's name, or N个场景.
+/// Nothing on 不放, 随机, the one scene's name, or N个场景.
 pub fn scenes_said(scenes: &Scenes) -> String {
     let keys = scene_dots(scenes);
     match keys.as_slice() {
@@ -141,7 +141,7 @@ pub fn scenes_said(scenes: &Scenes) -> String {
     }
 }
 
-/// ui_likes.share_likes: 名字（原因）, one per line, the shape 批量导入 reads.
+/// 名字（原因）, one per line, the shape 批量导入 reads.
 pub fn share_likes(likes: &[Like]) -> String {
     let lines: Vec<String> = likes
         .iter()
@@ -150,7 +150,7 @@ pub fn share_likes(likes: &[Like]) -> String {
     lines.join("\n")
 }
 
-/// ui_widgets._zh_ago: how long ago, in words; empty for a stamp that does not parse.
+/// How long ago, in words; empty for a stamp that does not parse.
 pub fn zh_ago(stamp: &str, now: DateTime<FixedOffset>) -> String {
     let Some(moment) = parse_at(stamp, *now.offset()) else { return String::new() };
     let seconds = (now - moment).num_milliseconds() as f64 / 1000.0;
@@ -179,7 +179,7 @@ fn shown_name(like: &Like) -> &str {
     if like.nickname.is_empty() { &like.name } else { &like.nickname }
 }
 
-/// guests.members: a 组合's 嘉宾 as shown, each with whether they are still on 嘉宾.
+/// A 组合's 嘉宾 as shown, each with whether they are still on 嘉宾.
 pub fn members(combo: &Combo, likes: &[Like]) -> Vec<(String, bool)> {
     let by_key: HashMap<String, &Like> = likes.iter().map(|like| (fold(&like.name), like)).collect();
     combo
@@ -206,7 +206,7 @@ fn entry(name: &str) -> lobby::Entry {
     lobby::Entry::named(name)
 }
 
-/// ui_likes.combos_met: when all of each 组合's 嘉宾 were last in one record, by its place in combos.
+/// When all of each 组合's 嘉宾 were last in one record, by its place in combos.
 pub fn combos_met(combos: &[Combo], likes: &[Like], scans: &[lobby::Scan]) -> HashMap<usize, String> {
     let taken: Vec<String> = likes.iter().map(|like| fold(&like.name)).collect();
     let mut people: Vec<lobby::Entry> = likes.iter().map(|like| entry(&like.name)).collect();

@@ -1,12 +1,12 @@
-// 正在更新 (blacklist_detect/ui_update.py UpdateDialog) and 发现新版本, the card under 有更新 in the
-// header (ui.py _update_card). src/notices/update.rs decides what is in view and what each button does.
+// 正在更新 (UpdateDialog) and 发现新版本, the card under 有更新 in the
+// header. src/notices/update.rs decides what is in view and what each button does.
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { PlainButton } from "../kit.slint";
 import { Modal, Dimming } from "../dialogs/modal.slint";
 import { DialogTones } from "../dialogs/frame.slint";
 
-// stub: ui-kit — the accent button (QPushButton#primary) until kit.slint has one.
+// stub: ui-kit — the accent button until kit.slint has one.
 export component PrimaryButton inherits Rectangle {
     in property <string> label;
     in property <Palette> p;
@@ -148,7 +148,7 @@ export component UpdateDialogWindow inherits Window {
     out property <length> card-height: card.natural-height;
     property <Palette> p: dark ? Dark.palette : Light.palette;
     default-font-family: "Microsoft YaHei";
-    // ui_kit.Modal, as every dialog: frameless, laid over the main window's client area (ui_dialogs::place), the
+    // As every dialog: frameless, laid over the main window's client area (ui_dialogs::place), the
     // dimmed app behind the card.
     no-frame: true;
     preferred-width: 900px;

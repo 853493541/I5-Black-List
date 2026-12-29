@@ -20,7 +20,7 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
         UiEvent::Shell(ShellAction::AnswerDisclaimer(true)) => {
             runner.log.info("使用声明 agreed to.");
             let saved = setting(runner, |s| replace(&mut s.disclaimer_accepted, true));
-            // Then 环境测试 when it is due, then the welcome guide (ui._accept_disclaimer, begin).
+            // Then 环境测试 when it is due, then the welcome guide.
             runner.begin();
             saved
         }
@@ -46,7 +46,7 @@ pub fn handle(runner: &mut Runner, event: &UiEvent) -> bool {
             true
         }
         UiEvent::Settings(SettingsAction::Reset) => {
-            // 清空数据 (ui._ask_reset): the store was reset by the pages; the app starts over with it.
+            // 清空数据: the store was reset by the pages; the app starts over with it.
             runner.log.info("清空数据: data reset.");
             runner.flow.end_quick();
             runner.settings_reset();
@@ -121,15 +121,15 @@ pub fn changes_pages(event: &UiEvent) -> bool {
     )
 }
 
-/// The 检查 panel's choices as v1.0.1 makes them: 显示 takes 自动检查 along (_set_safe_mode), 方式 offers no 自动 in
-/// 基础模式 (_on_auto_mode), and 直播模式 is on or off. Returns whether 设置 changed.
+/// The 检查 panel's choices as v1.0.1 makes them: 显示 takes 自动检查 along, 方式 offers no 自动 in
+/// 基础模式, and 直播模式 is on or off. Returns whether 设置 changed.
 pub fn choose(settings: &mut data::store::settings::Settings, event: &UiEvent) -> bool {
     use app::wiring::life;
     use data::store::settings::Consent;
     match event {
         UiEvent::Shell(ShellAction::SetSafeMode(safe)) => life::set_safe(settings, *safe),
         UiEvent::Shell(ShellAction::AgreeFullMode) => {
-            // _consent: asked once, then kept, so 完整模式 stays after a restart (the store falls back without it).
+            // Asked once, then kept, so 完整模式 stays after a restart (the store falls back without it).
             let new = !settings.consented.contains(&Consent::Full);
             if new {
                 settings.consented.push(Consent::Full);
@@ -138,7 +138,7 @@ pub fn choose(settings: &mut data::store::settings::Settings, event: &UiEvent) -
         }
         UiEvent::Shell(ShellAction::SetAutoCapture(auto)) => life::set_auto(settings, *auto),
         UiEvent::Shell(ShellAction::SetStreamMode(on)) | UiEvent::Stream(StreamAction::SetStreamMode(on)) => {
-            // _on_stream_choice: 直播模式说明 opened with the first 开启 (ui_events::first_ask), and only that once.
+            // 直播模式说明 opened with the first 开启 (ui_events::first_ask), and only that once.
             let guided = *on && !settings.stream_guided;
             if guided {
                 settings.stream_guided = true;
@@ -160,7 +160,7 @@ fn setting(runner: &mut Runner, change: impl FnOnce(&mut data::store::settings::
     true
 }
 
-/// 开机启动 (autostart.set_enabled), the app's own command with the tray-only flag.
+/// 开机启动, the app's own command with the tray-only flag.
 #[cfg(windows)]
 fn autostart(runner: &mut Runner, on: bool) {
     if app::preview::ON {
@@ -180,11 +180,11 @@ fn autostart(runner: &mut Runner, on: bool) {
     }
 }
 
-/// ui._set_autostart's toast when Windows did not take the change.
+/// The toast when Windows did not take the change.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const AUTOSTART_FAILED: &str = "开机启动没设上";
 
-/// Whether 开机启动 is on, as Windows has it (autostart.is_enabled): 设置 shows this, not what was last chosen.
+/// Whether 开机启动 is on, as Windows has it: 设置 shows this, not what was last chosen.
 #[cfg(windows)]
 pub fn autostart_on() -> bool {
     win::autostart::RunEntry::app().is_enabled()
@@ -201,7 +201,7 @@ fn autostart(runner: &mut Runner, on: bool) {
 }
 
 thread_local! {
-    /// 导出's last word for its row in 设置 (ui._say): "" until it was pressed.
+    /// 导出's last word for its row in 设置: "" until it was pressed.
     static SAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -210,12 +210,12 @@ pub fn said() -> Vec<String> {
     SAID.with(|said| std::mem::take(&mut *said.borrow_mut()))
 }
 
-/// A toast on 设置 (ui._say), shown by the window's next turn.
+/// A toast on 设置, shown by the window's next turn.
 fn say(words: &str) {
     SAID.with(|said| said.borrow_mut().push(words.to_string()));
 }
 
-/// ui._export_logs's words: the file's name when it was written, else why not.
+/// What 导出 says: the file's name when it was written, else why not.
 pub fn export_words(written: &std::io::Result<std::path::PathBuf>) -> String {
     match written {
         Ok(path) => format!("已存到桌面：{}", path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()),
@@ -280,7 +280,7 @@ pub fn rekey(runner: &mut Runner, last: &mut (String, String)) {
     runner.log.info(&format!("Hotkeys: {} / {}", last.0, last.1));
 }
 
-/// What 正在更新 says when the update did not go in after MAX_TRIES restarts (ui._restart_for_update).
+/// What 正在更新 says when the update did not go in after MAX_TRIES restarts.
 pub const UPDATE_STUCK: &str = "更新没装上，关掉所有模仿者小工具后重新打开";
 
 /// After `ms`, the launcher starts to lay the update over, and this app ends; started from the tray (`background`),
@@ -306,7 +306,7 @@ pub fn restart_after(runner: &mut Runner, ms: u64, background: bool) -> bool {
     true
 }
 
-/// Counts this restart into `version` (updater.note_restart in the release folder, which confirm_started clears once
+/// Counts this restart into `version` (in the release folder; confirm_started clears once
 /// the version is in).
 fn may_restart(install: &std::path::Path, version: &str) -> bool {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn display_takes_the_auto_check_along_and_brings_it_back() {
-        // 基础模式 + 自动 kept checking by itself; back to 完整 did not restore 自动 (ui.py _set_safe_mode).
+        // 基础模式 + 自动 kept checking by itself; back to 完整 did not restore 自动.
         let mut settings = data::store::settings::Settings { auto_capture: true, ..Default::default() };
         assert!(choose(&mut settings, &UiEvent::Shell(ShellAction::SetSafeMode(true))));
         assert!(settings.safe_mode && !settings.auto_capture && settings.auto_resume);

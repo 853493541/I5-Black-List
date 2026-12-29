@@ -17,7 +17,7 @@ pub fn sections() -> ModelRc<SectionData> {
 /// One section's rows for `general-rows`, `help-rows` or `about-rows`.
 pub fn rows(state: &SettingsState, section: &str) -> ModelRc<RowData> {
     let rows = rows::rows(state, section);
-    // Enter in the catalog goes on to the first control that takes the focus (_enter_settings_section).
+    // Enter in the catalog goes on to the first control that takes the focus.
     let lead = rows.iter().position(|row| row.enabled);
     let list: Vec<RowData> = rows
         .into_iter()

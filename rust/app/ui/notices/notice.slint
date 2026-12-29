@@ -1,4 +1,4 @@
-// 基础模式's result card at the bottom right of the screen (blacklist_detect/ui_notice.py _Card):
+// 基础模式's result card at the bottom right of the screen:
 // a badge, a title and a line under it, then the people, on a block of color. Its colors come from
 // src/notices/corner.rs Kind::look, so they stay the same in 浅色 and 深色.
 
@@ -25,7 +25,7 @@ component Badge inherits Rectangle {
         commands: "M 15 6 A 9 9 0 1 0 15 24 A 9 9 0 1 0 15 6";
     }
     if look.mark == "spin": Path {
-        // 100 degrees of the ring, turning with spin (Qt counts angles counter-clockwise from 3 o'clock).
+        // 100 degrees of the ring, turning with spin (counter-clockwise from 3 o'clock).
         property <angle> from: -spin * 1rad;
         property <angle> to: from + 100deg;
         width: 30px;

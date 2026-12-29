@@ -1,4 +1,4 @@
-//! 场景管理's 配乐 in the window (ui_effects.EffectsPage's sound part): the hotkey's ✓, 音量, the songs chosen, played,
+//! 场景管理's 配乐 in the window: the hotkey's ✓, 音量, the songs chosen, played,
 //! deleted and uploaded (a long one cut in 选择片段), ▶ 播放 with its music, all through the app's music
 //! (wiring::scene_music). A child of ui_app, so it reaches MainUi's own parts.
 
@@ -45,20 +45,20 @@ pub(super) struct SceneSound {
     pub key_waiting: Cell<bool>,
     pub key_note: RefCell<String>,
     /// The note is about the hotkey as it stands (a key an earlier version took, 检查 on its key): it stays as
-    /// 场景管理 opens again (EffectsPage.held); one about a key once pressed goes.
+    /// 场景管理 opens again; one about a key once pressed goes.
     pub key_held: Cell<bool>,
     /// Out of sight (the window minimised, or another program in front), the preview rests, held still by this
     /// and not by ⏸; `sight` says whether the dialog is in sight (tests give their own).
     rested: Cell<bool>,
     pub sight: RefCell<SightFn>,
-    /// The file 上传 picked, read at the next tick so 正在读取… is on screen while it is read (EffectsPage._upload).
+    /// The file 上传 picked, read at the next tick so 正在读取… is on screen while it is read.
     reading: RefCell<Option<(String, PathBuf)>>,
 }
 
 /// What says whether a window is in sight.
 pub type SightFn = Box<dyn Fn(&slint::Window) -> Sight>;
 
-/// Whether 场景管理 can be seen (EffectsPage._seen, _app_state).
+/// Whether 场景管理 can be seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sight {
     Seen,
@@ -122,8 +122,8 @@ impl MainUi {
         self.sound.shown.borrow().clone()
     }
 
-    /// 场景管理 just opened, on the 场景 it showed last (ui._show_scene_manager; the hotkey's the first time):
-    /// what a note said before, about a 配乐 or a key once pressed, is old news (EffectsPage.forget_said), and the
+    /// 场景管理 just opened, on the 场景 it showed last (the hotkey's the first time):
+    /// what a note said before, about a 配乐 or a key once pressed, is old news, and the
     /// hotkey's box no longer waits.
     pub(super) fn scenes_opened(&self) {
         if self.sound.shown.borrow().is_empty() {
@@ -139,7 +139,7 @@ impl MainUi {
         self.refill_scenes();
     }
 
-    /// 场景管理 as the store and its sound are now (_sync_marks, _sync_rows, sync_sound).
+    /// 场景管理 as the store and its sound are now.
     pub(super) fn refill_scenes(&self) {
         let current = self.current.borrow();
         let Some(ui) = current.as_ref().filter(|o| o.about == About::Scenes).and_then(|o| o.dialog::<SceneManagerDialog>()) else {
@@ -268,7 +268,7 @@ impl MainUi {
         Some(false)
     }
 
-    /// A key pressed in the 场景 hotkey's box (ui._take_hotkey for effect_hotkey): Backspace or Delete leaves it
+    /// A key pressed in the 场景 hotkey's box: Backspace or Delete leaves it
     /// 未设置, a good key becomes the hotkey (saved; the runner takes it up), a wrong one is said under the box,
     /// which keeps waiting; Escape ends the wait.
     fn take_scene_key(&self, text: &str, modifiers: &[win::hotkey::Modifier]) {
@@ -442,7 +442,7 @@ impl MainUi {
         ui.on_toggle_preview(move || s(T::TogglePreview));
         let s = send.clone();
         ui.on_ok(move || s(T::Ok));
-        // ui_sound_trim.SoundTrimDialog.has_changes: the part picked moved since it opened.
+        // The part picked moved since it opened.
         let (weak, first) = (ui.as_weak(), (trim.strip.start as f32, trim.strip.length as f32));
         let s = send.clone();
         crate::modal::ways_out(ui, move || s(T::Close), move || weak.upgrade().is_some_and(|ui| (ui.get_start(), ui.get_length()) != first));
@@ -611,7 +611,7 @@ impl MainUi {
     }
 }
 
-/// The open-file dialog for 上传 (QFileDialog.getOpenFileName): a sound or video.
+/// The open-file dialog for 上传: a sound or video.
 #[cfg(windows)]
 fn pick_sound(title: &str, owner: &slint::Window) -> Option<PathBuf> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};

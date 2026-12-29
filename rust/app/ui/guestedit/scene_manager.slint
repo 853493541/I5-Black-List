@@ -1,4 +1,4 @@
-// 场景管理 (ui_effects.EffectsDialog / EffectsPage): on the left the 场景 hotkey over every scene, each with its spot
+// 场景管理: on the left the 场景 hotkey over every scene, each with its spot
 // (✓ on the one the hotkey plays, ♪ on one with the player's own song), all in view: each scene added makes the
 // left, and the dialog, taller. On the right the scene shown, still or playing, its 配乐's 音量 and ▶ 播放, and the
 // songs to choose from with 上传. No buttons at its foot: × and Esc close it.
@@ -15,10 +15,10 @@ export struct SceneSongItem { name: string, chosen: bool, own: bool, playing: bo
 
 export component SceneManagerDialog inherits Window {
     in property <bool> dark;
-    // ui_kit.Modal: frameless, laid over the main window\'s client area by the app (ui_dialogs::place).
+    // Frameless, laid over the main window's client area by the app (ui_dialogs::place).
     no-frame: true;
     in property <string> hotkey: "Alt+F12";
-    // The hotkey box waits for a key (ui._begin_hotkey): 请按下快捷键 in it, and the key pressed goes to hotkey-key.
+    // The hotkey box waits for a key: 请按下快捷键 in it, and the key pressed goes to hotkey-key.
     in property <bool> hotkey-waiting;
     // What is wrong with a key pressed for the hotkey; its two lines of room are kept while there is none.
     in property <string> note;
@@ -77,9 +77,9 @@ export component SceneManagerDialog inherits Window {
     title: "场景管理";
     background: #b9b9b9;
     default-font-family: "Microsoft YaHei";
-    // The card at its own size in the middle (ui_kit.Modal), with room round it for its shadow, as the other
+    // The card at its own size in the middle, with room round it for its shadow, as the other
     // dialogs (dialogs/frame.slint Stage) draw theirs; never stretched over the window.
-        // A click on the dimming, outside the card (ui_kit.Modal.mousePressEvent).
+        // A click on the dimming, outside the card.
         Backdrop { }
         card := DialogCard {
             width: self.preferred-width;
@@ -112,9 +112,9 @@ export component SceneManagerDialog inherits Window {
                         }
                     }
                     Text { text: "按快捷键，在当前窗口播放勾选的场景"; font-size: 12px; color: p.muted; }
-                    // NOTE_LINES (2) lines kept for a note, so the dialog keeps its size as one comes and goes: under
-                    // the hint while there is one, at the column's foot while there is none (as Qt lays the room out).
-                    // Muted and underlined: v1.0.1's rowHint in its warn tone.
+                    // Two lines kept for a note, so the dialog keeps its size as one comes and goes: under
+                    // the hint while there is one, at the column's foot while there is none.
+                    // Muted and underlined, as v1.0.1's warnings under a row.
                     if note != "": StyledText {
                         // It wraps in the column, as a Text's word-wrap: its one long line never widens the dialog.
                         min-width: 0px;
@@ -125,7 +125,7 @@ export component SceneManagerDialog inherits Window {
                         default-color: p.muted;
                         vertical-alignment: top;
                     }
-                    // LIST_GAP (12) to the list: this and the column's 4 px on either side.
+                    // 12 px to the list: this and the column's 4 px on either side.
                     Rectangle { height: 4px; }
                     // Every scene in view, none scrolled away: each one added makes the column taller.
                     Rectangle {
@@ -142,7 +142,7 @@ export component SceneManagerDialog inherits Window {
                             ticked => { root.give-hotkey(item.key); }
                         }
                     }
-                    // The note's room (NOTE_LINES lines), at the foot while there is none: hidden, it takes no gap of its own.
+                    // The note's room (two lines), at the foot while there is none: hidden, it takes no gap of its own.
                     if note == "": Rectangle { height: 2 * 17px; }
                 }
                 VerticalLayout {
@@ -156,8 +156,7 @@ export component SceneManagerDialog inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             // 音量: a press or a drag moves it a step at a time; let go, it is said (a moment of it heard).
-                            // Tab reaches it, and ← → ↑ ↓, Page Up / Down, Home and End move it, said at once
-                            // (EffectsPage._on_volume: a QSlider).
+                            // Tab reaches it, and ← → ↑ ↓, Page Up / Down, Home and End move it, said at once.
                             volume-keys := FocusScope {
                                 width: 180px;
                                 enabled: has-sound;
@@ -240,7 +239,7 @@ export component SceneManagerDialog inherits Window {
                             }
                         }
                     }
-                    // The rows are radio buttons (EffectsPage SoundChoices): Tab reaches the one chosen, and ↑ ↓ choose the
+                    // The rows are radio buttons: Tab reaches the one chosen, and ↑ ↓ choose the
                     // row above or below, as a click does.
                     song-keys := FocusScope {
                         key-pressed(event) => {
@@ -273,7 +272,7 @@ export component SceneManagerDialog inherits Window {
                                     TouchArea { clicked => { song-keys.focus(); root.choose-song(index); } }
                                 }
                                 // A long name ends in … so ▶ and ✕ stay in the dialog; never narrower than six "…", and a short
-                                // name (默认) only as wide as it is, its ▶ right after it (ui_effects._SoundName; Slint cuts at
+                                // name (默认) only as wide as it is, its ▶ right after it (Slint cuts at
                                 // the end, not the middle).
                                 Text {
                                     text: song.name;

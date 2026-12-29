@@ -89,7 +89,7 @@ fn opened_at<C: ComponentHandle + 'static>(ui: C, about: About, natural: Option<
 }
 
 thread_local! {
-    /// The main window's client area on the desktop (x, y, width, height), where the dialogs lie (ui_kit.Modal).
+    /// The main window's client area on the desktop (x, y, width, height), where the dialogs lie.
     static HOST: std::cell::Cell<Option<(i32, i32, u32, u32)>> = const { std::cell::Cell::new(None) };
     /// The main window, whose look a dialog shows dimmed behind its card.
     static MAIN: RefCell<Option<slint::Weak<crate::MainWindow>>> = const { RefCell::new(None) };
@@ -100,7 +100,7 @@ pub fn set_main(main: &crate::MainWindow) {
     MAIN.with(|kept| *kept.borrow_mut() = Some(main.as_weak()));
 }
 
-/// The main window as it looks now, for a dialog to show dimmed behind its card (ui_kit.Modal: the parent shows
+/// The main window as it looks now, for a dialog to show dimmed behind its card (the main window shows
 /// through); none when it is hidden (opened from the tray) or cannot be drawn.
 pub fn behind() -> Option<slint::Image> {
     let main = MAIN.with(|kept| kept.borrow().as_ref().and_then(slint::Weak::upgrade))?;
@@ -126,9 +126,9 @@ pub fn set_host(main: &slint::Window) {
     HOST.with(|host| host.set(client_area(main)));
 }
 
-/// ui_kit.Modal's geometry: the frameless dialog covers the main window's client area, its backdrop standing in for
+/// A dialog's geometry: the frameless dialog covers the main window's client area, its backdrop standing in for
 /// the dimming; a card bigger than a small main window keeps its own size, centred on it, so its buttons stay in view
-/// (ui_kit.py: "the dimming grows around it"). Without a known main window it keeps its own size and place.
+/// and the dimming grows round it. Without a known main window it keeps its own size and place.
 pub fn place(dialog: &slint::Window) {
     place_at(dialog, None);
 }
@@ -285,8 +285,7 @@ fn work_px(_scale: f32) -> Option<(i32, i32, i32, i32)> {
     None
 }
 
-/// ui_kit.Modal(parent): the dialog is the main window's, so it stays in front of it and has no taskbar button of
-/// its own, as a Qt dialog with a parent has none.
+/// The dialog is the main window's, so it stays in front of it and has no taskbar button of its own.
 #[cfg(windows)]
 fn belong_to_main(dialog: &slint::Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -387,7 +386,7 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
         ui.set_allow_delete(true);
         ui.set_detail(entry.reason.as_str().into());
     }
-    // 直播模式 (or the eye): the name shows masked and read-only until the eye at its end shows it (ui_dialogs.py).
+    // 直播模式 (or the eye): the name shows masked and read-only until the eye at its end shows it.
     let (shown, hidden) = name_field(entry.map(|entry| entry.name.as_str()), crate::list::ops::names_hidden(store));
     ui.set_name(shown.into());
     ui.set_masked(hidden.is_some());
@@ -399,7 +398,7 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
             ui.set_masked(false);
         }
     });
-    // The pills keep the order they opened in (_tag_order): a click lights one up where it stands.
+    // The pills keep the order they opened in: a click lights one up where it stands.
     let order: Vec<String> = models::name_chips(&catalog, &ticked.borrow()).into_iter().map(|(tag, _)| tag).collect();
     ui.set_tag_lines(models::tag_lines(&models::chips_in(&order, &ticked.borrow()), NAME_TAG_ROOM));
     let (weak, held) = (ui.as_weak(), ticked.clone());
@@ -413,7 +412,7 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
             ui.set_tag_lines(models::tag_lines(&models::chips_in(&order, &on), NAME_TAG_ROOM));
         }
     });
-    // A problem with the name shows on 保存; typing clears it (_clear_name_error).
+    // A problem with the name shows on 保存; typing clears it.
     let weak = ui.as_weak();
     ui.on_name_edited(move |_typed| {
         if let Some(ui) = weak.upgrade() {
@@ -425,7 +424,7 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
     let (weak, names, bus_save) = (ui.as_weak(), taken(store, edit), bus.clone());
     ui.on_save(move || {
         let Some(ui) = weak.upgrade() else { return };
-        // Still masked: the real name is kept (ui_dialogs.py name()).
+        // Still masked: the real name is kept.
         let name = hidden.borrow().clone().unwrap_or_else(|| ui.get_name().to_string());
         let problem = models::name_problem(&name, &names);
         ui.set_name_error(problem.into());
@@ -437,7 +436,7 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
     });
     ui.on_delete(send(bus, DialogAction::DeleteName));
     ui.on_closed(send(bus, DialogAction::Closed));
-    // ui_dialogs.AddNameDialog.has_changes: the name, the 标签 ticked or the 原因 not as they opened.
+    // The name, the 标签 ticked or the 原因 not as they opened.
     crate::modal::ways_out(&ui, send(bus, DialogAction::Closed), move || {
         let Some(ui) = weak_ways.upgrade() else { return false };
         let name = held_ways.borrow().clone().unwrap_or_else(|| ui.get_name().to_string());
@@ -450,7 +449,7 @@ fn checked(rows: &[ImportRow]) -> Vec<Record> {
     rows.iter().filter(|row| row.checked).map(|row| (row.name.clone(), row.tags.clone(), row.reason.clone(), row.target)).collect()
 }
 
-/// 批量导入's ticks set by hand, by the name's comparison form: they stay as the paste is edited (_picked).
+/// 批量导入's ticks set by hand, by the name's comparison form: they stay as the paste is edited.
 pub type Picked = Rc<RefCell<std::collections::HashMap<String, bool>>>;
 
 /// 批量导入: the paste read as it is typed; 导入 sends the rows left ticked. A row ticked or unticked by hand stays so
@@ -517,7 +516,7 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     let (held, bus_import) = (rows.clone(), bus.clone());
     ui.on_import(move || bus_import.send(UiEvent::Dialog(DialogAction::ImportChecked(checked(&held.borrow())))));
     ui.on_closed(send(bus, DialogAction::Closed));
-    // ui_dialogs.BatchAddDialog.has_changes: anything pasted.
+    // Anything pasted.
     let pasted = paste.clone();
     crate::modal::ways_out(&ui, send(bus, DialogAction::Closed), move || !pasted.borrow().trim().is_empty());
     opened(ui, About::Batch(rows, paste, picked))
@@ -653,7 +652,7 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
 /// 添加组合 (None) or 编辑组合 (Some).
 pub fn combo(store: &Store, bus: &Bus, index: Option<usize>) -> Result<Opened, PlatformError> {
     let held = index.and_then(|index| store.combos.get(index));
-    // The other 组合 saved: the same 嘉宾 as one of them is refused (ui_likes._combo_editor's others).
+    // The other 组合 saved: the same 嘉宾 as one of them is refused.
     let others: Vec<Vec<String>> =
         store.combos.iter().enumerate().filter(|(at, _)| Some(*at) != index).map(|(_, c)| c.names.clone()).collect();
     let held = held.map(|c| (c.names.as_slice(), from_store(&c.scenes)));
@@ -667,7 +666,7 @@ pub fn combo(store: &Store, bus: &Bus, index: Option<usize>) -> Result<Opened, P
     })
 }
 
-/// 场景管理 as the store has it for the 场景 `shown` (EffectsPage._sync_rows and _sync_marks): ♪ on every scene playing a
+/// 场景管理 as the store has it for the 场景 `shown`: ♪ on every scene playing a
 /// song of the player's that is still there, 默认 with its own tune's length (`assets`), the songs, the one chosen, the
 /// 音量. The sound's part (what a ▶ started, 静音, a note) is the caller's.
 pub fn manager_state(store: &Store, shown: &str, assets: &std::path::Path) -> ManagerState {
@@ -779,8 +778,8 @@ pub fn display_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     opened(ui, About::Info)
 }
 
-/// 直播模式 › ⓘ: ui_dialogs.StreamGuideDialog is a PictureGuideDialog of one page, the same card as 显示's, laid over
-/// the main window as every Modal is.
+/// 直播模式 › ⓘ: a picture guide of one page, the same card as 显示's, laid over
+/// the main window as every dialog is.
 pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     let ui = PictureGuideDialog::new()?;
     ui.set_which("stream".into());
@@ -791,7 +790,7 @@ pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     opened(ui, About::Info)
 }
 
-/// 欢迎使用 (ui_dialogs.GuideDialog): shown once on a new PC, after 使用声明 and 环境测试; `how` is how a check starts
+/// 欢迎使用: shown once on a new PC, after 使用声明 and 环境测试; `how` is how a check starts
 /// in the mode the app is in.
 pub fn guide(bus: &Bus, how: &str) -> Result<Opened, PlatformError> {
     let ui = GuideDialog::new()?;
