@@ -3,9 +3,9 @@
 
 use data::import::{ImportRow, Record, Status, TagSuggestion};
 use data::store::text::{clean_stored_name, fold};
-use slint::{Color, ModelRc, SharedString, VecModel};
+use slint::{Color, Model, ModelRc, SharedString, VecModel};
 
-use crate::{FlowBarData, FlowPart, PreviewRow, TagChip, TagLine};
+use crate::{BatchAddDialog, FlowBarData, FlowPart, KindCount, PreviewRow, TagChip, TagLine};
 
 /// The room for pills in 添加 / 编辑 (440 px card less its 24 px sides) and beside 确认导入's 新标签 / 已有标签.
 pub const NAME_TAG_ROOM: f32 = 392.0;
@@ -135,7 +135,7 @@ pub fn status_words(status: Status) -> &'static str {
         Status::Same => "已在黑名单",
         Status::Odd => "可能不是名字",
         Status::Elsewhere => "已在嘉宾列表",
-        Status::New => "",
+        Status::New => "新增",
     }
 }
 
@@ -158,13 +158,73 @@ fn preview_row(
     }
 }
 
-/// 批量导入's preview, one row per person.
-pub fn preview_rows(rows: &[ImportRow]) -> ModelRc<PreviewRow> {
-    let items: Vec<PreviewRow> = rows
-        .iter()
-        .map(|row| preview_row(&row.name, &row.tags, &row.reason, row.status, row.checked))
-        .collect();
-    ModelRc::new(VecModel::from(items))
+/// The room for a person's 标签 in 批量导入's table, and the room between two.
+const ROW_TAG_ROOM: f32 = 88.0;
+const ROW_TAG_GAP: f32 = 4.0;
+
+/// The 标签 there is room for in one row of 批量导入: whole ones, then "+2" (off) for the rest. The first always
+/// shows, shortened when it is too long.
+pub fn row_chips(tags: &[String]) -> Vec<(String, bool)> {
+    let fits = |shown: usize| {
+        let pills: f32 = tags[..shown].iter().map(|tag| pill_width(tag) + ROW_TAG_GAP).sum();
+        let more = if shown < tags.len() { text_width(&format!("+{}", tags.len() - shown), 12.0) } else { -ROW_TAG_GAP };
+        pills + more <= ROW_TAG_ROOM
+    };
+    let shown = (1..=tags.len()).rev().find(|&shown| fits(shown)).unwrap_or(tags.len().min(1));
+    let mut chips: Vec<(String, bool)> = tags[..shown].iter().map(|tag| (tag.clone(), true)).collect();
+    let more = (shown < tags.len()).then(|| format!("+{}", tags.len() - shown));
+    if shown == 1 && !fits(1) {
+        let room = ROW_TAG_ROOM - more.as_ref().map_or(0.0, |more| text_width(more, 12.0) + ROW_TAG_GAP);
+        let mut short = tags[0].clone();
+        while short.pop().is_some() && pill_width(&short) + 12.0 > room {}
+        chips[0].0 = format!("{short}…");
+    }
+    chips.extend(more.map(|more| (more, false)));
+    chips
+}
+
+/// One person in 批量导入's table.
+pub fn import_row(row: &ImportRow) -> PreviewRow {
+    let mut shown = preview_row(&row.name, &[], &row.reason, row.status, row.checked);
+    shown.tags = chips_model(&row_chips(&row.tags));
+    shown
+}
+
+/// Whether a row of 批量导入 can be ticked: not a player on 嘉宾 already, who is on one list only.
+pub fn can_tick(row: &ImportRow) -> bool {
+    row.status != Status::Elsewhere
+}
+
+/// How many of the paste have each status, those with nobody left out.
+pub fn kind_counts(rows: &[ImportRow]) -> Vec<(&'static str, usize)> {
+    [Status::New, Status::Merge, Status::Same, Status::Odd, Status::Elsewhere]
+        .into_iter()
+        .map(|status| (status_words(status), rows.iter().filter(|row| row.status == status).count()))
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+/// Fills 批量导入 from its rows: the table, the badges over it and the counts of its boxes.
+pub fn fill_batch(ui: &BatchAddDialog, rows: &[ImportRow]) {
+    let shown: Vec<PreviewRow> = rows.iter().map(import_row).collect();
+    ui.set_rows(ModelRc::new(VecModel::from(shown)));
+    let kinds: Vec<KindCount> =
+        kind_counts(rows).into_iter().map(|(kind, count)| KindCount { kind: kind.into(), count: count as i32 }).collect();
+    ui.set_kinds(ModelRc::new(VecModel::from(kinds)));
+    ui.set_free(rows.iter().filter(|row| can_tick(row)).count() as i32);
+    ui.set_count(checked_count(rows));
+}
+
+/// The ticks alone, in the rows already shown: the table keeps its place.
+pub fn fill_ticks(ui: &BatchAddDialog, rows: &[ImportRow]) {
+    let shown = ui.get_rows();
+    for (index, row) in rows.iter().enumerate() {
+        if let Some(mut old) = shown.row_data(index).filter(|old| old.checked != row.checked) {
+            old.checked = row.checked;
+            shown.set_row_data(index, old);
+        }
+    }
+    ui.set_count(checked_count(rows));
 }
 
 /// The count on 批量导入's button: the rows still checked.

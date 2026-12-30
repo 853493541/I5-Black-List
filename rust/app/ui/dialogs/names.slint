@@ -1,5 +1,4 @@
-// The 黑名单 dialogs: AddNameDialog (添加 / 编辑), BatchAddDialog (批量导入),
-// TagSuggestDialog (确认导入), and ConfirmDialog (清空黑名单 and every other "are you sure").
+// The 黑名单 dialogs: AddNameDialog (添加 / 编辑), TagSuggestDialog (确认导入, after batch.slint's 批量导入), and ConfirmDialog (清空黑名单 and every other "are you sure").
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
@@ -187,68 +186,6 @@ export component AddNameDialog inherits Stage {
             if allow-delete: DialogButton { label: "删除"; kind: "danger"; p: root.p; t: root.t; clicked => { root.delete(); } }
             Spread { }
             DialogButton { label: allow-delete ? "保存" : "添加"; kind: "primary"; p: root.p; t: root.t; clicked => { root.save(); } }
-        }
-    }
-}
-
-// 批量导入: paste a list, see what each person does to the list, import the ones left checked.
-export component BatchAddDialog inherits Stage {
-    // Here as well as on Stage: set only on Stage, the window came up with its frame (CI run 44500120089).
-    no-frame: true;
-    in-out property <string> text;
-    in property <[PreviewRow]> rows;
-    in property <string> error;
-    in property <int> count;
-    out property <length> card-height: card.preferred-height;
-    out property <length> card-width: card.width;
-    callback closed();
-    callback edited(string);
-    callback toggled(int);
-    callback import();
-    title: "批量导入";
-    forward-focus: paste-box;
-    card := DialogCard {
-        width: 680px;
-        height: self.preferred-height;
-        x: (root.width - self.width) / 2 + Modal.nudge;
-        y: max(0px, (root.height - self.height) / 2);
-        title: "批量导入";
-        p: root.p;
-        close => { root.closed(); }
-        DialogBody {
-            paste-box := TextBox {
-                height: 120px;
-                lines: true;
-                placeholder: "名字（原因），一行一个";
-                text <=> root.text;
-                p: root.p;
-                t: root.t;
-                edited(text) => { root.edited(text); }
-            }
-            if rows.length > 0: PreviewTable {
-                height: 240px;
-                rows: rows;
-                boxes: true;
-                status: true;
-                name-width: 160px;
-                tag-width: 110px;
-                p: root.p;
-                t: root.t;
-                toggled(index) => { root.toggled(index); }
-            }
-            if error != "": Text { text: error; font-size: 12px; color: root.p.red; }
-        }
-        DialogFooter {
-            p: root.p;
-            Spread { }
-            DialogButton {
-                label: count > 0 ? "导入 \{count} 人" : "导入";
-                kind: "primary";
-                enabled: count > 0;
-                p: root.p;
-                t: root.t;
-                clicked => { root.import(); }
-            }
         }
     }
 }

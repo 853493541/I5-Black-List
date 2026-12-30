@@ -1,0 +1,179 @@
+// 批量导入's table: everybody in the paste with a tick box, their 标签 and 原因, and what importing them does.
+
+import { Palette } from "../theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Tones, TagPill } from "frame.slint";
+import { PreviewRow } from "names.slint";
+
+// What importing a row does, as a small coloured badge.
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: text;
+    in property <Palette> p;
+    property <color> tone: kind == "新增" ? p.green : kind == "合并" ? p.blue : kind == "可能不是名字" ? p.warning
+        : kind == "已在嘉宾列表" ? p.rose : p.gray;
+    height: 22px;
+    width: words.preferred-width + 16px;
+    border-radius: 11px;
+    background: tone.with-alpha(0.12);
+    words := Text { text: root.text; font-size: 12px; font-weight: 600; color: root.tone; }
+}
+
+// A tick box: on, off, or a dash when only some are on.
+component Tick inherits VerticalLayout {
+    in property <bool> on;
+    in property <bool> some;
+    in property <bool> locked;
+    in property <Palette> p;
+    in property <Tones> t;
+    alignment: center;
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: on || some ? p.accent : t.field-line;
+        background: on || some ? p.accent : p.surface;
+        opacity: locked ? 0.4 : 1;
+        if on: Text { text: "✓"; font-size: 12px; color: t.on-accent; }
+        if some && !on: Rectangle { width: 8px; height: 2px; background: t.on-accent; }
+    }
+}
+
+// Everybody in the paste, one 30 px row each. With the keys in it, ↑ ↓ move along the rows (the header's box is above
+// the first) and Space ticks the one lit.
+export component PeopleTable inherits Rectangle {
+    in property <[PreviewRow]> rows;
+    in property <int> count;
+    in property <int> free;
+    in property <Palette> p;
+    in property <Tones> t;
+    callback toggled(int);
+    callback toggled-all();
+    property <int> at: -1;
+    property <int> last: rows.length - 1;
+    changed last => { at = min(at, last); }
+    function go(to: int) {
+        at = max(-1, min(last, to));
+        if at * 30px + list.content-y < 0px {
+            list.content-y = min(0px, -at * 30px);
+        } else if (at + 1) * 30px + list.content-y > list.visible-height {
+            list.content-y = list.visible-height - (at + 1) * 30px;
+        }
+    }
+    border-width: 1px;
+    border-color: keys.has-focus ? p.accent-line : p.border;
+    border-radius: 6px;
+    background: p.surface;
+    clip: true;
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+            if event.text == Key.UpArrow { go(at - 1); return accept; }
+            if event.text == Key.DownArrow { go(at + 1); return accept; }
+            if event.text == Key.PageUp { go(at - 8); return accept; }
+            if event.text == Key.PageDown { go(at + 8); return accept; }
+            if event.text == Key.Home { go(-1); return accept; }
+            if event.text == Key.End { go(last); return accept; }
+            if event.text == " " {
+                if at < 0 { root.toggled-all(); } else { root.toggled(at); }
+                return accept;
+            }
+            reject
+        }
+    }
+    VerticalLayout {
+        padding: 1px;
+        Rectangle {
+            height: 30px;
+            background: keys.has-focus && at < 0 ? p.hover : p.bg;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                Tick { on: count > 0 && count == free; some: count > 0; locked: free == 0; p: root.p; t: root.t; }
+                Text {
+                    width: 96px;
+                    text: "名字  \{count}/\{rows.length}";
+                    // Smaller for "3000/3000", which would touch the next column.
+                    font-size: rows.length > 999 ? 12px : 13px;
+                    color: p.muted;
+                    vertical-alignment: center;
+                }
+                Text { width: 88px; text: "标签"; font-size: 13px; color: p.muted; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: "原因"; font-size: 13px; color: p.muted; vertical-alignment: center; }
+                Text { width: 92px; text: "结果"; font-size: 13px; color: p.muted; vertical-alignment: center; }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }
+            TouchArea {
+                width: 34px;
+                x: 0;
+                accessible-role: checkbox;
+                accessible-label: "全选";
+                accessible-checkable: true;
+                accessible-checked: count > 0 && count == free;
+                accessible-enabled: free > 0;
+                accessible-action-default => { root.toggled-all(); }
+                enabled: free > 0;
+                clicked => { root.toggled-all(); }
+            }
+        }
+        list := ListView {
+            for row[i] in rows: Rectangle {
+                height: 30px;
+                background: touch.has-hover || (keys.has-focus && at == i) ? p.hover
+                    : Math.mod(i, 2) == 1 ? p.bg.with-alpha(0.5) : transparent;
+                property <float> fade: row.checked ? 1 : 0.5;
+                accessible-role: checkbox;
+                accessible-label: row.name + " " + row.status;
+                accessible-checkable: true;
+                accessible-checked: row.checked;
+                accessible-enabled: !row.locked;
+                accessible-action-default => { root.toggled(i); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Tick { on: row.checked; locked: row.locked; p: root.p; t: root.t; }
+                    Text {
+                        width: 96px;
+                        text: row.name;
+                        font-size: 13px;
+                        color: p.text;
+                        opacity: fade;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        width: 88px;
+                        spacing: 4px;
+                        alignment: start;
+                        opacity: fade;
+                        // The last one off is "+2", the 标签 past the ones there is room for.
+                        for chip in row.tags: VerticalLayout {
+                            alignment: center;
+                            if chip.active: TagPill { text: chip.text; p: root.p; t: root.t; }
+                            if !chip.active: Text { text: chip.text; font-size: 12px; color: p.muted; }
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: row.reason;
+                        font-size: 13px;
+                        color: p.muted;
+                        opacity: fade;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        width: 92px;
+                        alignment: start;
+                        VerticalLayout { alignment: center; Badge { text: row.status; p: root.p; } }
+                    }
+                }
+                touch := TouchArea { enabled: !row.locked; clicked => { root.toggled(i); } }
+            }
+        }
+    }
+}

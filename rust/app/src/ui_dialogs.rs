@@ -14,7 +14,10 @@ use slint::{ComponentHandle, PlatformError};
 use crate::dialogs::{models, DialogAction};
 use crate::guestedit::dialogs::{self as edit, GuestFields, ManagerState, Person};
 use crate::ui_events::{Bus, UiEvent};
-use crate::{AddNameDialog, BatchAddDialog, FlowReportDialog, GameWordsDialog, GuideDialog, PictureGuideDialog, TagSuggestDialog};
+use crate::{AddNameDialog, FlowReportDialog, GameWordsDialog, GuideDialog, PictureGuideDialog, TagSuggestDialog};
+
+mod batch;
+pub use batch::{batch, tick, Picked};
 
 /// The width 添加's tag chips wrap in (as the dialogs' own pictures use).
 const NAME_TAG_ROOM: f32 = 392.0;
@@ -443,100 +446,6 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
         (name, ticked_ways.borrow().clone(), ui.get_detail().to_string()) != before
     });
     opened(ui, About::Name(edit))
-}
-
-fn checked(rows: &[ImportRow]) -> Vec<Record> {
-    rows.iter().filter(|row| row.checked).map(|row| (row.name.clone(), row.tags.clone(), row.reason.clone(), row.target)).collect()
-}
-
-/// 批量导入's ticks set by hand, by the name's comparison form: they stay as the paste is edited.
-pub type Picked = Rc<RefCell<std::collections::HashMap<String, bool>>>;
-
-/// 批量导入: the paste read as it is typed; 导入 sends the rows left ticked. A row ticked or unticked by hand stays so
-/// while the text changes around it.
-pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformError> {
-    let ui = BatchAddDialog::new()?;
-    let rows = Rc::new(RefCell::new(Vec::new()));
-    let picked: Picked = Rc::default();
-    let paste = Rc::new(RefCell::new(text.to_string()));
-    let entries: Vec<data::import::Entry> =
-        store.entries.iter().map(|entry| {
-            let tags: Vec<&str> = entry.tags.iter().map(String::as_str).collect();
-            data::import::Entry::new(&entry.name, &entry.reason, &tags)
-        }).collect();
-    let elsewhere: Vec<data::import::Entry> = store.likes.iter().map(|like| data::import::Entry::new(&like.name, "", &[])).collect();
-    let catalog = store.tag_catalog();
-    let show = {
-        let (weak, rows, picked) = (ui.as_weak(), rows.clone(), picked.clone());
-        let timed = std::cell::Cell::new(false);
-        Rc::new(move |text: &str| {
-            let began = std::time::Instant::now();
-            let mut planned = data::import::plan_import(text, &entries, &catalog, &elsewhere);
-            let took = began.elapsed().as_secs_f64() * 1000.0;
-            // The first read of a paste, and any slow one after an edit, in the log with how long it took.
-            if (!timed.replace(true) && !text.trim().is_empty()) || took >= 200.0 {
-                note(format!("批量导入: read {} rows against {} names in {took:.0} ms.", planned.len(), entries.len()));
-            }
-            for row in &mut planned {
-                if let Some(&on) = picked.borrow().get(&common::text::fold(&row.name)) {
-                    row.checked = on;
-                }
-            }
-            *rows.borrow_mut() = planned;
-            if let Some(ui) = weak.upgrade() {
-                let rows = rows.borrow();
-                ui.set_rows(models::preview_rows(&rows));
-                ui.set_count(models::checked_count(&rows));
-                ui.set_error(if rows.is_empty() && !text.trim().is_empty() { "没有读到名字" } else { "" }.into());
-            }
-        })
-    };
-    ui.set_text(text.into());
-    show(text);
-    let (again, typed) = (show.clone(), paste.clone());
-    ui.on_edited(move |text| {
-        *typed.borrow_mut() = text.to_string();
-        again(&text)
-    });
-    let (weak, held, hand) = (ui.as_weak(), rows.clone(), picked.clone());
-    ui.on_toggled(move |row| {
-        if let Some(row) = held.borrow_mut().get_mut(row.max(0) as usize) {
-            // On 嘉宾 already: a player is on one list, so the row stays off.
-            if row.status == data::import::Status::Elsewhere {
-                return;
-            }
-            row.checked = !row.checked;
-            hand.borrow_mut().insert(common::text::fold(&row.name), row.checked);
-        }
-        if let Some(ui) = weak.upgrade() {
-            ui.set_rows(models::preview_rows(&held.borrow()));
-            ui.set_count(models::checked_count(&held.borrow()));
-        }
-    });
-    let (held, bus_import) = (rows.clone(), bus.clone());
-    ui.on_import(move || bus_import.send(UiEvent::Dialog(DialogAction::ImportChecked(checked(&held.borrow())))));
-    ui.on_closed(send(bus, DialogAction::Closed));
-    // Anything pasted.
-    let pasted = paste.clone();
-    crate::modal::ways_out(&ui, send(bus, DialogAction::Closed), move || !pasted.borrow().trim().is_empty());
-    opened(ui, About::Batch(rows, paste, picked))
-}
-
-/// 批量导入 opened again on its own paste: the ticks as they were (a row per line, in order; extra ticks are left).
-pub fn tick(opened: &Opened, ticks: &[bool]) {
-    let (About::Batch(rows, _, picked), Some(ui)) = (&opened.about, opened.dialog::<BatchAddDialog>()) else { return };
-    let mut rows = rows.borrow_mut();
-    if rows.len() != ticks.len() {
-        return;
-    }
-    for (row, on) in rows.iter_mut().zip(ticks) {
-        if row.checked != *on {
-            picked.borrow_mut().insert(common::text::fold(&row.name), *on);
-        }
-        row.checked = *on;
-    }
-    ui.set_rows(models::preview_rows(&rows));
-    ui.set_count(models::checked_count(&rows));
 }
 
 /// The suggestions for `records`, or None when there are none (import at once).

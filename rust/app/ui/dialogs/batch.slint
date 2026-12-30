@@ -1,0 +1,301 @@
+// BatchAddDialog (批量导入): a big paste area with how to write the list beside it; once there is text, the paste kept
+// small on the left and every person on the right with what importing them does. src/ui_dialogs/batch.rs fills it.
+
+import { Palette } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Stage, Tones, DialogCard, DialogBody, DialogFooter, DialogButton, Spread } from "frame.slint";
+import { Modal } from "modal.slint";
+import { PreviewRow } from "names.slint";
+import { Badge, PeopleTable } from "batch_table.slint";
+
+// How many people of the paste have one status, for the badges over the table.
+export struct KindCount { kind: string, count: int }
+
+// 1 粘贴名单, 2 核对每个人, 3 选标签并导入 (确认导入): the step shown in the accent.
+component Steps inherits HorizontalLayout {
+    in property <int> at;
+    in property <Palette> p;
+    spacing: 8px;
+    alignment: start;
+    for step[i] in ["粘贴名单", "核对每个人", "选标签并导入"]: HorizontalLayout {
+        spacing: 8px;
+        if i > 0: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 28px; height: 1px; background: root.p.border; }
+        }
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: i + 1 == root.at ? root.p.accent : i + 1 < root.at ? root.p.accent-wash : root.p.surface;
+            border-width: i + 1 > root.at ? 1px : 0px;
+            border-color: root.p.border;
+            Text {
+                text: i + 1 < root.at ? "✓" : "\{i + 1}";
+                font-size: 11px;
+                font-weight: 700;
+                color: i + 1 == root.at ? root.p.on-accent : i + 1 < root.at ? root.p.accent : root.p.muted;
+            }
+        }
+        Text {
+            text: step;
+            font-size: 13px;
+            font-weight: i + 1 == root.at ? 600 : 400;
+            color: i + 1 == root.at ? root.p.text : root.p.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The paste itself, one text field in both looks, so the keys and the cursor stay in it as the look changes.
+component PasteBox inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <bool> big;
+    in property <Palette> p;
+    in property <Tones> t;
+    // Nothing typed yet, not even letters an input method still holds.
+    out property <bool> blank: input.text == "" && input.preedit-text == "";
+    property <length> cursor-y;
+    callback edited(string);
+    // Text put in as a paste into the empty box does: the cursor at its end.
+    public function put(words: string) {
+        if words != "" {
+            input.text = words;
+            input.set-selection-offsets(2147483647, 2147483647);
+            root.edited(words);
+        }
+        input.focus();
+    }
+    function follow() {
+        if cursor-y + scroll.content-y < 0px {
+            scroll.content-y = -cursor-y;
+        } else if cursor-y + 20px + scroll.content-y > scroll.visible-height {
+            scroll.content-y = min(0px, scroll.visible-height - cursor-y - 20px);
+        }
+    }
+    forward-focus: input;
+    border-radius: big ? 10px : 6px;
+    border-width: big ? 1.5px : 1px;
+    border-color: big ? p.accent-line.with-alpha(0.55) : input.has-focus ? p.accent : t.field-line;
+    background: big ? p.accent-wash.with-alpha(0.45) : p.surface;
+    scroll := ScrollView {
+        x: 11px;
+        y: 8px;
+        width: parent.width - 13px;
+        height: parent.height - 16px;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, input.preferred-height);
+        input := TextInput {
+            accessible-label: "名单";
+            accessible-placeholder-text: "把名单粘贴到这里";
+            width: scroll.visible-width - 8px;
+            height: max(scroll.visible-height, self.preferred-height);
+            font-size: 13px;
+            color: p.text;
+            single-line: false;
+            wrap: word-wrap;
+            page-height: scroll.visible-height;
+            selection-background-color: p.selected;
+            selection-foreground-color: p.text;
+            cursor-position-changed(at) => { root.cursor-y = at.y; root.follow(); }
+            edited => { root.edited(self.text); }
+        }
+    }
+}
+
+// Over the empty paste area: the keys, what to do, and the clipboard button. Clicks beside the button reach the box.
+component PasteHint inherits VerticalLayout {
+    in property <string> note;
+    in property <Palette> p;
+    in property <Tones> t;
+    callback paste();
+    alignment: center;
+    spacing: 10px;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        for key in ["Ctrl", "+", "V"]: Rectangle {
+            width: key == "+" ? 14px : key == "V" ? 40px : 58px;
+            height: 40px;
+            border-radius: 8px;
+            background: key == "+" ? transparent : p.surface;
+            border-width: key == "+" ? 0px : 1px;
+            border-color: p.border;
+            drop-shadow-offset-y: key == "+" ? 0px : 2px;
+            drop-shadow-color: p.accent-line.with-alpha(0.25);
+            Text {
+                text: key;
+                font-size: key == "+" ? 16px : 15px;
+                font-weight: 600;
+                color: key == "+" ? p.muted : p.accent;
+            }
+        }
+    }
+    Text { text: "把名单粘贴到这里"; font-size: 17px; font-weight: 600; color: p.text; horizontal-alignment: center; }
+    Text { text: "一次几百人也很快，贴完马上能看到每个人的结果"; font-size: 13px; color: p.muted; horizontal-alignment: center; }
+    HorizontalLayout {
+        alignment: center;
+        padding-top: 4px;
+        DialogButton { label: "从剪贴板粘贴"; tabbed: true; p: root.p; t: root.t; clicked => { root.paste(); } }
+    }
+    // Its room is kept, so nothing moves when it says something.
+    Text { height: 18px; text: note; font-size: 12px; color: p.red; horizontal-alignment: center; }
+}
+
+// 怎么写: a list as it can be written, and what each mark will mean.
+component HowTo inherits Rectangle {
+    in property <Palette> p;
+    border-radius: 10px;
+    background: p.bg;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 7px;
+        Text { text: "怎么写"; font-size: 14px; font-weight: 600; color: p.text; }
+        Rectangle {
+            height: 76px;
+            border-radius: 6px;
+            background: p.surface;
+            border-width: 1px;
+            border-color: p.border;
+            VerticalLayout {
+                padding-left: 10px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 2px;
+                for line in ["示例坏人（开挂）", "路过的猫（骂人，挂机）", "摸鱼大师"]: Text {
+                    text: line;
+                    font-size: 13px;
+                    color: p.text;
+                }
+            }
+        }
+        Text { text: "一行一个人，原因写在括号里，可以不写"; font-size: 12px; color: p.muted; wrap: word-wrap; }
+        Text { text: "贴进来后，每个人会标出"; font-size: 14px; font-weight: 600; color: p.text; }
+        for item in [
+            { k: "新增", v: "黑名单里还没有" },
+            { k: "合并", v: "已经有，补上新原因" },
+            { k: "已在黑名单", v: "一模一样，不用再加" },
+            { k: "可能不是名字", v: "看一眼再决定" },
+        ]: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Badge { text: item.k; p: root.p; }
+            Text { text: item.v; font-size: 12px; color: p.muted; vertical-alignment: center; }
+        }
+    }
+}
+
+// 批量导入: paste a list, see what each person does to the list, import the ones left checked.
+export component BatchAddDialog inherits Stage {
+    // Here as well as on Stage: set only on Stage, the window came up with its frame (CI run 44500120089).
+    no-frame: true;
+    in-out property <string> text;
+    in property <[PreviewRow]> rows;
+    in property <string> error;
+    // Why 从剪贴板粘贴 put nothing in.
+    in property <string> note;
+    // The people ticked, and those who can be ticked.
+    in property <int> count;
+    in property <int> free;
+    in property <[KindCount]> kinds;
+    out property <length> card-height: card.preferred-height;
+    out property <length> card-width: card.width;
+    callback closed();
+    callback edited(string);
+    callback toggled(int);
+    callback toggled-all();
+    callback import();
+    // The clipboard's text, or "" (and a note) when it has none.
+    callback clipboard() -> string;
+    property <bool> filled: text != "";
+    title: "批量导入";
+    forward-focus: paste-box;
+    card := DialogCard {
+        width: 760px;
+        height: self.preferred-height;
+        x: (root.width - self.width) / 2 + Modal.nudge;
+        y: max(0px, (root.height - self.height) / 2);
+        title: "批量导入";
+        p: root.p;
+        close => { root.closed(); }
+        DialogBody {
+            spacing: 14px;
+            Steps { at: root.filled ? 2 : 1; p: root.p; }
+            // Both looks take the same room, so the card never changes its size.
+            Rectangle {
+                height: 316px;
+                if filled: HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    height: 22px;
+                    spacing: 8px;
+                    alignment: start;
+                    if error != "": Text { text: error; font-size: 13px; color: root.p.red; vertical-alignment: center; }
+                    if rows.length > 0: Text {
+                        text: "共 \{rows.length} 人";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: root.p.text;
+                        vertical-alignment: center;
+                    }
+                    if rows.length > 0: Rectangle { width: 4px; }
+                    for item in kinds: Badge { text: "\{item.kind} \{item.count}"; kind: item.kind; p: root.p; }
+                }
+                paste-box := PasteBox {
+                    x: 0;
+                    y: filled ? 36px : 0px;
+                    width: filled ? 210px : parent.width - 286px;
+                    height: filled ? 280px : 316px;
+                    big: !filled;
+                    text <=> root.text;
+                    p: root.p;
+                    t: root.t;
+                    edited(text) => { root.edited(text); }
+                }
+                if paste-box.blank: PasteHint {
+                    x: 0;
+                    y: 0;
+                    width: parent.width - 286px;
+                    height: 316px;
+                    note: root.note;
+                    p: root.p;
+                    t: root.t;
+                    paste => { paste-box.put(root.clipboard()); }
+                }
+                if !filled: HowTo { x: parent.width - 270px; y: 0; width: 270px; height: 316px; p: root.p; }
+                if filled: PeopleTable {
+                    x: 226px;
+                    y: 36px;
+                    width: parent.width - 226px;
+                    height: 280px;
+                    rows: rows;
+                    count: count;
+                    free: free;
+                    p: root.p;
+                    t: root.t;
+                    toggled(index) => { root.toggled(index); }
+                    toggled-all => { root.toggled-all(); }
+                }
+            }
+        }
+        DialogFooter {
+            p: root.p;
+            Text {
+                text: rows.length > 0 ? "导入后下一步可以给他们加标签" : "还没有名字";
+                font-size: 12px;
+                color: root.p.muted;
+                vertical-alignment: center;
+            }
+            Spread { }
+            DialogButton {
+                label: count > 0 ? "导入 \{count} 人" : "导入";
+                kind: "primary";
+                enabled: count > 0;
+                tabbed: true;
+                p: root.p;
+                t: root.t;
+                clicked => { root.import(); }
+            }
+        }
+    }
+}

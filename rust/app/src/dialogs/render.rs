@@ -118,15 +118,52 @@ fn add_name(edit: bool, tall: bool) -> f32 {
     draw(&ui, ui.get_card_height(), name)
 }
 
-fn batch(rows: &[ImportRow], name: &str) -> f32 {
+fn batch(text: &str, rows: &[ImportRow], name: &str, dark: bool) -> f32 {
     let ui = BatchAddDialog::new().expect("built");
-    ui.set_text("示例坏人（炸房，开局就退）\n路过的捣蛋鬼 场外\n心动星星".into());
-    ui.set_rows(models::preview_rows(rows));
-    ui.set_count(models::checked_count(rows));
-    if rows.is_empty() {
+    ui.global::<Modal>().set_dark(dark);
+    ui.set_text(text.into());
+    models::fill_batch(&ui, rows);
+    if rows.is_empty() && !text.is_empty() {
         ui.set_error("没有读到名字".into());
     }
-    draw(&ui, ui.get_card_height(), name)
+    let name = if dark { format!("{name}-dark") } else { name.to_string() };
+    // Shown once first: the parts under `if` count in the card's height only once they are made.
+    ui.show().expect("shown");
+    let card = ui.get_card_height();
+    ui.hide().expect("hidden");
+    draw(&ui, card, &name)
+}
+
+/// 批量导入 in every look, light and dark: empty, a list pasted, a long one, and one with no names in it.
+fn batches() -> Vec<(&'static str, f32)> {
+    let some = [
+        row("示例坏人", &["开挂"], "第三局开挂", Status::New),
+        row("路过的猫", &["骂人", "挂机"], "公屏骂人", Status::New),
+        row("摸鱼大师", &["挂机"], "整局挂机", Status::Merge),
+        row("一只团子", &[], "送人头", Status::New),
+        row("柠檬汽水", &[], "", Status::New),
+        row("夏天的风", &["开挂"], "开挂", Status::Same),
+        row("20261016", &[], "", Status::Odd),
+        row("心动小鹿", &[], "", Status::Elsewhere),
+    ];
+    let pasted = "示例坏人（第三局开挂）\n路过的猫（公屏骂人，挂机）\n摸鱼大师（整局挂机）\n一只团子（送人头）\n柠檬汽水\n\
+        夏天的风（开挂）\n20261016\n心动小鹿";
+    let kinds = [Status::New, Status::Merge, Status::Same, Status::Odd, Status::Elsewhere];
+    let many: Vec<ImportRow> = (0..3000)
+        .map(|n| row(&format!("名字很长的示例坏人{n}"), &["不尊重底牌", "挂机", "场外"], "很长很长很长的一段原因", kinds[n % 5]))
+        .collect();
+    let long: String = many.iter().map(|row| format!("{}（{}）\n", row.name, row.reason)).collect();
+    [false, true]
+        .into_iter()
+        .flat_map(|dark| {
+            [
+                ("batch-empty", batch("", &[], "batch-empty", dark)),
+                ("batch", batch(pasted, &some, "batch", dark)),
+                ("batch-tall", batch(&long, &many, "batch-tall", dark)),
+                ("batch-error", batch("？？？", &[], "batch-error", dark)),
+            ]
+        })
+        .collect()
 }
 
 fn suggest(people: usize) -> f32 {
@@ -268,23 +305,8 @@ fn every_dialog_draws_and_fits_a_short_screen_with_its_buttons() {
         ("add", add_name(false, false)),
         ("edit", add_name(true, false)),
         ("add-tall", add_name(false, true)),
-        ("batch-empty", batch(&[], "batch-empty")),
     ];
-    let mut rows = vec![
-        row("示例坏人", &["炸房"], "开局就退", Status::New),
-        row("路过的捣蛋鬼", &["场外"], "", Status::Merge),
-        row("心动星星", &[], "", Status::Elsewhere),
-    ];
-    heights.push(("batch", batch(&rows, "batch")));
-    rows.extend((0..30).map(|n| {
-        row(
-            &format!("示例坏人{n}"),
-            &["挂机", "场外"],
-            "很长很长的一段原因",
-            Status::Odd,
-        )
-    }));
-    heights.push(("batch-tall", batch(&rows, "batch-tall")));
+    heights.extend(batches());
     heights.push(("suggest", suggest(2)));
     heights.push(("suggest-tall", suggest(8)));
     let confirm = ConfirmDialog::new().expect("built");
@@ -436,4 +458,26 @@ fn many_tags_scroll_in_place_and_leave_the_reason_its_room() {
     };
     assert_eq!(height(30), height(120), "more 标签 scroll, the card stays");
     assert!(height(120) - height(0) <= 3.0 * 28.0 + 2.0 * 8.0 + 40.0, "{} vs {}", height(120), height(0));
+}
+
+/// 批量导入 keeps its size whatever is pasted, so its card and buttons never move.
+#[test]
+fn batch_import_keeps_its_size_in_every_look() {
+    crate::shots::init();
+    let heights: Vec<f32> = batches().into_iter().map(|(_, height)| height).collect();
+    assert!(heights.iter().all(|height| *height == heights[0]), "{heights:?}");
+    assert!(heights[0] <= 560.0, "within the main window at its smallest: {}", heights[0]);
+}
+
+/// A row of 批量导入 shows the 标签 there is room for and counts the rest; a very long one is shortened.
+#[test]
+fn a_row_shows_the_tags_that_fit_and_counts_the_rest() {
+    let shown = |tags: &[&str]| models::row_chips(&strings(tags));
+    let on = |tag: &str| (tag.to_string(), true);
+    let more = |tag: &str| (tag.to_string(), false);
+    assert_eq!(shown(&[]), []);
+    assert_eq!(shown(&["挂机", "场外"]), [on("挂机"), on("场外")]);
+    assert_eq!(shown(&["挂机", "场外", "骂人"]), [on("挂机"), more("+2")]);
+    assert_eq!(shown(&["一个特别特别长的标签"]), [on("一个特别…")]);
+    assert_eq!(shown(&["不尊重底牌", "挂机"]), [on("不尊重…"), more("+1")]);
 }

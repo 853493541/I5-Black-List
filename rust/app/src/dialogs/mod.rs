@@ -6,7 +6,7 @@
 //! | Dialog (component) | Callbacks | Action |
 //! |---|---|---|
 //! | 添加 / 编辑 (`AddNameDialog`) | save, delete, toggled(tag), reveal, closed | `SaveName`, `DeleteName`, `Closed` |
-//! | 批量导入 (`BatchAddDialog`) | edited(text), toggled(row), import, closed | `ImportChecked` |
+//! | 批量导入 (`BatchAddDialog`) | edited(text), clipboard, toggled(row), toggled-all, import, closed | `ImportChecked` |
 //! | 确认导入 (`TagSuggestDialog`) | toggled(tag), back, import, closed | `ImportWithTags`, `BackToPaste` |
 //! | 游戏词 (`GameWordsDialog`) | add(word), remove(word), done, closed | `SetGameWords` (each change), `Closed` |
 //! | 清空黑名单 and other asks (`ConfirmDialog`) | answered(bool), closed | `Answered` |

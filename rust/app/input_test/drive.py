@@ -1187,7 +1187,8 @@ def main() -> int:
         guarded(dialog_buttons, app, "嘉宾", "添加嘉宾", set(PLAY))
         guarded(dialog_buttons, app, "嘉宾", "添加组合", set(PLAY))
         guarded(dialog_buttons, app, "黑名单", "添加", set())
-        guarded(dialog_buttons, app, "黑名单", "批量导入", set())
+        # 从剪贴板粘贴 puts in whatever 复制名字 left on the clipboard, so 导入 is left alone after it.
+        guarded(dialog_buttons, app, "黑名单", "批量导入", {"导入"})
         guarded(row_menus, app)
         guarded(guest_menus, app)
         guarded(dialog_buttons, app, "嘉宾", "场景管理", set(PLAY))

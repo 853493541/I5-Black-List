@@ -4,12 +4,22 @@ Generated from `rust/app/ui` (one row per handler). The real-input test (`drive.
 
 | file:line | event | words | does |
 |---|---|---|---|
-| ui/dialogs/frame.slint:118 | clicked |  | `root.clicked()` |
-| ui/dialogs/frame.slint:149 | clicked | close | `root.close()` |
-| ui/dialogs/frame.slint:212 | clicked |  | `input.focus()` |
-| ui/dialogs/frame.slint:234 | accepted |  | `root.accepted()` |
-| ui/dialogs/frame.slint:235 | edited |  | `root.edited(self.text)` |
-| ui/dialogs/frame.slint:266 | clicked |  | `root.toggled(root.text)` |
+| ui/dialogs/batch.slint:101 | edited |  | `root.edited(self.text)` |
+| ui/dialogs/batch.slint:139 | clicked | 从剪贴板粘贴 | `root.paste()` |
+| ui/dialogs/batch.slint:220 | close |  | `root.closed()` |
+| ui/dialogs/batch.slint:253 | edited |  | `root.edited(text)` |
+| ui/dialogs/batch.slint:263 | paste |  | `paste-box.put(root.clipboard())` |
+| ui/dialogs/batch.slint:276 | toggled |  | `root.toggled(index)` |
+| ui/dialogs/batch.slint:277 | toggled-all |  | `root.toggled-all()` |
+| ui/dialogs/batch.slint:297 | clicked | 导入 | `root.import()` |
+| ui/dialogs/batch_table.slint:119 | clicked | 全选 | `root.toggled-all()` |
+| ui/dialogs/batch_table.slint:175 | clicked |  | `root.toggled(i)` |
+| ui/dialogs/frame.slint:144 | clicked |  | `root.clicked()` |
+| ui/dialogs/frame.slint:197 | clicked | close | `root.close()` |
+| ui/dialogs/frame.slint:262 | clicked |  | `input.focus()` |
+| ui/dialogs/frame.slint:284 | accepted |  | `root.accepted()` |
+| ui/dialogs/frame.slint:285 | edited |  | `root.edited(self.text)` |
+| ui/dialogs/frame.slint:316 | clicked |  | `root.toggled(root.text)` |
 | ui/dialogs/info.slint:27 | close |  | `root.closed()` |
 | ui/dialogs/info.slint:38 | clicked | 不同意 | `root.answered(false)` |
 | ui/dialogs/info.slint:39 | clicked | 不同意 | `root.answered(true)` |
@@ -21,26 +31,22 @@ Generated from `rust/app/ui` (one row per handler). The real-input test (`drive.
 | ui/dialogs/info.slint:234 | clicked | 导出日志 | `root.export-log()` |
 | ui/dialogs/info.slint:235 | clicked | 知道了 | `root.done()` |
 | ui/dialogs/names.slint:92 | clicked |  | `root.toggled(index)` |
-| ui/dialogs/names.slint:124 | close |  | `root.closed()` |
-| ui/dialogs/names.slint:137 | accepted |  | `root.save()` |
-| ui/dialogs/names.slint:138 | edited |  | `root.name-edited(text)` |
-| ui/dialogs/names.slint:144 | clicked | eye | `root.reveal()` |
-| ui/dialogs/names.slint:162 | toggled |  | `root.toggled(tag)` |
-| ui/dialogs/names.slint:175 | clicked | 删除 | `root.delete()` |
-| ui/dialogs/names.slint:177 | clicked | 删除 | `root.save()` |
-| ui/dialogs/names.slint:202 | close |  | `root.closed()` |
-| ui/dialogs/names.slint:211 | edited |  | `root.edited(text)` |
-| ui/dialogs/names.slint:222 | toggled |  | `root.toggled(index)` |
-| ui/dialogs/names.slint:235 | clicked |  | `root.import()` |
-| ui/dialogs/names.slint:261 | toggled |  | `root.toggled(tag)` |
-| ui/dialogs/names.slint:286 | close |  | `root.closed()` |
-| ui/dialogs/names.slint:291 | toggled | 点标签可以取消 | `root.toggled(tag)` |
-| ui/dialogs/names.slint:292 | toggled | 点标签可以取消 | `root.toggled(tag)` |
-| ui/dialogs/names.slint:307 | clicked | 返回 | `root.back()` |
-| ui/dialogs/names.slint:308 | clicked | 导入 | `root.import()` |
-| ui/dialogs/names.slint:332 | close |  | `root.closed()` |
-| ui/dialogs/names.slint:339 | clicked |  | `root.answered(false)` |
-| ui/dialogs/names.slint:340 | clicked |  | `root.answered(true)` |
+| ui/dialogs/names.slint:127 | close |  | `root.closed()` |
+| ui/dialogs/names.slint:140 | accepted |  | `root.save()` |
+| ui/dialogs/names.slint:141 | edited |  | `root.name-edited(text)` |
+| ui/dialogs/names.slint:147 | clicked | eye | `root.reveal()` |
+| ui/dialogs/names.slint:172 | toggled |  | `root.toggled(tag)` |
+| ui/dialogs/names.slint:186 | clicked | 删除 | `root.delete()` |
+| ui/dialogs/names.slint:188 | clicked | 保存 / 添加 | `root.save()` |
+| ui/dialogs/names.slint:213 | toggled |  | `root.toggled(tag)` |
+| ui/dialogs/names.slint:240 | close |  | `root.closed()` |
+| ui/dialogs/names.slint:245 | toggled | 新标签 | `root.toggled(tag)` |
+| ui/dialogs/names.slint:246 | toggled | 已有标签 | `root.toggled(tag)` |
+| ui/dialogs/names.slint:261 | clicked | 返回 | `root.back()` |
+| ui/dialogs/names.slint:262 | clicked | 导入 | `root.import()` |
+| ui/dialogs/names.slint:301 | close |  | `root.closed()` |
+| ui/dialogs/names.slint:308 | clicked | 取消 | `root.answered(false)` |
+| ui/dialogs/names.slint:309 | clicked | 确定 | `root.answered(true)` |
 | ui/dialogs/sound.slint:120 | close |  | `root.closed()` |
 | ui/dialogs/sound.slint:133 | pressed |  | `root.pressed(x)` |
 | ui/dialogs/sound.slint:145 | clicked |  | `root.toggle-song()` |
