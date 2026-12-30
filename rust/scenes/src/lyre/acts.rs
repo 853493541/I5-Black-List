@@ -75,16 +75,25 @@ pub fn pose(t: f64, which: usize, play: Play) -> Pose {
     let blinks: [f64; 3] = [[1.15, 2.35, 3.70], [2.05, 2.95, 3.78], [1.55, 2.95, 3.62]][which];
     let shut = blinks.iter().enumerate().map(|(i, w)| {
         let x = t - w - 0.18 * own(i as u32);
-        smooth(0.0, 0.05, x) * (1.0 - smooth(0.10, 0.17, x))
+        smooth(0.0, 0.07, x) * (1.0 - smooth(0.11, 0.20, x))
     });
     // At the climax they shut their eyes for joy.
-    let glad = smooth(0.0, 0.05, t - PEAK - 0.04) * (1.0 - smooth(0.42, 0.5, t - PEAK - 0.04)) * f64::from(u8::from(which != LILY));
+    let glad =
+        smooth(0.0, 0.05, t - PEAK - 0.04) * (1.0 - smooth(0.42, 0.5, t - PEAK - 0.04)) * f64::from(u8::from(which != LILY));
     let shut = shut.fold(glad, f64::max);
     let start = [0.0, 0.35, 0.7][which] + 0.5 * own(3);
     let b = breath(t / BREATH + start);
     let (hopper, when) = small_hop(seed);
     // The hopper seen from each bird; the flyer coming in; the lyre at the climax.
-    let toward = |other: usize| if other == which { 0.0 } else if other > which || which == LILY { 1.0 } else { -1.0 };
+    let toward = |other: usize| {
+        if other == which {
+            0.0
+        } else if other > which || which == LILY {
+            1.0
+        } else {
+            -1.0
+        }
+    };
     let marks: [(f64, f64); 6] = match which {
         PERCHED => [(0.95, 0.9), (1.9, 0.0), (2.25, -0.9), (when + 0.1, toward(hopper) * 0.9), (3.6, -0.5), (PEAK, 0.7)],
         FLYER => [(1.9, -0.9), (2.3, 0.6), (2.5, 0.1), (when + 0.1, toward(hopper) * 0.9), (3.6, 0.5), (PEAK, -0.6)],
@@ -145,7 +154,8 @@ pub fn flight(t: f64) -> (f64, Wings, f64) {
     let landed = dip(t - FLY.1, 0.07, 0.34);
     let folded = REST + 10.0 * landed;
     let flying = STROKE * (down * (1.0 - 0.45 * brake));
-    let mut w = Wings { down: folded + (flying - folded) * air, reach: REST_REACH + (1.0 - REST_REACH) * air, trail: trail * air };
+    let mut w =
+        Wings { down: folded + (flying - folded) * air, reach: REST_REACH + (1.0 - REST_REACH) * air, trail: trail * air };
     w.down += (STROKE * 0.75 * jd - 8.0 - w.down) * joy;
     w.reach += (1.0 - w.reach) * joy;
     w.trail += jt * joy * 0.8;

@@ -48,7 +48,11 @@ fn main() -> Result<(), String> {
             })
             .collect();
         spent.sort_by(f64::total_cmp);
-        println!("{name} frame (build + draw + wait): median {:.1} ms, worst {:.1} ms", spent[spent.len() / 2], spent[spent.len() - 1]);
+        println!(
+            "{name} frame (build + draw + wait): median {:.1} ms, worst {:.1} ms",
+            spent[spent.len() / 2],
+            spent[spent.len() - 1]
+        );
     }
     Ok(())
 }

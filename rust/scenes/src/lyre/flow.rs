@@ -63,8 +63,14 @@ pub fn air_parts(g: &Geo) -> Vec<[f64; 4]> {
     let (w, h, u) = (g.width, g.height, g.u);
     let [gl, _, gw, _] = g.gap;
     let (top, left, right, low) = (190.0 * u, 190.0 * u, w - 112.0 * u, h - 122.0 * u);
-    let all = [[0.0, 0.0, w, top], [0.0, top, left, h], [right, top, w, h], [left, low, gl.min(right), h], [(gl + gw).max(left), low, right, h],
-               [left, top, 372.0 * u, 274.0 * u]];
+    let all = [
+        [0.0, 0.0, w, top],
+        [0.0, top, left, h],
+        [right, top, w, h],
+        [left, low, gl.min(right), h],
+        [(gl + gw).max(left), low, right, h],
+        [left, top, 372.0 * u, 274.0 * u],
+    ];
     all.into_iter().filter(|r| r[2] > r[0] && r[3] > r[1]).collect()
 }
 

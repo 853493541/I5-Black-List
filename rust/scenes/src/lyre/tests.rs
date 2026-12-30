@@ -2,11 +2,13 @@
 
 use super::acts::flight;
 use super::art::Art;
+use super::drift::{Kind, SLOTS};
 use super::gpu::Renderer;
-use super::paint::paint;
+use super::paint::{paint, Item};
 use super::score::{strum, PEAK};
 use super::{sprites, Geo, FLY};
 use crate::play::{Level, Play, STILL};
+use std::collections::HashMap;
 
 #[test]
 fn strings_ring_in_turn_and_the_flyer_lands() {
@@ -57,7 +59,9 @@ impl Shot {
     /// The most that shows anywhere in a part, 0..255, and where in the lobby.
     fn most_in(&self, shot: &[u8], part: Part) -> (u8, usize, usize) {
         let [x0, y0, x1, y1] = part.map(|v| v * self.w / 1920);
-        let row = |y: usize| shot[(y * self.w + x0) * 4..(y * self.w + x1) * 4].iter().enumerate().map(move |(i, b)| (*b, x0 + i / 4, y));
+        let row = |y: usize| {
+            shot[(y * self.w + x0) * 4..(y * self.w + x1) * 4].iter().enumerate().map(move |(i, b)| (*b, x0 + i / 4, y))
+        };
         let (most, x, y) = (y0..y1).flat_map(row).max().unwrap_or_default();
         (most, x * 1920 / self.w, y * 1920 / self.w)
     }
@@ -65,7 +69,8 @@ impl Shot {
 
 /// How much light a frame has, 0..255 a pixel and channel.
 fn light_of(shot: &[u8]) -> f64 {
-    shot.chunks(4).map(|p| f64::from(u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))).sum::<f64>() / (shot.len() / 4 * 3) as f64
+    shot.chunks(4).map(|p| f64::from(u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))).sum::<f64>()
+        / (shot.len() / 4 * 3) as f64
 }
 
 /// The mean of every 240-pixel square, big enough that what only moves hardly changes it: channel by channel.
@@ -143,7 +148,8 @@ fn nothing_jumps_it_peaks_with_the_tune_and_all_is_gone_at_the_end() {
             }
             seen.push(squares(&frame, 1920));
         }
-        let steps: Vec<Vec<f64>> = seen.windows(2).map(|w| w[0].iter().zip(&w[1]).map(|(a, b)| (a - b).abs()).collect()).collect();
+        let steps: Vec<Vec<f64>> =
+            seen.windows(2).map(|w| w[0].iter().zip(&w[1]).map(|(a, b)| (a - b).abs()).collect()).collect();
         // A thing that pops in or out changes its square once, much more than the frames before and after do.
         let (mut most, mut pop) = ((0.0, 0.0), (0.0, 0.0));
         for (i, s) in steps.windows(3).enumerate() {
@@ -163,6 +169,52 @@ fn nothing_jumps_it_peaks_with_the_tune_and_all_is_gone_at_the_end() {
         assert!(most.0 < 24.0, "{level:?}: a square changed by {:.1} at {:.2} s", most.0, most.1);
         assert!(pop.0 < 4.0, "{level:?}: something popped, {:.1} at {:.2} s", pop.0, pop.1);
         assert!(shot.at(5.0, play(0, level)).iter().all(|b| *b == 0), "{level:?}: something left at the end");
+    }
+}
+
+/// The pictures of a frame: which (and the how-manieth of it), how much shows (a leaf seen from its edge: little), and
+/// where its middle is.
+fn shown(art: &Art, t: f64, play: Play) -> HashMap<(usize, usize), (f64, f64, f64)> {
+    let mut out = HashMap::new();
+    for item in paint(art, t, play).items {
+        let (Item::Pic { id, m, alpha } | Item::Lit { id, m, alpha, .. } | Item::Bird { id, m, alpha, .. }) = item else {
+            continue;
+        };
+        let (w, h) = (art.store[id].w as f64 / 2.0, art.store[id].h as f64 / 2.0);
+        // The seeds adrift share one picture: which is which cannot be told.
+        if art.slots.iter().zip(&SLOTS).any(|(ids, s)| s.kind == Kind::Seed && ids[0] == id) {
+            continue;
+        }
+        // A leaf is one thing, whichever side it shows.
+        let id =
+            art.hero.iter().chain(&art.slots).chain([&art.released_leaf]).find(|ids| ids[1] == id).map_or(id, |ids| ids[0]);
+        let nth = (0..).find(|n| !out.contains_key(&(id, *n))).unwrap_or(0);
+        let thin = m[2].hypot(m[3]) / m[0].hypot(m[1]).max(1e-9);
+        out.insert((id, nth), (alpha * thin.min(1.0), m[0] * w + m[2] * h + m[4], m[1] * w + m[3] * h + m[5]));
+    }
+    out
+}
+
+/// Whatever the seed, every leaf, feather and bird comes and goes softly and moves without a leap.
+#[test]
+fn nothing_pops_in_or_out_or_leaps() {
+    let art = Art::new(Geo::sample(960.0, 540.0), 1.0).expect("pictures");
+    let none = (0.0, f64::NAN, f64::NAN);
+    for (seed, level) in SEEDS.iter().flat_map(|s| [(*s, Level::Full), (*s, Level::Light)]) {
+        let mut last = shown(&art, 0.0, play(seed, level));
+        for i in 1..=152 {
+            let t = f64::from(i) * 0.033;
+            let now = shown(&art, t, play(seed, level));
+            for key in now.keys().chain(last.keys()) {
+                let (a, b) = (last.get(key).unwrap_or(&none), now.get(key).unwrap_or(&none));
+                // A string sounds at once and an eye shuts at once: no pops.
+                let quick = [art.string, art.aura, art.birds[1], art.birds[4], art.birds[6]].contains(&key.0);
+                assert!(quick || (a.0 - b.0).abs() < 0.5, "seed {seed}, {t:.2} s: {key:?} from {a:?} to {b:?}");
+                let went = (a.1 - b.1).hypot(a.2 - b.2);
+                assert!(went.is_nan() || went < 24.0, "seed {seed}, {t:.2} s: {key:?} went {went:.0} from {a:?} to {b:?}");
+            }
+            last = now;
+        }
     }
 }
 

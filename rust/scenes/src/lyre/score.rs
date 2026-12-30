@@ -14,7 +14,11 @@ const LEAVE: (f64, f64) = (4.4, 4.96);
 
 /// A string or a light struck x seconds ago: up at once, then ringing out.
 fn struck(x: f64, up: f64, fall: f64) -> f64 {
-    if x <= 0.0 { 0.0 } else { (1.0 - (-x / up).exp()) * (-x * fall).exp() }
+    if x <= 0.0 {
+        0.0
+    } else {
+        (1.0 - (-x / up).exp()) * (-x * fall).exp()
+    }
 }
 
 /// How bright each string is t seconds in.
@@ -22,10 +26,14 @@ pub fn strum(t: f64) -> [f64; 7] {
     let mut out = [0.0; 7];
     for (i, o) in out.iter_mut().enumerate() {
         let strummed: f64 = STRUMS.iter().map(|(when, step, k)| k * struck(t - when - i as f64 * step, 0.025, 3.2)).sum();
-        let plucked: f64 = PLUCKS.iter().filter(|(_, at)| at.abs_diff(i) < 2).map(|(when, at)| {
-            let near = if *at == i { 0.75 } else { 0.25 };
-            near * struck(t - when, 0.025, 4.5)
-        }).sum();
+        let plucked: f64 = PLUCKS
+            .iter()
+            .filter(|(_, at)| at.abs_diff(i) < 2)
+            .map(|(when, at)| {
+                let near = if *at == i { 0.75 } else { 0.25 };
+                near * struck(t - when, 0.025, 4.5)
+            })
+            .sum();
         *o = (strummed + plucked).min(1.0);
     }
     out
@@ -49,7 +57,8 @@ pub fn swell(t: f64) -> f64 {
 
 /// How far the air has come, in design points: steady, a push at each strum, a long one at the climax.
 pub fn blown(t: f64) -> f64 {
-    let push = |x: f64, a: f64| if x <= 0.0 { 0.0 } else { a * ((1.0 - (-3.2 * x).exp()) / 3.2 - (1.0 - (-19.2 * x).exp()) / 19.2) };
+    let push =
+        |x: f64, a: f64| if x <= 0.0 { 0.0 } else { a * ((1.0 - (-3.2 * x).exp()) / 3.2 - (1.0 - (-19.2 * x).exp()) / 19.2) };
     let small: f64 = STRUMS[..3].iter().map(|(when, _, k)| push(t - when, 170.0 * k)).sum();
     75.0 * t + small + push(t - PEAK, 950.0)
 }

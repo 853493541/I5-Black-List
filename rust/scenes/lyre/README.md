@@ -1,45 +1,29 @@
-# 竖琴清风 on the graphics chip
+# 竖琴清风
 
-`blacklist_detect/love_scenes/lyre.py` ported to Rust (`../src/lyre/`). The Python scene works its pictures
-out per pixel once (numpy and QPainter masks) and lays them on every frame; the port does the same:
+A jade wind blows round the frame from a lyre at the top left, carrying feathers, maple leaves and seeds; three wind
+birds sit in it. It began as a port of `blacklist_detect/love_scenes/lyre.py` and is a scene of its own since (its marks
+still are the port). Code: `../src/lyre/`.
 
-- `npr.rs`: numpy's `default_rng` (SeedSequence + PCG64), bit for bit, so the band's noise, the grain on
-  the leaves and the feathers' barbs are Python's own numbers. `pyrand.rs` (Python's `random`) seeds the
-  feathers' splits and the cecilias.
-- `img.rs`, `raster.rs`: light.py's blur, noise, relief, ramps, "over", 8-bit premultiplied pictures, and a
-  Qt-like path filler (exact across a row, 16 lines down a pixel; odd-even and winding; pens with flat,
-  square and round caps and Qt's round joins).
-- `wind.rs` (band, lit current, curls, strands, glint, stalks), `lyre_art.rs` (the lyre, its aura, a
-  ringing string), `sprites.rs` (maple, feather, cecilia, bud, seed), `birds.rs` (the cut-outs).
-- `art.rs` makes every picture for a stage (1.7 s on this CPU, release) with the gap faded out as
-  `_cut_gap` does; `paint.rs` lists one frame in lyre.py's paint order (pictures with their Qt
-  transforms, soft dots, and the clips the current and strands draw themselves in through, square by
-  square as Python's tiles do); `gpu.rs` + `lyre.wgsl` shade every pixel: bilinear sampling through the
-  inverse transform, the radial soft dot, premultiplied blending.
+- `score.rs`: the tune. The strings sound on `lyre.wav`'s onsets, small strums at 0.90, 2.24 and 3.12 s, and everything
+  builds to 4.02 s: the strings flash, a gust runs round the whole frame, leaves and feathers lift, the birds hop. The
+  scene leaves from 4.4 s.
+- `air.wgsl`: the green air and the lit current, worked out for every pixel of every frame along the way round the frame,
+  from a small tile of noise that repeats (`flow.rs`). Nothing of it is a picture.
+- `lyre.wgsl`: everything else is a picture (`art.rs`, made once by `sprites.rs`, `lyre_art.rs`, `wind.rs`, `birds.rs`)
+  with the way its surface faces beside it (`lit.rs`), so one light from the upper left falls on it however it turns, and
+  the strings light what is near. Lines draw themselves in; birds' faces turn and wings bend in the shader.
+- `drift.rs`: a place for each leaf, feather and seed, carried along the edge it is near. `acts.rs`: the birds.
+- `paint.rs` lists a frame, `gpu.rs` draws it.
 
-Pictures (1920x1080 over the sample lobby, made-up names), JPEG quality 90 of what `lyre_frames` writes as PNG:
-`side_t<t>.jpg` (Python left, Rust right, half size) and `crop_t<t>.jpg` (full size, Python left, Rust right: the lyre top, the curl and its leaves
-bottom). Remake them (from the root, then from rust/):
+`play.seed` moves the small things along the edges, turns them other ways, picks which bird hops and looks when, and
+where in the noise the wind is; 0 is the arrangement the pictures show. `play.level` Light leaves out the mist, the air's
+second layer and bends, the points of light, the glow round the strings and half of the far and near things.
 
-    QT_QPA_PLATFORM=offscreen PYTHONPATH=. python rust/scenes/lyre/py_frames.py   # py_t*.png
-    cargo run --release -p scenes --bin lyre_frames                               # rust_t*.png, side_*, crop_*
+Pictures (1920x1080 over the sample lobby, made-up names): `still_t2.7.jpg` and `still_t4.05.jpg`. Remake them from
+rust/ with `cargo run --release -p scenes --bin lyre_frames` (it writes PNGs, and prints frame times).
 
-Results on this container (Mesa llvmpipe through Vulkan, no GPU):
-
-| t | mean abs diff | pixels off by > 8 | > 32 | PSNR |
-|---|---|---|---|---|
-| 0.5 s | 0.07/255 | 0.08 % | 0.021 % | 43.5 dB |
-| 1.5 s | 0.06/255 | 0.02 % | 0.000 % | 57.4 dB |
-| 3.0 s | 0.06/255 | 0.02 % | 0.000 % | 57.4 dB |
-| 4.0 s | 0.05/255 | 0.02 % | 0.000 % | 57.4 dB |
-| 4.7 s | 0.18/255 | 0.04 % | 0.001 % | 53.5 dB |
-
-The full-size frames stay out of git (`py_frames.py` and `lyre_frames` remake them). `tests.rs` holds the floor: 42 dB at 0.5 s, 50 dB at 1.5 and 3.0 s (skipped without a Vulkan, Metal or
-DX12 adapter, or before `py_frames.py` has written the Python frames). What still differs: at 0.5 s the edge of the current as it draws itself in (Qt's
-antialiased clip against ours), and the birds' edges (Qt's smooth scaling against a triangle filter).
-
-Frame time on llvmpipe: median 49.5 ms (Python/Qt raster on the same CPU: 15.4 ms); building the list
-is 0.04 ms of it. llvmpipe shades every pixel on the CPU, so this says nothing about a GPU; measure on a PC.
+`tests.rs` holds: names, title and button clear at three sizes, both levels and nine seeds; each seed its own play and
+always the same; brightest at the climax; nothing pops or leaps; nothing left at 5.0 s; Light draws less.
 
 ## Marks and the overlay
 

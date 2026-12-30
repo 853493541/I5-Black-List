@@ -26,9 +26,13 @@ pub struct Thread {
 pub type Sprig = ((f64, f64), (f64, f64), (f64, f64), f64, f64);
 
 pub const RELEASED: [(f64, f64, f64, f64, u32); 2] = [(262.0, 66.0, -32.0, 38.0, 31), (346.0, 128.0, -12.0, 34.0, 32)];
-pub const SPRIG: [Sprig; 3] = [((60.0, 838.0), (40.0, 780.0), (72.0, 735.0), 30.0, -8.0), ((96.0, 842.0), (110.0, 790.0), (138.0, 768.0), 25.0, 14.0),
-    ((34.0, 840.0), (20.0, 805.0), (30.0, 772.0), 21.0, -24.0)];
-pub const BUDS: [Sprig; 2] = [((76.0, 840.0), (92.0, 760.0), (110.0, 722.0), 15.0, 18.0), ((48.0, 842.0), (60.0, 800.0), (160.0, 815.0), 13.0, 50.0)];
+pub const SPRIG: [Sprig; 3] = [
+    ((60.0, 838.0), (40.0, 780.0), (72.0, 735.0), 30.0, -8.0),
+    ((96.0, 842.0), (110.0, 790.0), (138.0, 768.0), 25.0, 14.0),
+    ((34.0, 840.0), (20.0, 805.0), (30.0, 772.0), 21.0, -24.0),
+];
+pub const BUDS: [Sprig; 2] =
+    [((76.0, 840.0), (92.0, 760.0), (110.0, 722.0), 15.0, 18.0), ((48.0, 842.0), (60.0, 800.0), (160.0, 815.0), 13.0, 50.0)];
 /// What is near is made at half the sharpness: it is out of focus anyway.
 pub const NEAR_SHARP: f64 = 0.5;
 
@@ -101,9 +105,32 @@ impl Art {
         let run = wind::arclen(&route);
         let nrm = wind::normals(&route);
         let mut art = Art {
-            g, scale, store: Vec::new(), beside: Vec::new(), noise: flow::noise(), way: Way::new(&g), lyre_at, pt, round: run[run.len() - 1], route, run,
-            strands: Vec::new(), strand_pics: Vec::new(), peels: Vec::new(), curls: Vec::new(), stalks: Laid::default(), lyre: 0, aura: 0, string: 0,
-            cecilia: Vec::new(), bud: Vec::new(), hero: Vec::new(), released: Vec::new(), released_leaf: [0; 2], slots: Vec::new(), birds: [0; 7],
+            g,
+            scale,
+            store: Vec::new(),
+            beside: Vec::new(),
+            noise: flow::noise(),
+            way: Way::new(&g),
+            lyre_at,
+            pt,
+            round: run[run.len() - 1],
+            route,
+            run,
+            strands: Vec::new(),
+            strand_pics: Vec::new(),
+            peels: Vec::new(),
+            curls: Vec::new(),
+            stalks: Laid::default(),
+            lyre: 0,
+            aura: 0,
+            string: 0,
+            cecilia: Vec::new(),
+            bud: Vec::new(),
+            hero: Vec::new(),
+            released: Vec::new(),
+            released_leaf: [0; 2],
+            slots: Vec::new(),
+            birds: [0; 7],
         };
         let still = super::angle(super::STILL);
         let xy = |x: f64, y: f64| g.at(x, y, false);
@@ -163,7 +190,15 @@ impl Art {
             };
             art.slots.push(ids);
         }
-        let wides = [("flyer", 47.0), ("flyer_blink", 47.0), ("wing", 47.0), ("perch", 57.0), ("perch_blink", 57.0), ("lily", 70.0), ("lily_blink", 70.0)];
+        let wides = [
+            ("flyer", 47.0),
+            ("flyer_blink", 47.0),
+            ("wing", 47.0),
+            ("perch", 57.0),
+            ("perch_blink", 57.0),
+            ("lily", 70.0),
+            ("lily_blink", 70.0),
+        ];
         for (k, (name, wide)) in wides.into_iter().enumerate() {
             let pic = birds::bird(name, wide * ss)?;
             art.birds[k] = art.add_lit(pic, if name == "wing" { 5.0 } else { 11.0 } * ss, 0.6);

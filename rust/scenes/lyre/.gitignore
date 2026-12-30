@@ -1,3 +1,3 @@
-# Made by py_frames.py and the lyre_frames bin; the JPEGs are committed.
+# Written by the lyre_frames bin; the JPEGs and the marks are committed.
 *.png
 !mark_*.png

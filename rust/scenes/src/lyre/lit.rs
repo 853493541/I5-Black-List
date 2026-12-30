@@ -44,7 +44,13 @@ pub fn along(p: &Pic, line: &[Pt], left: f64, top: f64, scale: f64) -> Pic {
     let step = (line.len() / 90).max(1);
     let pts: Vec<(f32, f32, f32)> = (0..line.len())
         .step_by(step)
-        .map(|i| (((line[i][0] - left) * scale / 2.0) as f32, ((line[i][1] - top) * scale / 2.0) as f32, i as f32 / (line.len() - 1) as f32))
+        .map(|i| {
+            (
+                ((line[i][0] - left) * scale / 2.0) as f32,
+                ((line[i][1] - top) * scale / 2.0) as f32,
+                i as f32 / (line.len() - 1) as f32,
+            )
+        })
         .collect();
     for (i, o) in px.iter_mut().enumerate() {
         if p.px[(i / w * 2).min(p.h - 1) * p.w + (i % w * 2).min(p.w - 1)][3] == 0 {

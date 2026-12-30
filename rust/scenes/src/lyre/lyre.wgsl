@@ -4,9 +4,10 @@
 
 struct Quad {
     m: vec4<f32>,     // a b c d: x' = a x + c y + e, y' = b x + d y + f
-    n: vec4<f32>,     // e f, picture width and height (a dot: centre, half width and height; a part: its box)
+    n: vec4<f32>,     // e f, picture width and height; a dot: centre, half width and height; a part: its box
     color: vec4<f32>, // a dot's color; w: opacity
-    kind: vec4<f32>,  // x: 0 picture, 1 dot, 2 part of the screen; y: pixels of room round a picture; z: gloss; w: how strongly the light shapes it
+    // x: 0 picture, 1 dot, 2 part of the screen; y: pixels of room round a picture; z: gloss; w: how firmly it is shaped
+    kind: vec4<f32>,
     extra: vec4<f32>, // a line: drawn to, light at, its power; a bird: its face's middle, reach and turn
     more: vec4<f32>,  // a bird: tilt, a wing's bend
 };

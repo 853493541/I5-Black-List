@@ -21,7 +21,8 @@ struct Quad {
 }
 
 /// The ways a quad is shaded, each with a pipeline of its own.
-const SHADES: [&str; 9] = ["fs_lobby", "fs_air", "fs_air_light", "fs_current", "fs_pic", "fs_lit", "fs_thread", "fs_bird", "fs_dot"];
+const SHADES: [&str; 9] =
+    ["fs_lobby", "fs_air", "fs_air_light", "fs_current", "fs_pic", "fs_lit", "fs_thread", "fs_bird", "fs_dot"];
 const LOBBY: usize = 0;
 const AIR: usize = 1;
 const AIR_LIGHT: usize = 2;
@@ -70,13 +71,19 @@ fn layout(device: &wgpu::Device, places: &[wgpu::BindingType]) -> wgpu::BindGrou
     let entries: Vec<_> = places
         .iter()
         .enumerate()
-        .map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty: *ty, count: None })
+        .map(|(i, ty)| wgpu::BindGroupLayoutEntry {
+            binding: i as u32,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: *ty,
+            count: None,
+        })
         .collect();
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &entries })
 }
 
 fn group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, places: Vec<wgpu::BindingResource>) -> wgpu::BindGroup {
-    let entries: Vec<_> = places.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
+    let entries: Vec<_> =
+        places.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &entries })
 }
 
@@ -90,7 +97,10 @@ impl Renderer {
     pub fn on(chip: &crate::render::Chip, width: u32, height: u32, lobby: &[u8], art: &Art) -> Result<Self, String> {
         let (device, queue, info) = (chip.device.clone(), chip.queue.clone(), chip.info.clone());
         let source = concat!(include_str!("lyre.wgsl"), include_str!("air.wgsl"));
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(source.into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
         let buffer = |ty| wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
         let picture = wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -101,19 +111,32 @@ impl Renderer {
         let quads = buffer(wgpu::BufferBindingType::Storage { read_only: true });
         let shared = layout(&device, &[buffer(wgpu::BufferBindingType::Uniform), quads, picture, picture, smooth, smooth]);
         let own = layout(&device, &[picture, picture]);
-        let places = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&shared, &own], push_constant_ranges: &[] });
+        let places = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&shared, &own],
+            push_constant_ranges: &[],
+        });
         let pipelines = SHADES
             .iter()
             .map(|shade| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(shade),
                     layout: Some(&places),
-                    vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
                     fragment: Some(wgpu::FragmentState {
                         module: &shader,
                         entry_point: Some(shade),
                         compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: FORMAT,
+                            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
                     }),
                     primitive: wgpu::PrimitiveState::default(),
                     depth_stencil: None,
@@ -126,7 +149,12 @@ impl Renderer {
         let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
         let upload = |w: u32, h: u32, bytes: &[u8]| {
             let tex = texture(&device, w, h, usage);
-            queue.write_texture(tex.as_image_copy(), bytes, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w.max(1) * 4), rows_per_image: None }, tex.size());
+            queue.write_texture(
+                tex.as_image_copy(),
+                bytes,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w.max(1) * 4), rows_per_image: None },
+                tex.size(),
+            );
             tex.create_view(&Default::default())
         };
         let upload_pic = |p: &Pic| {
@@ -144,13 +172,15 @@ impl Renderer {
                 group(&device, &own, views.map(wgpu::BindingResource::TextureView).into())
             })
             .collect();
-        let sampler = |mode| device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: mode,
-            address_mode_v: mode,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = |mode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                address_mode_u: mode,
+                address_mode_v: mode,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            })
+        };
         Ok(Self {
             pipelines,
             shared,
@@ -172,7 +202,13 @@ impl Renderer {
         let laid = |id: usize, m: &Aff, alpha: f64, room: f32, gloss: f64| {
             let [w, h] = self.sizes[id];
             let a = alpha.clamp(0.0, 1.0) as f32;
-            Quad { m: floats([m[0], m[1], m[2], m[3]]), n: [m[4] as f32, m[5] as f32, w, h], color: [0.0, 0.0, 0.0, a], kind: [0.0, room, gloss as f32, 0.0], ..Default::default() }
+            Quad {
+                m: floats([m[0], m[1], m[2], m[3]]),
+                n: [m[4] as f32, m[5] as f32, w, h],
+                color: [0.0, 0.0, 0.0, a],
+                kind: [0.0, room, gloss as f32, 0.0],
+                ..Default::default()
+            }
         };
         let part = |r: &[f64; 4]| Quad { n: floats(r.map(f64::round)), kind: [2.0, 0.0, 0.0, 0.0], ..Default::default() };
         match item {
@@ -190,12 +226,21 @@ impl Renderer {
             Item::Bird { id, m, alpha, bent } => {
                 let room = 2.0 + self.sizes[*id][0] * bent.bend.abs() as f32 * 1.5;
                 let [x, y, r] = bent.face;
-                let bends = Quad { extra: floats([x, y, r, bent.turn]), more: floats([bent.tilt, bent.bend, 0.0, 0.0]), ..laid(*id, m, *alpha, room, 0.0) };
+                let bends = Quad {
+                    extra: floats([x, y, r, bent.turn]),
+                    more: floats([bent.tilt, bent.bend, 0.0, 0.0]),
+                    ..laid(*id, m, *alpha, room, 0.0)
+                };
                 (bends, BIRD, *id)
             }
             Item::Dot { x, y, rx, ry, color, alpha } => {
                 let c = rgb(color);
-                let dot = Quad { n: floats([*x, *y, *rx, *ry]), color: [c[0], c[1], c[2], *alpha as f32], kind: [1.0, 0.0, 0.0, 0.0], ..Default::default() };
+                let dot = Quad {
+                    n: floats([*x, *y, *rx, *ry]),
+                    color: [c[0], c[1], c[2], *alpha as f32],
+                    kind: [1.0, 0.0, 0.0, 0.0],
+                    ..Default::default()
+                };
                 (dot, DOT, 0)
             }
         }
@@ -204,7 +249,8 @@ impl Renderer {
     /// Draws one frame and waits until the chip is done.
     pub fn render(&self, frame: &Frame) {
         let air = &frame.air;
-        let mut quads = vec![Quad { n: [0.0, 0.0, self.size[0], self.size[1]], kind: [2.0, 0.0, 0.0, 0.0], ..Default::default() }];
+        let mut quads =
+            vec![Quad { n: [0.0, 0.0, self.size[0], self.size[1]], kind: [2.0, 0.0, 0.0, 0.0], ..Default::default() }];
         let mut draws = Vec::new();
         if self.lobby.is_some() {
             draws.push((0, LOBBY, 0));
@@ -223,13 +269,22 @@ impl Renderer {
             floats([air.lyre[0], air.lyre[1], 0.0, 0.0]),
             floats(air.seed),
         ];
-        let buffer = |contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
+        let buffer = |contents: &[u8], usage| {
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
+        };
         let state = buffer(bytemuck::cast_slice(&state), wgpu::BufferUsages::UNIFORM);
         let quads = buffer(bytemuck::cast_slice(&quads), wgpu::BufferUsages::STORAGE);
         let view = wgpu::BindingResource::TextureView;
         let sampler = |i: usize| wgpu::BindingResource::Sampler(&self.samplers[i]);
         let lobby = self.lobby.as_ref().unwrap_or(&self.noise);
-        let places = vec![state.as_entire_binding(), quads.as_entire_binding(), view(lobby), view(&self.noise), sampler(0), sampler(1)];
+        let places = vec![
+            state.as_entire_binding(),
+            quads.as_entire_binding(),
+            view(lobby),
+            view(&self.noise),
+            sampler(0),
+            sampler(1),
+        ];
         let shared = group(&self.device, &self.shared, places);
         let view = self.target.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -239,7 +294,10 @@ impl Renderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 ..Default::default()
             });

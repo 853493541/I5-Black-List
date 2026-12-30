@@ -79,7 +79,8 @@ fn wind(p: vec2<f32>, full: bool) -> vec4<f32> {
     // The title keeps its place clear: the air above it is shallow.
     let title = 1.0 - smoothstep(205.0 * u, 450.0 * u, abs(p.x - size.x * 0.5351));
     let top = mix(190.0, 71.0, title) * u;
-    let keep = near_edge(p.x, 190.0 * u) * near_edge(away.x, 110.0 * u) * near_edge(p.y, top) * near_edge(away.y, 120.0 * u);
+    let sides = near_edge(p.x, 190.0 * u) * near_edge(away.x, 110.0 * u);
+    let keep = sides * near_edge(p.y, top) * near_edge(away.y, 120.0 * u);
     let cover = 1.0 - keep;
     // The meadow's light behind the lyre, kept off the first player's picture.
     let from_lyre = length(p - air.lyre.xy);
@@ -103,7 +104,8 @@ fn wind(p: vec2<f32>, full: bool) -> vec4<f32> {
     var wisp: f32;
     var mist = 0.0;
     if full {
-        let slow = textureSampleLevel(noise, tiled, vec2<f32>((at - come * 0.45) * 4.0 + air.seed.x, deep * 0.7 + air.seed.y), 0.0);
+        let slow_at = vec2<f32>((at - come * 0.45) * 4.0 + air.seed.x, deep * 0.7 + air.seed.y);
+        let slow = textureSampleLevel(noise, tiled, slow_at, 0.0);
         cloud = slow.g;
         let bent = deep + (cloud - 0.5) * 0.10;
         let one = textureSampleLevel(noise, tiled, vec2<f32>((at - come) * 3.0 + air.seed.y, bent + air.seed.x), 0.0);
@@ -123,8 +125,10 @@ fn wind(p: vec2<f32>, full: bool) -> vec4<f32> {
     color = mix(color, vec3<f32>(0.122, 0.541, 0.384), smoothstep(0.12, 0.42, inner));
     color = mix(color, vec3<f32>(0.310, 0.820, 0.627), smoothstep(0.36, 0.80, inner));
     let side = p / size;
-    color *= (1.0 + (0.62 * streak + 0.34 * (cloud - 0.5)) * (0.8 + 0.5 * blow)) * (1.10 - 0.20 * clamp(side.x * 0.6 + side.y * 0.4, 0.0, 1.0));
-    color = mix(color, vec3<f32>(0.247, 0.682, 0.478), 0.6 * meadow) + vec3<f32>(0.75, 0.96, 0.86) * 0.16 * meadow * meadow * meadow;
+    color *= 1.0 + (0.62 * streak + 0.34 * (cloud - 0.5)) * (0.8 + 0.5 * blow);
+    color *= 1.10 - 0.20 * clamp(side.x * 0.6 + side.y * 0.4, 0.0, 1.0);
+    color = mix(color, vec3<f32>(0.247, 0.682, 0.478), 0.6 * meadow);
+    color += vec3<f32>(0.75, 0.96, 0.86) * 0.16 * meadow * meadow * meadow;
     var a = cover * (0.80 + 0.62 * streak + 0.34 * (cloud - 0.5));
     // Light: the wisps in the air, the gust as it runs by, and all of it for a moment when the strings flash.
     let glow = wisp * (0.16 + 0.24 * air.wind.w + 1.0 * blow + 0.35 * flash) * calm * smoothstep(0.0, 0.35, cover);
@@ -174,21 +178,24 @@ fn fs_current(in: Out) -> @location(0) vec4<f32> {
     let long = round / u;
     let flow = air.wind.x / u;
     let blow = gust(at);
-    let turns = vec4<f32>(floor(long / 360.0 + 0.5), floor(long / 420.0 + 0.5), floor(long / 240.0 + 0.5), floor(long / 760.0 + 0.5)) * at * TAU;
+    let turns = floor(long / vec4<f32>(360.0, 420.0, 240.0, 760.0) + 0.5) * at * TAU;
     let middle = (2.0 + 1.5 * blow) * u * sin(turns.x - flow * 0.022 + 0.7 + air.seed.w);
     let wide = (3.8 + sin(turns.y - flow * 0.034 + air.seed.w) + 2.6 * blow + 0.9 * air.look.w) * u;
     // The light in it runs with the air.
-    let run = textureSampleLevel(noise, tiled, vec2<f32>((at - air.wind.x * 1.5 / round) * 4.0 + air.seed.x, 0.31 + air.seed.z), 0.0);
+    let run_at = vec2<f32>((at - air.wind.x * 1.5 / round) * 4.0 + air.seed.x, 0.31 + air.seed.z);
+    let run = textureSampleLevel(noise, tiled, run_at, 0.0);
     let bright = 0.62 + 0.75 * (run.g - 0.35) + 0.9 * blow + 0.5 * air.look.w;
     let off = d - middle;
     let slip = (d - (6.0 + 5.0 * sin(turns.z - flow * 0.040 - air.seed.w)) * u);
-    let thin = (0.35 + 1.5 * clamp(sin(turns.w - flow * 0.016 + 1.0 + air.seed.w), 0.0, 1.0)) * u * (1.0 + 0.6 * blow);
+    let thick = clamp(sin(turns.w - flow * 0.016 + 1.0 + air.seed.w), 0.0, 1.0);
+    let thin = (0.35 + 1.5 * thick) * u * (1.0 + 0.6 * blow);
     // Its shadow falls down and right, as every shadow here.
     let shade = off - dot(way.inward, vec2<f32>(2.0, 2.4)) * u;
     var c = vec4<f32>(0.0);
     c = lay(c, vec3<f32>(0.055, 0.267, 0.212), 0.5 * exp(-shade * shade / (11.0 * u * u)));
     let halo = exp(-abs(off) / (4.2 * u)) * 0.42 + exp(-abs(off) / (10.0 * u)) * 0.26;
-    c = lay(c, vec3<f32>(0.36, 0.90, 0.70), clamp(halo * (0.55 + 0.6 * bright) * (1.0 - smoothstep(18.0 * u, 27.0 * u, abs(d))), 0.0, 0.85));
+    let halo_edge = 1.0 - smoothstep(18.0 * u, 27.0 * u, abs(d));
+    c = lay(c, vec3<f32>(0.36, 0.90, 0.70), clamp(halo * (0.55 + 0.6 * bright) * halo_edge, 0.0, 0.85));
     let q = clamp(off / (0.5 * wide), -1.0, 1.0);
     let lean = dot(way.inward, LIGHT.xy) * q + sqrt(1.0 - q * q) * LIGHT.z;
     let body = clamp(0.5 * wide - abs(off) + 0.5, 0.0, 1.0);

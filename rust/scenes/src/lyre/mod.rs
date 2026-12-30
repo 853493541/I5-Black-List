@@ -4,7 +4,7 @@
 //! the way its surface faces beside it (`lit`), so one light falls on all of them as they turn. The wind (the green
 //! air, its streaks and mist, the current round the edge) has no picture: `lyre.wgsl` works it out for every pixel of
 //! every frame from the way along the frame and a tile of noise (`flow`). `score` is the tune: when things happen;
-//! `drift` where leaves and feathers go; `acts` what the birds do; `paint` lists a frame; `gpu` draws it.
+//! `drift` where leaves and feathers go; `acts` what the birds do; `paint` and `things` list a frame; `gpu` draws it.
 
 pub mod acts;
 pub mod art;
@@ -22,6 +22,7 @@ pub mod paint;
 pub mod raster;
 pub mod score;
 pub mod sprites;
+pub mod things;
 pub mod wind;
 
 
