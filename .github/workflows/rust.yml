@@ -50,7 +50,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libopencv-dev clang libclang-dev mesa-vulkan-drivers libvulkan1 fonts-wqy-zenhei fonts-freefont-ttf \
+          sudo apt-get install -y -q libopencv-dev clang libclang-dev mesa-vulkan-drivers libvulkan1 fonts-wqy-zenhei fonts-freefont-ttf fonts-noto-cjk \
             libfontconfig1-dev libxkbcommon-dev
 
       # OpenCV 4.10 built static, without Intel IPP (ippicv was 25.7 MB of the exe) and with the static C
