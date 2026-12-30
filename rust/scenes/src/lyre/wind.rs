@@ -1,9 +1,9 @@
-//! The wind of 竖琴清风: the current's line round the screen, the band of green air, the lit current,
-//! the curls in the right corners, the strands leaving the strings, the glint, and the cecilias' stalks.
+//! The lines of 竖琴清风: the current's way round the screen, the little curls leaving it, the curls in the right corners,
+//! the strands leaving the strings, and the cecilias' stalks.
 
-use super::img::{self, light_of, over, picture, relief, rgb, scale3, smooth, Color, Map, Pic, Rgb};
+use super::img::{light_of, over, picture, relief, rgb, scale3, Color, Map, Pic};
 use super::raster::{cubic, quad, stroke, Canvas, Cap, Pt, Shape};
-use super::{Geo, ANEMO, CORE, JADE, MEADOW, MINT, PINE, STILL};
+use super::{Geo, ANEMO, CORE, MINT, PINE, STILL};
 use std::f64::consts::PI;
 
 /// A ribbon: points, widths, and the gray level its body is drawn in.
@@ -212,118 +212,33 @@ pub fn strokes_image(lines: &[Line], scale: f64, d: f64) -> Placed {
     Placed { left, top, right: left + rw, bottom: top + rh, pic: picture(&c, &a) }
 }
 
-/// The green air from every edge inward, a meadow glow behind the lyre (scale 1 pixel a point).
-#[allow(clippy::needless_range_loop)]
-pub fn band(g: &Geo, lyre: Pt, scale: f64) -> Placed {
-    let (width, height, u) = (g.width, g.height, g.u);
-    let (w, h) = ((width * scale).ceil() as usize, (height * scale).ceil() as usize);
-    let d = u * scale;
-    let (wf, hf, uf, sf) = (width as f32, height as f32, u as f32, scale as f32);
-    let across_n = img::noise(w / 12 + 3, h, 4.0 * d, 3, 21);
-    let across = Map::from_fn(w, h, |x, y| across_n.at(x as usize / 12, y as usize)).blur(2.0 * d);
-    let down_n = img::noise(w, h / 12 + 3, 4.0 * d, 3, 22);
-    let down = Map::from_fn(w, h, |x, y| down_n.at(x as usize, y as usize / 12)).blur(2.0 * d);
-    let horizontal = Map::from_fn(w, h, |x, y| {
-        let (xs, ys) = (x / sf, y / sf);
-        f32::from(u8::from(ys.min(hf - ys) / 1.6 < xs.min(wf - xs)))
-    })
-    .blur(30.0 * d);
-    let clouds = img::noise(w, h, 140.0 * d, 4, 23);
-    let fine = super::npr::Pcg64::new(5u64).f32s(w * h);
-    let stops: [(f32, &str); 5] = [(0.0, PINE), (0.16, "#14573f"), (0.38, JADE), (0.72, ANEMO), (1.0, ANEMO)];
-    let (meadow, pale) = (rgb(MEADOW), rgb("#bff5dc"));
-    let mut color = Color::new(w, h, [0.0; 3]);
-    let mut alpha = Map::new(w, h, 0.0);
-    for i in 0..w * h {
-        let (x, y) = img::xy_of(w, i);
-        let (xs, ys) = (x / sf, y / sf);
-        let title = (-((xs - wf * 890.0 / 1635.0) / (230.0 * uf)).powi(4)).exp();
-        let sides = [(xs, 190.0, 1.0), (wf - xs, 110.0, 1.0), (ys, 210.0 - 70.0 * title, 1.0 - 0.3 * title), (hf - ys, 120.0, 1.0)];
-        let (mut keep, mut depth) = (1f32, 9f32);
-        for (dist, reach, strength) in sides {
-            let reach = reach * uf;
-            let a = 1.0 - smooth(0.0, 1.0, (dist - 22.0 * uf) / (reach - 22.0 * uf));
-            keep *= 1.0 - 0.84 * a.powf(1.25) * strength;
-            depth = depth.min(dist / reach);
-        }
-        let streak = across.v[i] * horizontal.v[i] + down.v[i] * (1.0 - horizontal.v[i]);
-        let mut a = (1.0 - keep) * (0.78 + 0.45 * (streak - 0.5) + 0.3 * (clouds.v[i] - 0.5));
-        let mut tone = 1.0 + 0.22 * (streak - 0.5) + 0.06 * (fine[i] - 0.5);
-        tone *= 1.08 - 0.16 * ((xs / wf) * 0.6 + (ys / hf) * 0.4).clamp(0.0, 1.0);
-        let c = scale3(img::ramp(&stops, depth), tone);
-        let gl = (1.0 - smooth(0.0, 270.0 * uf, (xs - lyre[0] as f32).hypot(ys - lyre[1] as f32))).powf(1.6);
-        let c: Rgb = [0, 1, 2].map(|k| c[k] * (1.0 - 0.6 * gl) + meadow[k] * 0.6 * gl + pale[k] * 0.18 * gl.powi(3));
-        a = a.max(0.8 * gl).clamp(0.0, 0.9);
-        color.v[i] = c;
-        alpha.v[i] = a;
-    }
-    Placed { left: 0.0, top: 0.0, right: w as f64 / scale, bottom: h as f64 / scale, pic: picture(&color, &alpha) }
-}
-
-/// The current round the edge as at the still, worked out in four strips, put together.
-pub fn border(g: &Geo, route: &[Pt], run: &[f64], nrm: &[Pt], scale: f64) -> Placed {
-    let u = g.u;
-    let d = u * scale;
-    let phase = (STILL - 1.3) * 2.2;
-    let line: Vec<Pt> =
-        route.iter().zip(nrm).zip(run).map(|((p, n), s)| {
-            let k = 2.0 * u * (2.0 * PI * s / (360.0 * u) - phase * 0.8 + 0.7).sin();
-            [p[0] + n[0] * k, p[1] + n[1] * k]
-        }).collect();
-    let wide: Vec<f64> = run.iter().map(|s| (3.9 + (2.0 * PI * s / (420.0 * u) - phase).sin() + 0.3 * (2.0 * PI * s / (170.0 * u) + 1.3).sin()) * u).collect();
-    let level: Vec<f64> = run.iter().map(|s| 0.72 + 0.28 * (0.5 + 0.5 * (2.0 * PI * s / (520.0 * u) - phase * 1.2).sin())).collect();
-    let braid: Vec<Pt> = route.iter().zip(nrm).zip(run).map(|((p, n), s)| {
-        let k = (7.0 + 3.5 * (2.0 * PI * s / (240.0 * u) - phase * 1.3).sin()) * u;
-        [p[0] + n[0] * k, p[1] + n[1] * k]
-    }).collect();
-    let thin: Vec<f64> = run.iter().map(|s| 1.6 * u * (2.0 * PI * s / (760.0 * u) - phase * 0.5 + 1.0).sin().clamp(0.0, 1.0).powf(1.5)).collect();
-    let mut lines: Vec<Line> = vec![(line.clone(), wide, level), (braid, thin, vec![0.6; route.len()])];
-    let tang = tangents(route);
-    let peels = [((428.0, 14.0, false), 22.0), ((1298.0, 14.0, false), 20.0), ((1621.0, 325.0, true), 17.0), ((1621.0, 565.0, true), 17.0),
+/// The little curls leaving the current: each its picture, its line and how far along the current it leaves.
+pub fn peels(g: &Geo, route: &[Pt], run: &[f64], nrm: &[Pt], scale: f64) -> Vec<(Placed, Vec<Pt>, usize, f64)> {
+    let (u, tang) = (g.u, tangents(route));
+    let spots = [((428.0, 14.0, false), 22.0), ((1298.0, 14.0, false), 20.0), ((1621.0, 325.0, true), 17.0), ((1621.0, 565.0, true), 17.0),
                  ((1243.0, 834.0, false), 20.0), ((293.0, 834.0, false), 22.0), ((14.0, 489.0, true), 18.0), ((14.0, 189.0, true), 18.0)];
-    for ((x, y, side), r) in peels {
+    let mut out = Vec::new();
+    for ((x, y, side), r) in spots {
         let p = g.at(x, y, side);
-        let i = (0..route.len()).min_by(|&a, &b| {
-            let da = (route[a][0] - p[0]).hypot(route[a][1] - p[1]);
-            da.total_cmp(&(route[b][0] - p[0]).hypot(route[b][1] - p[1]))
-        }).unwrap_or(0);
+        let away = |i: usize| (route[i][0] - p[0]).hypot(route[i][1] - p[1]);
+        let i = (0..route.len()).min_by(|&a, &b| away(a).total_cmp(&away(b))).unwrap_or(0);
         let r = r * u;
         let (mut pts, mut ws) = (Vec::new(), Vec::new());
         for k in 0..160 {
             let psi = 2.0 * PI * f64::from(k) / 159.0;
             let n = r * (1.0 - psi.cos());
             let a = 0.62 * r * psi + r * psi.sin() + 0.35 * n;
-            pts.push([line[i][0] + tang[i][0] * a + nrm[i][0] * n, line[i][1] + tang[i][1] * a + nrm[i][1] * n]);
+            pts.push([route[i][0] + tang[i][0] * a + nrm[i][0] * n, route[i][1] + tang[i][1] * a + nrm[i][1] * n]);
             ws.push((0.6 + 2.4 * (psi / 2.0).sin().powf(0.8)) * u);
         }
-        lines.push((pts, ws, vec![0.95; 160]));
+        let line = vec![(pts.clone(), ws, vec![0.95; 160])];
+        out.push((strokes_image(&line, scale, u * scale), pts, i, run[i]));
     }
-    let deep = (124.0 * u * scale).ceil() / scale;
-    let room = (40.0 * u * scale).ceil() / scale;
-    let (width, height) = (g.width, g.height);
-    let (w, h) = ((width * scale).ceil() as usize, (height * scale).ceil() as usize);
-    let mut px = vec![[0u8; 4]; w * h];
-    for (sx, sy, sw, sh) in [(0.0, 0.0, width, deep), (0.0, height - deep, width, deep), (0.0, deep, deep, height - 2.0 * deep), (width - deep, deep, deep, height - 2.0 * deep)] {
-        let (gl, gt) = (sx - room, sy - room);
-        let (gw, gh) = (((sw + 2.0 * room) * scale).ceil() as usize, ((sh + 2.0 * room) * scale).ceil() as usize);
-        let (c, a) = lit_strokes(&lines, gl, gt, gw, gh, scale, d);
-        let pic = picture(&c, &a);
-        let cut = (room * scale).round_ties_even() as usize;
-        let (ox, oy) = ((sx * scale).round() as usize, (sy * scale).round() as usize);
-        for y in cut..gh - cut {
-            for x in cut..gw - cut {
-                let (tx, ty) = (ox + x - cut, oy + y - cut);
-                if tx < w && ty < h {
-                    px[ty * w + tx] = pic.px[y * gw + x];
-                }
-            }
-        }
-    }
-    Placed { left: 0.0, top: 0.0, right: w as f64 / scale, bottom: h as f64 / scale, pic: Pic { w, h, px } }
+    out
 }
 
 /// The curl leaving the top border, and the updraft's rising arcs in the bottom right.
-pub fn curls(g: &Geo, scale: f64) -> [Placed; 2] {
+pub fn curls(g: &Geo, scale: f64) -> Vec<(Placed, Vec<Pt>)> {
     let (u, xy) = (g.u, |x: f64, y: f64| g.at(x, y, false));
     let d = u * scale;
     let lin = |n: usize| (0..n).map(move |i| i as f64 / (n - 1) as f64);
@@ -343,7 +258,7 @@ pub fn curls(g: &Geo, scale: f64) -> [Placed; 2] {
         let n = line.len();
         low.push((line, ws, vec![0.85; n]));
     }
-    [strokes_image(&top, scale, d), strokes_image(&low, scale, d)]
+    top.into_iter().chain(low).map(|line| (strokes_image(std::slice::from_ref(&line), scale, d), line.0)).collect()
 }
 
 /// The three strands leaving the strings (starts and bends given on the stage).
@@ -367,19 +282,6 @@ pub fn strand_lines(ends: [[Pt; 4]; 3], u: f64) -> Vec<Line> {
         out.push((line, wide, vec![0.95 - 0.08 * k as f64; n]));
     }
     out
-}
-
-/// A soft streak of light, 40 by 9 points, made at scale.
-pub fn glint(scale: f64) -> Pic {
-    let (w, h) = ((40.0 * scale).ceil() as usize, (9.0 * scale).ceil() as usize);
-    let (mint, core) = (rgb(MINT), rgb(CORE));
-    let (c, a) = light_of(w, h, |i| {
-        let (xs, ys) = img::xy_of(w, i);
-        let (x, y) = ((xs / w as f32 - 0.5) * 2.0, (ys / h as f32 - 0.5) * 2.0);
-        let k = (-(x * x) * 3.0 - (y * y) * 5.0).exp();
-        img::add3(scale3(mint, k * 0.9), scale3(core, k.powi(4) * 0.8))
-    });
-    picture(&c, &a)
 }
 
 /// The cecilias' stalks and two blade leaves, painted once at full strength into a picture.

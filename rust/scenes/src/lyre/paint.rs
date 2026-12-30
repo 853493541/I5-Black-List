@@ -1,383 +1,417 @@
-//! One frame of 竖琴清风 as a list of things to lay on, from back to front: pictures (each with its
-//! transform, its opacity and the clip it is drawn through) and soft dots. Clips (the current and the
-//! strands drawing themselves in) are worked out on the CPU per frame.
+//! One frame of 竖琴清风 as a list of things to lay on, from back to front, and the state of the air for the shader.
 
-use crate::play::Play;
-use super::art::{Art, Laid, FEATHERS, RELEASED, SEEDS, SPRIG, BUDS};
-use super::img::Map;
-use super::raster::{coverage, stroke, Cap, Shape};
-use super::{angle, birds, bob, dip, ease_out, flight, idle, smooth, strum, win, bezier_at, CORE, CX, CY, FLAP, FLY, LIFT, MINT, NEST, PERCH,
-    STARTS, STILL, STRING_X, STRING_Y, STROKE, STRUMS, WAY_IN, SHARP};
+use super::acts::{chance, flight, pose, pull, spring, Pose, FLYER, LILY, PERCHED};
+use super::art::{Art, Laid, Thread, BUDS, NEAR_SHARP, RELEASED, SPRIG};
+use super::drift::{hero, Adrift, Kind, HERO, SLOTS};
+use super::flow::{air_parts, current_parts};
+use super::score::{blown, flare, gust, leave, strum, swell, PEAK, STRUMS};
+use super::{angle, bezier_at, birds, dip, ease_out, smooth, win, CORE, CX, CY, FLY, LIFT, MINT, NEST, PERCH, PINE, SHARP, STARTS, STILL, STRING_X,
+    STRING_Y, STROKE, WAY_IN};
+use crate::play::{Level, Play};
 use std::f64::consts::PI;
 
 /// x' = a x + c y + e, y' = b x + d y + f.
 pub type Aff = [f64; 6];
 const ID: Aff = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+/// How many points of light drift near the frame.
+const MOTES: u32 = 46;
 
-fn mul(a: Aff, b: Aff) -> Aff {
+pub fn mul(a: Aff, b: Aff) -> Aff {
     [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
      a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]
 }
-fn tr(x: f64, y: f64) -> Aff {
+pub fn tr(x: f64, y: f64) -> Aff {
     [1.0, 0.0, 0.0, 1.0, x, y]
 }
-fn rot(deg: f64) -> Aff {
+pub fn rot(deg: f64) -> Aff {
     let r = deg.to_radians();
     [r.cos(), r.sin(), -r.sin(), r.cos(), 0.0, 0.0]
 }
-fn sc(x: f64, y: f64) -> Aff {
+pub fn sc(x: f64, y: f64) -> Aff {
     [x, 0.0, 0.0, y, 0.0, 0.0]
 }
 
-#[derive(Clone)]
+/// How a bird's picture is bent: its face (middle and reach, shares of the picture) moved across by `turn` and tilted,
+/// or a wing's tip trailing by `bend`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bent {
+    pub face: [f64; 3],
+    pub turn: f64,
+    pub tilt: f64,
+    pub bend: f64,
+}
+
+#[derive(Clone, Debug)]
 pub enum Item {
-    Pic { id: usize, m: Aff, alpha: f64, clip: u32 },
-    Dot { x: f64, y: f64, r: f64, color: &'static str, alpha: f64 },
+    /// The green air, or the current, in one part of the screen.
+    Air([f64; 4]),
+    Current([f64; 4]),
+    Pic { id: usize, m: Aff, alpha: f64 },
+    /// A picture under the scene's one light: `shine` its gloss when the strings flash, `firm` how strongly it is shaped.
+    Lit { id: usize, m: Aff, alpha: f64, shine: f64, firm: f64 },
+    /// A line drawn as far as `shown` along (over 1: all of it), a light running along it at `pulse`.
+    Thread { id: usize, m: Aff, alpha: f64, shown: f64, pulse: f64, power: f64 },
+    Bird { id: usize, m: Aff, alpha: f64, bent: Bent },
+    Dot { x: f64, y: f64, rx: f64, ry: f64, color: &'static str, alpha: f64 },
+}
+
+/// The air's state for the shader.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Air {
+    pub gap: [f64; 4],
+    pub u: f64,
+    pub t: f64,
+    pub blown: f64,
+    /// The gust's front (shares of the way round) and strength.
+    pub gust: (f64, f64),
+    pub band: f64,
+    /// How far the current is drawn, and how much of it shows.
+    pub drawn: f64,
+    pub current: f64,
+    pub flare: f64,
+    pub swell: f64,
+    pub lyre: [f64; 2],
+    pub seed: [f64; 3],
+    pub light: bool,
 }
 
 #[derive(Default)]
 pub struct Frame {
     pub items: Vec<Item>,
-    /// Screen-size clips, one for each channel 1..=4 an item may name.
-    pub clips: [Option<Map>; 4],
+    pub air: Air,
 }
 
 struct P<'a> {
     art: &'a Art,
-    f: Frame,
+    items: Vec<Item>,
 }
 
 impl P<'_> {
-    fn pic(&mut self, id: usize, m: Aff, alpha: f64, clip: u32) {
-        if alpha > 0.0 {
-            self.f.items.push(Item::Pic { id, m, alpha, clip });
-        }
-    }
-    fn laid(&mut self, l: Laid, base: Aff, alpha: f64, clip: u32) {
+    fn laid(&self, l: Laid, base: Aff) -> Aff {
         let p = &self.art.store[l.id];
         let [x0, y0, x1, y1] = l.rect;
-        self.pic(l.id, mul(base, mul(tr(x0, y0), sc((x1 - x0) / p.w as f64, (y1 - y0) / p.h as f64))), alpha, clip);
+        mul(base, mul(tr(x0, y0), sc((x1 - x0) / p.w as f64, (y1 - y0) / p.h as f64)))
+    }
+    fn thread(&mut self, l: &Thread, base: Aff, alpha: f64, shown: f64, pulse: f64, power: f64) {
+        if alpha > 0.0 && shown > 0.0 {
+            let m = self.laid(l.laid, base);
+            self.items.push(Item::Thread { id: l.laid.id, m, alpha, shown, pulse, power });
+        }
     }
     fn dot(&mut self, x: f64, y: f64, r: f64, color: &'static str, alpha: f64) {
-        if alpha > 0.01 && r > 0.2 {
-            self.f.items.push(Item::Dot { x, y, r, color, alpha: alpha.min(1.0) });
+        self.oval(x, y, r, r, color, alpha);
+    }
+    /// A soft light, or (pine) a soft shadow.
+    fn oval(&mut self, x: f64, y: f64, rx: f64, ry: f64, color: &'static str, alpha: f64) {
+        if alpha > 0.004 && rx > 0.2 {
+            self.items.push(Item::Dot { x, y, rx, ry, color, alpha: alpha.min(1.0) });
+        }
+    }
+    fn lit(&mut self, id: usize, m: Aff, alpha: f64, shine: f64, firm: f64) {
+        if alpha > 0.002 {
+            self.items.push(Item::Lit { id, m, alpha: alpha.min(1.0), shine, firm });
         }
     }
     /// A picture centred on (x, y), turned and squashed, px pixels a point.
-    #[allow(clippy::too_many_arguments)]
-    fn place(&mut self, id: usize, x: f64, y: f64, a: f64, sx: f64, sy: f64, alpha: f64, px: f64) {
-        if alpha <= 0.01 {
-            return;
-        }
+    fn place(&mut self, id: usize, d: Adrift, wide: f64, px: f64) {
         let p = &self.art.store[id];
-        let m = mul(mul(mul(tr(x, y), rot(a)), sc(sx / px, sy / px)), tr(-(p.w as f64) / 2.0, -(p.h as f64) / 2.0));
-        self.pic(id, m, alpha, 0);
+        let m = mul(mul(mul(tr(d.x, d.y), rot(d.angle)), sc(d.scale * wide / px, d.scale * d.flip.abs() * wide / px)), tr(-(p.w as f64) / 2.0, -(p.h as f64) / 2.0));
+        self.lit(id, m, d.alpha, 0.25, 0.4);
     }
+    /// A leaf shows one side or the other, thinning to nothing between.
+    fn tumble(&mut self, pair: [usize; 2], mut d: Adrift, px: f64) {
+        d.alpha *= smooth(0.0, 0.16, d.flip.abs());
+        let m = if d.flip > 0.0 { pair[0] } else { pair[1] };
+        let p = &self.art.store[m];
+        let at = mul(mul(mul(tr(d.x, d.y), rot(d.angle)), sc(d.scale / px, d.scale * d.flip / px)), tr(-(p.w as f64) / 2.0, -(p.h as f64) / 2.0));
+        self.lit(m, at, d.alpha, 0.5, 0.55);
+    }
+    /// A bird sitting with its feet on (x, y); the shut-eyed picture laid over it as it blinks.
     #[allow(clippy::too_many_arguments)]
-    fn tumble(&mut self, pair: [usize; 2], x: f64, y: f64, a: f64, flip: f64, alpha: f64, px: f64) {
-        if flip.abs() >= 0.04 {
-            self.place(if flip > 0.0 { pair[0] } else { pair[1] }, x, y, a, 1.0, flip, alpha, px);
-        }
-    }
-    /// A picture standing with the middle of its bottom on the base transform's (0, 0).
-    fn sat(&mut self, id: usize, base: Aff, alpha: f64) {
-        if alpha <= 0.01 {
+    fn bird(&mut self, ids: [usize; 2], x: f64, y: f64, lean: f64, p: &Pose, face: [f64; 3], alpha: f64, px: f64) {
+        if alpha <= 0.002 {
             return;
         }
-        let p = &self.art.store[id];
-        self.pic(id, mul(base, tr(-(p.w as f64) / 2.0, -(p.h as f64))), alpha, 0);
+        let pic = &self.art.store[ids[0]];
+        let base = mul(mul(tr(x, y), rot(lean)), sc(p.wide / px, p.tall / px));
+        let m = mul(base, tr(-(pic.w as f64) / 2.0, -(pic.h as f64)));
+        let bent = Bent { face, turn: 0.075 * p.look, tilt: p.tilt.to_radians(), bend: 0.0 };
+        if p.shut < 1.0 {
+            self.items.push(Item::Bird { id: ids[0], m, alpha, bent });
+        }
+        if p.shut > 0.0 {
+            self.items.push(Item::Bird { id: ids[1], m, alpha: alpha * p.shut, bent });
+        }
     }
+    /// The flyer's two wings, behind its body.
     #[allow(clippy::too_many_arguments)]
-    fn sat_at(&mut self, id: usize, x: f64, y: f64, a: f64, sx: f64, sy: f64, alpha: f64, px: f64) {
-        self.sat(id, mul(mul(tr(x, y), rot(a)), sc(sx / px, sy / px)), alpha);
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn flyer(&mut self, blink: bool, x: f64, y: f64, a: f64, sx: f64, sy: f64, alpha: f64, px: f64, flap: f64, reach: f64, lead: f64) {
-        if alpha <= 0.01 {
+    fn wings(&mut self, x: f64, y: f64, lean: f64, p: &Pose, w: &super::acts::Wings, alpha: f64, px: f64) {
+        if alpha <= 0.002 {
             return;
         }
-        let ids = self.art.birds;
-        let (body, wing) = (ids[usize::from(blink)], ids[2]);
-        let (bw, bh) = (self.art.store[body].w as f64, self.art.store[body].h as f64);
+        let (body, wing) = (&self.art.store[self.art.birds[0]], self.art.birds[2]);
+        let (bw, bh) = (body.w as f64, body.h as f64);
         let (kx, ky) = (bw / birds::FRONT_SIZE.0, bh / birds::FRONT_SIZE.1);
         let ((rx, ry), (tx, ty)) = (birds::WING_ROOT, birds::WING_TIP);
         let along = ((tx - rx) * kx).atan2((ry - ty) * ky).to_degrees();
-        let length = 1.0 - 0.25 * (PI / 2.0 * (flap / STROKE).min(1.0)).sin();
-        let (ww, wh) = (self.art.store[wing].w as f64, self.art.store[wing].h as f64);
+        let length = 1.0 - 0.25 * (PI / 2.0 * (w.down / STROKE).clamp(0.0, 1.0)).sin();
         for ((ax, ay), mirror) in [(birds::FRONT_RIGHT, 1.0), (birds::FRONT_LEFT, -1.0)] {
-            let mut m = mul(mul(tr(x, y), rot(a)), sc(sx / px, sy / px));
+            let mut m = mul(mul(tr(x, y), rot(lean)), sc(p.wide / px, p.tall / px));
             m = mul(m, tr(ax * kx - bw / 2.0, ay * ky - bh));
             m = mul(m, sc(mirror, 1.0));
-            m = mul(m, rot(flap * (1.0 - 0.15 * (lead * mirror).max(0.0)) + along));
-            m = mul(m, sc(reach, length * reach));
+            m = mul(m, rot(w.down + along));
+            m = mul(m, sc(w.reach, length * w.reach));
             m = mul(m, rot(-along));
-            m = mul(m, tr(ww / 2.0 - rx * kx, wh - ry * ky));
-            self.sat(wing, m, alpha);
+            m = mul(m, tr(-rx * kx, -ry * ky));
+            self.items.push(Item::Bird { id: wing, m, alpha, bent: Bent { bend: 0.34 * w.trail, ..Default::default() } });
         }
-        self.sat_at(body, x, y, a, sx, sy, alpha, px);
     }
 }
 
-/// The area within wide / 2 of a line, as a screen clip.
-fn along(points: &[[f64; 2]], wide: f64, cap: Cap, dy: f64, w: usize, h: usize) -> Map {
-    let step = (points.len() / 400).max(1);
-    let mut line: Vec<[f64; 2]> = points.iter().step_by(step).map(|p| [p[0], p[1] + dy]).collect();
-    let last = points[points.len() - 1];
-    line.push([last[0], last[1] + dy]);
-    let (x0, y0, c) = coverage(&stroke(&[line], wide, cap), w, h);
-    let mut out = Map::new(w, h, 0.0);
-    for y in 0..c.h {
-        out.v[(y0 + y) * w + x0..(y0 + y) * w + x0 + c.w].copy_from_slice(&c.v[y * c.w..(y + 1) * c.w]);
-    }
-    let _ = Shape::default;
-    out
-}
-
-/// The current part drawn, square by square: a square whose nearby points are all drawn
-/// shows whole, one whose first is not yet drawn shows nothing, the rest through the drawn stretches.
-fn tile_clip(art: &Art, n: usize, w: usize, h: usize) -> Map {
-    let mut out = Map::new(w, h, 0.0);
-    for (rect, near) in &art.tiles {
-        if near[0] > n {
-            continue;
-        }
-        let (x0, y0) = (rect[0].round() as usize, rect[1].round() as usize);
-        let (x1, y1) = ((rect[2].round() as usize).min(w), (rect[3].round() as usize).min(h));
-        let mut fill = |m: &dyn Fn(usize, usize) -> f32| {
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let v = m(x, y);
-                    let o = &mut out.v[y * w + x];
-                    *o = o.max(v);
-                }
-            }
-        };
-        if near[near.len() - 1] <= n {
-            fill(&|_, _| 1.0);
-            continue;
-        }
-        let drawn: Vec<usize> = near.iter().copied().filter(|&i| i <= n).collect();
-        let mut runs: Vec<Vec<usize>> = Vec::new();
-        for i in drawn {
-            match runs.last_mut() {
-                Some(r) if r[r.len() - 1] + 1 == i => r.push(i),
-                _ => runs.push(vec![i]),
-            }
-        }
-        for r in runs.into_iter().filter(|r| r.len() > 1) {
-            let pts: Vec<[f64; 2]> = r.iter().map(|&i| art.route[i]).collect();
-            let c = along(&pts, 160.0 * art.g.u, Cap::Flat, 0.0, w, h);
-            fill(&|x, y| c.v[y * w + x]);
-        }
-    }
-    out
-}
-
-pub fn paint(art: &Art, t: f64, _play: Play) -> Frame {
-    let mut p = P { art, f: Frame::default() };
-    let g = art.g;
-    let u = g.u;
-    let (w, h) = (g.width.ceil() as usize, g.height.ceil() as usize);
+pub fn paint(art: &Art, t: f64, play: Play) -> Frame {
+    let mut p = P { art, items: Vec::new() };
+    let (g, u) = (art.g, art.g.u);
+    let light = play.level == Level::Light;
     let xy = |x: f64, y: f64| g.at(x, y, false);
     let px = 2.0 * art.scale;
-    let leave = smooth(0.0, 1.0, win(t, 4.4, 5.0));
-    let fade = 1.0 - leave;
+    let fade = 1.0 - leave(t);
     let life = t - 1.3;
-    let lift = 160.0 * u * leave;
-    p.laid(art.band, ID, ease_out(win(t, 0.0, 0.5)) * fade, 0);
-    let reveal = smooth(0.0, 1.0, win(t, 0.2, 1.0));
-    let a_border = (fade * 1.4).min(1.0);
-    if reveal >= 1.0 {
-        p.laid(art.border, ID, a_border, 0);
-    } else if reveal > 0.0 {
-        let n = art.run.partition_point(|&s| s < reveal * art.run[art.run.len() - 1]);
-        p.f.clips[0] = Some(tile_clip(art, n, w, h));
-        p.laid(art.border, ID, a_border, 1);
-        let [hx, hy] = art.route[n.min(art.route.len() - 1)];
-        p.dot(hx, hy, 18.0 * u, MINT, 0.7 * (PI * reveal).sin() + 0.2);
-        p.dot(hx, hy, 7.0 * u, CORE, 0.8);
+    let (st, flash) = (strum(t), flare(t));
+    let (front, strength) = gust(t);
+    let drawn = smooth(0.0, 1.0, win(t, 0.24, 0.98)) * 1.06;
+    let own = |c: u32| chance(play.seed, c);
+    let ang = angle(t) + 1.6 * dip(t - PEAK, 0.1, 0.7);
+    let air = Air {
+        gap: g.gap, u, t, blown: blown(t), gust: (front, strength), band: ease_out(win(t, 0.0, 0.6)) * fade, drawn, current: (fade * 1.3).min(1.0),
+        flare: flash, swell: swell(t), lyre: art.lyre_pt(0.0, -30.0, ang, 0.0), light,
+        seed: [0.13 + 0.5 * own(1), 0.29 + 0.5 * own(2), 0.5 * own(3)],
+    };
+    if fade <= 0.0 {
+        return Frame { items: Vec::new(), air };
     }
-    if reveal > 0.0 && t >= 0.9 {
-        let on = win(t, 0.9, 1.4) * fade;
-        let total = art.run[art.run.len() - 1];
-        let gw = art.store[art.glint].w as f64 / 40.0;
-        for j in 0..7 {
-            let age = (t - 0.9 - f64::from(j) * 0.45).rem_euclid(3.15);
-            if age > 1.3 {
-                continue;
-            }
-            let at = (f64::from(j) * 0.37 * total + 300.0 * u * (t - 0.9)).rem_euclid(total);
-            let i = art.run.partition_point(|&s| s < at).min(art.route.len() - 1);
-            if !art.open_run[i] {
-                continue;
-            }
-            let [x, y] = art.route[i];
-            let n = art.nrm[i];
-            p.place(art.glint, x, y, (-n[0]).atan2(n[1]).to_degrees(), u, u, on * (PI * age / 1.3).sin() * 0.85, gw);
-        }
+    p.items.extend(air_parts(&g).into_iter().map(Item::Air));
+    p.items.extend(current_parts(&g).into_iter().map(Item::Current));
+    // A light runs along a line when a gust passes its place on the frame.
+    let passing = |share: f64| (front - share) * if strength > 0.45 { 2.2 } else { 3.0 };
+    for (k, l) in art.peels.iter().enumerate() {
+        let at = l.run / art.round;
+        let sway = (2.0 * u) * ripple(l.run / art.round, air.blown, art.round / u);
+        let push = 5.0 * dip(super::score::since_gust(t, at), 0.12, 0.5) * if k % 2 == 1 { 1.0 } else { -1.0 };
+        let turn = mul(mul(tr(l.start[0] + l.nrm[0] * sway, l.start[1] + l.nrm[1] * sway), rot(push)), tr(-l.start[0], -l.start[1]));
+        p.thread(l, turn, air.current, (drawn - at) * 5.0, passing(at), 0.5 + strength);
     }
-    let hero = ease_out(win(t, 0.3, 1.1)) * fade;
-    if hero > 0.0 {
-        for c in art.curls.clone() {
-            p.laid(c, ID, hero, 0);
-        }
-        let nod = (life * 1.6).sin() * 3.0;
-        p.laid(art.stalks, ID, hero, 0);
-        let puff = dip(t - STRUMS[0].0, 0.3, 1.2);
-        let (blink, sx, sy, sway) = idle(t, 2);
-        let [nx, ny] = xy(NEST.0, NEST.1);
-        p.sat_at(art.birds[5 + usize::from(blink)], nx, ny, sway, sx * (1.0 + 0.03 * puff), sy * (1.0 + 0.025 * puff), hero, px);
-        for (k, s) in SPRIG.iter().enumerate() {
-            let [x, y] = xy(s.2 .0, s.2 .1);
-            p.place(art.cecilia[k], x, y, s.4 + nod * if k % 2 == 1 { 1.0 } else { -1.0 }, 1.0, 0.82, hero, px);
-        }
-        for (k, s) in BUDS.iter().enumerate() {
-            let [x, y] = xy(s.2 .0, s.2 .1);
-            p.place(art.bud[k], x, y, s.4 + nod, 1.0, 1.0, hero, px);
-        }
+    let hero_a = ease_out(win(t, 0.4, 1.1)) * fade;
+    let down = spring(t) * u;
+    for (k, l) in art.curls.iter().enumerate() {
+        let shown = win(t, 0.55 + 0.12 * k as f64, 1.5 + 0.08 * k as f64) * 1.1;
+        let sway = 0.9 * (life * 1.5 + k as f64).sin() + 2.5 * dip(super::score::since_gust(t, l.share), 0.12, 0.6);
+        let turn = mul(mul(tr(l.start[0], l.start[1] + if k < 2 { 0.6 * down } else { 0.0 }), rot(sway * 0.6)), tr(-l.start[0], -l.start[1]));
+        p.thread(l, turn, hero_a, shown, passing(l.share), 0.5 + strength);
     }
-    let lyre_a = ease_out(win(t, 0.3, 0.9)) * fade;
-    let rise = 12.0 * u * (1.0 - ease_out(win(t, 0.3, 0.9)));
-    let ang = angle(t);
-    let st = strum(t);
-    if lyre_a > 0.0 {
-        let ppr = SHARP * art.pt * art.scale;
-        let base = mul(mul(tr(art.lyre_at[0], art.lyre_at[1] + rise), rot(ang)), sc(art.pt, art.pt));
-        let glow_k = st.iter().sum::<f64>() / 7.0;
-        let side = art.store[art.lyre].w as f64 / ppr;
-        let square = mul(base, mul(tr(-side / 2.0, -side / 2.0), sc(1.0 / ppr, 1.0 / ppr)));
-        if glow_k > 0.01 {
-            p.pic(art.aura, square, lyre_a * (glow_k * 1.5).min(1.0), 0);
+    if !light {
+        motes(&mut p, art, t, play, air.blown, fade, flash);
+    }
+    // Far things first, behind everything that sits on the frame.
+    drifting(&mut p, art, t, play, |near| near < 0.5, px);
+    nest(&mut p, art, t, play, hero_a, px);
+    lyre(&mut p, art, t, ang, &st, flash, fade, light);
+    strands(&mut p, art, t, ang, &st, fade);
+    perched(&mut p, art, t, ang, play, fade, px);
+    released(&mut p, art, t, ang, play, fade, px);
+    for (k, ids) in art.hero.iter().enumerate() {
+        let d = hero(k, t, &g, play);
+        if !light {
+            p.oval(d.x + 5.0 * u, d.y + 9.0 * u, HERO[k].2 * 0.95 * u, HERO[k].2 * 0.8 * u, PINE, 0.34 * d.alpha);
         }
-        p.pic(art.lyre, square, lyre_a, 0);
-        let ring = &art.store[art.string];
-        let (rw, rh) = (ring.w as f64 / ppr, ring.h as f64 / ppr);
-        let _ = rh;
-        for (i, sx) in STRING_X.iter().enumerate() {
-            if st[i] > 0.02 {
-                let shiver = 0.6 * st[i] * (st[i] * 40.0 + i as f64).sin();
-                let m = mul(base, mul(tr(sx - CX - rw / 2.0 + shiver, STRING_Y.0 - CY - 4.0), sc(1.0 / ppr, 1.0 / ppr)));
-                p.pic(art.string, m, lyre_a * st[i] * 0.85, 0);
-            }
+        p.tumble(*ids, d, px);
+    }
+    drifting(&mut p, art, t, play, |near| near == 0.5, px);
+    flyer(&mut p, art, t, play, fade, down, &xy, px);
+    drifting(&mut p, art, t, play, |near| near > 0.5, px);
+    Frame { items: p.items, air }
+}
+
+/// The current's slow swing to either side, -1..1, as lyre.wgsl has it. `length`: the current's, design points.
+pub fn ripple(at: f64, blown: f64, length: f64) -> f64 {
+    (2.0 * PI * at * (length / 360.0).round() - blown * 0.022 + 0.7).sin()
+}
+
+fn drifting(p: &mut P, art: &Art, t: f64, play: Play, layer: impl Fn(f64) -> bool, px: f64) {
+    for (k, s) in SLOTS.iter().enumerate().filter(|(k, s)| layer(s.near) && s.shown(*k, play.level)) {
+        let d = s.adrift(k, t, &art.g, play, |at| art.way.share(at));
+        let px = if s.near >= 1.0 { px * NEAR_SHARP } else { px };
+        match s.kind {
+            Kind::Leaf | Kind::Ember => p.tumble(art.slots[k], d, px),
+            Kind::Feather => p.place(art.slots[k][0], d, 1.0, px),
+            Kind::Seed => p.place(art.slots[k][0], d, s.size / 18.0, px),
         }
     }
-    let reveal = win(t, 0.2, 1.0);
-    if reveal > 0.0 {
-        for k in 0..3 {
-            let share = (ease_out(reveal) * (2.2 - 0.3 * k as f64)).min(1.0);
-            let line = &art.strands[k].0;
-            if share >= 1.0 {
-                p.laid(art.strand_pics[k], tr(0.0, rise), fade, 0);
-            } else if share > 0.0 {
-                let cut = ((line.len() as f64 * share) as usize).max(2);
-                p.f.clips[k + 1] = Some(along(&line[..cut], 64.0 * u, Cap::Round, rise, w, h));
-                p.laid(art.strand_pics[k], tr(0.0, rise), fade, k as u32 + 2);
-            }
-        }
-        let gw = art.store[art.glint].w as f64 / 40.0;
-        for (when, _) in STRUMS {
-            for (k, (line, _, _)) in art.strands.iter().enumerate() {
-                let q = (t - when - 0.2 - 0.06 * k as f64) / 0.9;
-                if !(q > 0.0 && q < 1.0) {
-                    continue;
-                }
-                let i = (line.len() - 2).min((q * (line.len() - 1) as f64) as usize);
-                let (dx, dy) = (line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
-                p.place(art.glint, line[i][0], line[i][1] + rise, dy.atan2(dx).to_degrees(), 0.8 * u, 0.8 * u, (PI * q).sin() * fade, gw);
-            }
-        }
-        let glow_k = st.iter().sum::<f64>() / 7.0;
-        for ((x, y), r) in STARTS.iter().zip([16.0, 13.0, 11.0]) {
-            let [sx, sy] = art.lyre_pt(*x, *y, ang, rise);
-            p.dot(sx, sy, r * 2.0 * u, "#9ff5e0", (0.8 * reveal + 0.3 * glow_k).min(1.0) * fade);
-            p.dot(sx, sy, r * 0.9 * u, CORE, (0.45 * reveal + 0.3 * glow_k) * fade);
+}
+
+/// Points of light carried along near the frame.
+fn motes(p: &mut P, art: &Art, t: f64, play: Play, blown: f64, fade: f64, flash: f64) {
+    let u = art.g.u;
+    let [gl, gt, gw, _] = art.g.gap;
+    for k in 0..MOTES {
+        // Spread evenly, then each off its place: a seed of its own for the still too.
+        let own = |c: u32| chance(play.seed.wrapping_add(0x51ED), 5000 + 8 * k + c);
+        let size = 1.4 + 2.2 * (0.5 + 0.5 * own(0)).powi(2);
+        let s = (f64::from(k) + 0.5 * own(1)) / f64::from(MOTES) * art.way.length + (blown * (0.22 + 0.07 * size) - 40.0) * u;
+        let n = (40.0 + 26.0 * own(2) + 7.0 * (t * 1.4 + 3.0 * own(3)).sin()) * u;
+        let [x, y] = art.way.at(s, n);
+        let off = (gl - x).max(x - gl - gw).max(gt - y);
+        let glint = 0.55 + 0.45 * (t * (2.2 + own(4)) + 6.0 * own(5)).sin();
+        let a = smooth(0.0, 0.8, t - 0.8 - 0.4 * own(6)) * fade * glint * smooth(12.0 * u, 60.0 * u, off);
+        p.dot(x, y, size * 2.6 * u, MINT, a * (0.34 + 0.3 * flash));
+        p.dot(x, y, size * 0.9 * u, CORE, a * 0.85);
+    }
+}
+
+/// The cecilias and the bird among them.
+fn nest(p: &mut P, art: &Art, t: f64, play: Play, a: f64, px: f64) {
+    let xy = |x: f64, y: f64| art.g.at(x, y, false);
+    let u = art.g.u;
+    let bent = dip(super::score::since_gust(t, 0.72), 0.14, 0.6);
+    let nod = ((t - 1.3) * 1.6).sin() * 3.0 + 9.0 * bent;
+    let m = p.laid(art.stalks, ID);
+    p.items.push(Item::Pic { id: art.stalks.id, m, alpha: a });
+    let s = pose(t, LILY, play);
+    let [nx, ny] = xy(NEST.0, NEST.1);
+    p.oval(nx + 3.0 * u, ny - 2.0 * u, 42.0 * u, 11.0 * u, PINE, 0.6 * a * (1.0 - 0.04 * s.up));
+    p.bird([art.birds[5], art.birds[6]], nx, ny - s.up * u, s.lean, &s, [0.70, 0.50, 0.30], a, px);
+    let flowers = SPRIG.iter().map(|s| (s.2, s.4)).zip(&art.cecilia).chain(BUDS.iter().map(|s| (s.2, s.4)).zip(&art.bud));
+    for (k, ((at, turned), id)) in flowers.enumerate() {
+        let [x, y] = xy(at.0 + 1.2 * bent, at.1);
+        let (flat, side) = if k < SPRIG.len() { (0.82, if k % 2 == 1 { 1.0 } else { -1.0 }) } else { (1.0, 1.0) };
+        p.place(*id, Adrift { x, y, angle: turned + nod * side, flip: flat, alpha: a, scale: 1.0 }, 1.0, px);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lyre(p: &mut P, art: &Art, t: f64, ang: f64, st: &[f64; 7], flash: f64, fade: f64, light: bool) {
+    let u = art.g.u;
+    let come = ease_out(win(t, 0.05, 0.65));
+    let (a, rise) = (come * fade, 12.0 * u * (1.0 - come));
+    let ppr = SHARP * art.pt * art.scale;
+    let base = mul(mul(tr(art.lyre_at[0], art.lyre_at[1] + rise), rot(ang)), sc(art.pt, art.pt));
+    let ring: f64 = st.iter().sum::<f64>() / 7.0;
+    let side = art.store[art.lyre].w as f64 / ppr;
+    let square = mul(base, mul(tr(-side / 2.0, -side / 2.0), sc(1.0 / ppr, 1.0 / ppr)));
+    let [mx, my] = art.lyre_pt(0.0, -45.0, ang, rise);
+    if !light {
+        // The strings' light in the air round them.
+        p.oval(mx, my, 104.0 * u, 122.0 * u, "#9ff5e0", a * (0.10 * ring + 0.42 * flash));
+    }
+    p.items.push(Item::Pic { id: art.aura, m: square, alpha: a * (ring * 1.5).min(1.0) });
+    p.lit(art.lyre, square, a, 0.8 + 1.4 * flash, 0.22 + 0.2 * flash);
+    let rw = art.store[art.string].w as f64 / ppr;
+    for (i, sx) in STRING_X.iter().enumerate() {
+        if st[i] > 0.01 {
+            let shiver = 0.9 * st[i] * (t * 71.0 + i as f64 * 1.9).sin();
+            let wide = 1.0 + 0.9 * flash;
+            let m = mul(base, mul(tr(sx - CX - rw * wide / 2.0 + shiver, STRING_Y.0 - CY - 4.0), sc(wide / ppr, 1.0 / ppr)));
+            p.items.push(Item::Pic { id: art.string, m, alpha: a * st[i] });
         }
     }
-    if lyre_a > 0.0 {
-        let b = bob(t);
-        let (blink, sx, sy, sway) = idle(t, 0);
-        let [x, y] = art.lyre_pt(PERCH.0, PERCH.1, ang, rise);
-        p.sat_at(art.birds[3 + usize::from(blink)], x, y, 0.35 * ang + 0.6 * sway, sx * (1.0 + 0.05 * b), sy * (1.0 - 0.08 * b), lyre_a, px);
+    if flash > 0.02 {
+        p.oval(mx, my + 6.0 * u, 34.0 * u, 58.0 * u, CORE, a * 0.75 * flash * flash);
+        // The gem answers with a star.
+        let [x, y] = art.lyre_pt(-3.0, 68.0, ang, rise);
+        let k = a * flash;
+        p.oval(x, y, 26.0 * u * k, 1.8 * u, CORE, k);
+        p.oval(x, y, 1.8 * u, 26.0 * u * k, CORE, k);
+        p.dot(x, y, 13.0 * u, "#9ff5e0", 0.7 * k);
     }
-    let parts = ease_out(win(t, 0.9, 1.4)) * fade;
-    if parts > 0.0 {
-        let carry = ease_out(win(t, 0.9, 1.6));
-        for (k, (x, y, a, _, _)) in RELEASED.iter().enumerate() {
-            let kf = k as f64;
-            let [sx, sy] = art.lyre_pt(STARTS[k].0, STARTS[k].1, ang, rise);
-            let [mut tx, mut ty] = xy(*x, *y);
-            tx += 5.0 * u * (life + kf).sin() + 8.0 * u * (t - STILL) + lift;
-            ty -= 3.0 * u * (life * 1.2 + kf).sin() + 2.0 * u * (t - STILL) + lift * 0.8;
-            let sway = 8.0 * (life * 1.5 + kf * 2.0).sin();
-            p.place(art.released[k], sx + (tx - sx) * carry, sy + (ty - sy) * carry, a + sway, 1.0, 0.92 + 0.08 * (life * 1.2 + kf).cos(), parts, px);
-        }
-        let [mut tx, mut ty] = xy(326.0, 50.0);
-        tx += 4.0 * u * life.sin() + 8.0 * u * (t - STILL) + lift;
-        ty -= lift * 0.8;
-        let [sx, sy] = art.lyre_pt(STARTS[0].0, STARTS[0].1, ang, rise);
-        p.tumble(art.released_leaf, sx + (tx - sx) * carry, sy + (ty - sy) * carry, 30.0 + life * 50.0, super::flip(art.released_leaf_phase, 1.6, life), parts, px);
+}
+
+/// The three strands leaving the strings, a light running along them at every strum.
+fn strands(p: &mut P, art: &Art, t: f64, ang: f64, st: &[f64; 7], fade: f64) {
+    let u = art.g.u;
+    let rise = 12.0 * u * (1.0 - ease_out(win(t, 0.05, 0.65)));
+    let last = STRUMS.iter().rev().find(|(when, _, _)| t >= *when).map_or(0.24, |s| s.0);
+    let ring: f64 = st.iter().sum::<f64>() / 7.0;
+    for (k, l) in art.strand_pics.iter().enumerate() {
+        let sway = 1.1 * ((t - 1.3) * 1.3 + k as f64 * 1.4).sin() + 3.0 * dip(t - PEAK - 0.05, 0.12, 0.6);
+        let turn = mul(mul(tr(l.start[0], l.start[1] + rise), rot(sway)), tr(-l.start[0], -l.start[1]));
+        let shown = win(t, 0.24 + 0.05 * k as f64, 1.05 + 0.05 * k as f64) * 1.1;
+        p.thread(l, turn, fade, shown, (t - last - 0.05 * k as f64) * 1.9, 1.0);
     }
-    if hero > 0.0 {
-        for (k, &(x, y, r, a, phase)) in art.hero_at.iter().enumerate() {
-            let [mut cx, mut cy] = xy(x, y);
-            let kf = k as f64;
-            let swirl = (t - STILL) * 0.9 + kf * 2.1;
-            cx += 6.0 * u * (swirl.sin() - (kf * 2.1).sin()) + lift;
-            cy += 4.0 * u * (swirl.cos() - (kf * 2.1).cos()) - lift * 0.6;
-            let spin = life * 40.0 * if r > 25.0 { 0.3 } else { 0.6 };
-            p.tumble(art.hero[k], cx, cy, a + spin, super::flip(phase, 1.1, life), hero, px);
-        }
+    for (k, ((x, y), r)) in STARTS.iter().zip([16.0, 13.0, 11.0]).enumerate() {
+        let [sx, sy] = art.lyre_pt(*x, *y, ang, rise);
+        let on = smooth(0.0, 0.5, t - 0.2 - 0.05 * k as f64) * fade;
+        p.dot(sx, sy, r * 2.1 * u, "#9ff5e0", (0.5 + 0.5 * ring) * on);
+        p.dot(sx, sy, r * 0.9 * u, CORE, (0.3 + 0.6 * ring) * on);
     }
-    if parts > 0.0 {
-        let drift = t - STILL;
-        for (k, f) in FEATHERS.iter().enumerate() {
-            let kf = k as f64;
-            let [mut fx, mut fy] = g.at(f.0, f.1, f.5);
-            let sway = 7.0 * (life * 1.3 + kf * 1.7).sin();
-            fx += 6.0 * u * (life * 0.9 + kf).sin() + f.6 .0 * u * drift + f.7 .0 * lift;
-            fy += f.6 .1 * u * drift + f.7 .1 * lift;
-            p.place(art.feather[k], fx, fy, f.2 + sway, 1.0, 0.9 + 0.1 * (life * 1.1 + kf * 2.3).cos(), parts * 0.97, px);
-        }
-        for (k, l) in art.leaves.iter().enumerate() {
-            let [mut lx, mut ly] = g.at(l.0, l.1, l.6);
-            lx += l.7 .0 * u * drift + l.8 .0 * lift;
-            ly += l.7 .1 * u * drift + l.8 .1 * lift;
-            let spin = life * 60.0 * if k % 2 == 1 { 1.0 } else { -1.0 };
-            p.tumble(art.leaf[k], lx, ly, l.3 + spin, super::flip(l.4, 1.7, life), parts, px);
-        }
-        for (x, y, size, a, side) in SEEDS {
-            let [mut sx, mut sy] = g.at(x, y, side);
-            sx += 4.0 * u * (life + x).sin() + 0.5 * lift;
-            sy += -6.0 * u * drift - lift;
-            p.place(art.seed, sx, sy, a + 6.0 * (life * 1.3 + y).sin(), size / 18.0, size / 18.0, parts * 0.4, px);
-        }
-    }
-    if hero > 0.0 {
-        for (k, &(x, y, _, a, phase)) in art.updraft_at.iter().enumerate() {
-            let [lx, ly] = xy(x, y);
-            let kf = k as f64;
-            let rise_k = (t - STILL) * 6.0 * u;
-            p.tumble(art.updraft[k], lx + 3.0 * u * (life * 1.4 + kf).sin() + 0.3 * lift, ly - rise_k - lift, a + life * 90.0, super::flip(phase, 2.0, life), hero, px);
-        }
-    }
-    if t > FLY.0 {
-        let (wy, flap, reach, squash) = flight(t);
-        let way_pts = WAY_IN.map(|(x, y)| xy(x, y));
-        let [fx, fy] = bezier_at(&way_pts, wy);
-        let seen = ease_out(win(t, FLY.0, FLY.0 + 0.15)) * fade;
-        if wy < 1.0 {
-            let k = win(t, FLY.0, FLY.1);
-            let [nx, _] = bezier_at(&way_pts, (wy + 0.02).min(1.0));
-            let toward = ((nx - fx) / (2.0 * u)).clamp(-1.0, 1.0);
-            let pull = flap.min(STROKE) / STROKE * (1.0 - smooth(0.85, 1.0, k));
-            let size = 0.88 + 0.12 * smooth(0.8, 1.0, k);
-            let mut lean = toward * (13.0 - 19.0 * smooth(0.76, 0.92, k)) * (1.0 - smooth(0.92, 1.0, k));
-            lean += 1.5 * (PI * (t - FLY.0) / FLAP).sin() * (1.0 - smooth(0.8, 1.0, k));
-            p.flyer(false, fx, fy - LIFT * u * pull, lean, size * (1.0 - 0.03 * pull), size * (1.0 + 0.05 * pull), seen, px, flap, reach, toward);
+}
+
+fn perched(p: &mut P, art: &Art, t: f64, ang: f64, play: Play, fade: f64, px: f64) {
+    let u = art.g.u;
+    let come = ease_out(win(t, 0.05, 0.65));
+    let [x, y] = art.lyre_pt(PERCH.0, PERCH.1, ang, 12.0 * u * (1.0 - come));
+    let s = pose(t, PERCHED, play);
+    p.oval(x + 2.0 * u, y + 1.0 * u, 26.0 * u, 7.0 * u, PINE, 0.55 * come * fade * (1.0 - 0.04 * s.up));
+    p.bird([art.birds[3], art.birds[4]], x, y - s.up * u, 0.35 * ang + 0.6 * s.lean, &s, [0.83, 0.45, 0.22], come * fade, px);
+}
+
+/// Two feathers and a leaf let go by the strings at the first strum.
+fn released(p: &mut P, art: &Art, t: f64, ang: f64, play: Play, fade: f64, px: f64) {
+    let (u, life) = (art.g.u, t - 1.3);
+    let own = |c: u32| chance(play.seed, 4000 + c);
+    let gone = 1.0 - fade;
+    let kick = 1.0 - (-3.0 * (t - PEAK - 0.05).max(0.0)).exp();
+    let places = [(RELEASED[0].0, RELEASED[0].1, RELEASED[0].2), (RELEASED[1].0, RELEASED[1].1, RELEASED[1].2), (326.0, 50.0, 30.0)];
+    for (k, (x, y, a)) in places.into_iter().enumerate() {
+        let (kf, c) = (k as f64, 8 * k as u32);
+        let when = t - 0.94 - 0.07 * kf;
+        let carry = ease_out(when / 0.85);
+        let [sx, sy] = art.lyre_pt(STARTS[k % 2].0, STARTS[k % 2].1, ang, 0.0);
+        let [mut tx, mut ty] = art.g.at(x + 12.0 * own(c), y + 6.0 * own(c + 1), false);
+        tx += (5.0 * (life + kf).sin() + 8.0 * (t - STILL) + 52.0 * kick + 60.0 * gone * gone) * u;
+        ty -= (3.0 * (life * 1.2 + kf).sin() + 2.0 * (t - STILL) + 12.0 * dip(t - PEAK - 0.05, 0.18, 0.6) + 14.0 * gone) * u;
+        let arc = -16.0 * u * (PI * carry).sin();
+        let mut d = Adrift { x: sx + (tx - sx) * carry, y: sy + (ty - sy) * carry + arc, angle: a, flip: 1.0, alpha: smooth(0.0, 0.25, when) * fade, scale: 1.0 };
+        if k < 2 {
+            d.angle += 8.0 * (life * 1.5 + kf * 2.0).sin() + 20.0 * own(c + 2) + 26.0 * dip(t - PEAK - 0.05, 0.14, 0.6) - 50.0 * (1.0 - carry);
+            d.flip = 0.92 + 0.08 * (life * 1.2 + kf).cos();
+            p.place(art.released[k], d, 1.0, px);
         } else {
-            let (blink, sx, sy, sway) = idle(t, 1);
-            p.flyer(blink, fx, fy, sway, sx * (1.0 + 0.08 * squash), sy * (1.0 - 0.12 * squash), seen, px, flap, reach, 0.0);
+            d.angle += life * 50.0 + 110.0 * kick;
+            d.flip = super::flip(super::matched(0.7, 1.6, 0.6) + PI * own(c + 3) + 2.0 * kick, 1.6, life);
+            p.tumble(art.released_leaf, d, px);
         }
     }
-    p.f
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flyer(p: &mut P, art: &Art, t: f64, play: Play, fade: f64, down: f64, xy: &dyn Fn(f64, f64) -> [f64; 2], px: f64) {
+    if t <= FLY.0 {
+        return;
+    }
+    let u = art.g.u;
+    let own = |c: u32| chance(play.seed, 6000 + c);
+    let mut way = WAY_IN;
+    way[1].0 += 30.0 * own(0);
+    way[1].1 += 14.0 * own(1);
+    way[2].1 += 10.0 * own(2);
+    let way = way.map(|(x, y)| xy(x, y));
+    let (at, wings, landed) = flight(t);
+    let [x, y] = bezier_at(&way, at);
+    let seen = ease_out(win(t, FLY.0, FLY.0 + 0.18)) * fade;
+    let k = win(t, FLY.0, FLY.1);
+    let [nx, _] = bezier_at(&way, (at + 0.02).min(1.0));
+    let mut s = pose(t, FLYER, play);
+    // In the air it leans into its way, looks where it goes and rises on each stroke; down, the curl gives under it.
+    let sits = smooth(0.0, 0.25, t - FLY.1);
+    let toward = ((nx - x) / (2.0 * u)).clamp(-1.0, 1.0) * (1.0 - smooth(0.92, 1.0, k));
+    let lifted = pull(&wings, k);
+    let size = 0.86 + 0.14 * smooth(0.75, 1.0, k);
+    s.look = s.look * sits + toward * 0.9 * (1.0 - sits);
+    s.shut *= sits;
+    s.wide = size * (1.0 + (s.wide - 1.0) * sits) * (1.0 + 0.11 * landed - 0.03 * lifted);
+    s.tall = size * (1.0 + (s.tall - 1.0) * sits) * (1.0 - 0.15 * landed + 0.05 * lifted);
+    let lean = s.lean * sits + toward * (13.0 - 19.0 * smooth(0.7, 0.92, k));
+    let y = y - LIFT * u * lifted - s.up * u + down * sits;
+    p.oval(x + 3.0 * u, y + (4.0 + s.up) * u, 27.0 * u, 8.0 * u, PINE, 0.5 * seen * sits);
+    p.wings(x, y, lean, &s, &wings, seen, px);
+    p.bird([art.birds[0], art.birds[1]], x, y, lean, &s, [0.42, 0.44, 0.40], seen, px);
 }
