@@ -84,7 +84,7 @@ fn wind(p: vec2<f32>, full: bool) -> vec4<f32> {
     let cover = 1.0 - keep;
     // The meadow's light behind the lyre, kept off the first player's picture.
     let from_lyre = length(p - air.lyre.xy);
-    let corner = smoothstep(vec2<f32>(150.0, 212.0) * u, vec2<f32>(221.0, 272.0) * u, p);
+    let corner = smoothstep(vec2<f32>(112.0, 212.0) * u, vec2<f32>(188.0, 272.0) * u, p);
     var meadow = 1.0 - smoothstep(0.0, 235.0 * u, from_lyre);
     meadow = meadow * sqrt(meadow) * (1.0 - corner.x * corner.y);
     let free = clear_of_gap(p) * air.look.x;

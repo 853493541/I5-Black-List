@@ -67,6 +67,23 @@ impl Shot {
     }
 }
 
+/// The light behind the lyre has faded out where the part of the screen it is drawn in ends, left of the first player.
+#[test]
+fn the_lyres_light_ends_without_an_edge() {
+    let Some(shot) = Shot::new(1920, 1080) else { return };
+    let part = super::flow::air_parts(&shot.art.g)[1];
+    let (edge, top) = (part[2].ceil() as usize, (part[1] + 90.0 * shot.art.g.u) as usize);
+    for t in [1.5, 2.7, 4.06] {
+        let frame = shot.at(t, STILL);
+        let light = |x: usize| {
+            let at = |y: usize| u32::from(frame[(y * shot.w + x) * 4 + 1]);
+            f64::from((top..top + 60).map(at).sum::<u32>()) / 60.0
+        };
+        let step = light(edge - 2) - light(edge + 1);
+        assert!(step.abs() < 1.0, "{t}: the light drops by {step:.1} of 255 at x {edge}");
+    }
+}
+
 /// How much light a frame has, 0..255 a pixel and channel.
 fn light_of(shot: &[u8]) -> f64 {
     shot.chunks(4).map(|p| f64::from(u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))).sum::<f64>()
