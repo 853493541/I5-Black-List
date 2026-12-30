@@ -71,7 +71,8 @@ pub struct Air {
     pub flare: f64,
     pub swell: f64,
     pub lyre: [f64; 2],
-    pub seed: [f64; 3],
+    /// Where in the noise this play's wind is, and where its current's swings start.
+    pub seed: [f64; 4],
     pub light: bool,
 }
 
@@ -182,9 +183,9 @@ pub fn paint(art: &Art, t: f64, play: Play) -> Frame {
     let own = |c: u32| chance(play.seed, c);
     let ang = angle(t) + 1.6 * dip(t - PEAK, 0.1, 0.7);
     let air = Air {
-        gap: g.gap, u, t, blown: blown(t), gust: (front, strength), band: ease_out(win(t, 0.0, 0.6)) * fade, drawn, current: (fade * 1.3).min(1.0),
+        gap: g.gap, u, t, blown: blown(t), gust: (front, strength), band: smooth(0.0, 0.8, t) * fade, drawn, current: (fade * 1.3).min(1.0),
         flare: flash, swell: swell(t), lyre: art.lyre_pt(0.0, -30.0, ang, 0.0), light,
-        seed: [0.13 + 0.5 * own(1), 0.29 + 0.5 * own(2), 0.5 * own(3)],
+        seed: [0.13 + 0.5 * own(1), 0.29 + 0.5 * own(2), 0.5 * own(3), PI * own(4)],
     };
     if fade <= 0.0 {
         return Frame { items: Vec::new(), air };
@@ -195,7 +196,7 @@ pub fn paint(art: &Art, t: f64, play: Play) -> Frame {
     let passing = |share: f64| (front - share) * if strength > 0.45 { 2.2 } else { 3.0 };
     for (k, l) in art.peels.iter().enumerate() {
         let at = l.run / art.round;
-        let sway = (2.0 * u) * ripple(l.run / art.round, air.blown, art.round / u);
+        let sway = (2.0 * u) * ripple(l.run / art.round, air.blown, art.round / u, air.seed[3]);
         let push = 5.0 * dip(super::score::since_gust(t, at), 0.12, 0.5) * if k % 2 == 1 { 1.0 } else { -1.0 };
         let turn = mul(mul(tr(l.start[0] + l.nrm[0] * sway, l.start[1] + l.nrm[1] * sway), rot(push)), tr(-l.start[0], -l.start[1]));
         p.thread(l, turn, air.current, (drawn - at) * 5.0, passing(at), 0.5 + strength);
@@ -232,8 +233,8 @@ pub fn paint(art: &Art, t: f64, play: Play) -> Frame {
 }
 
 /// The current's slow swing to either side, -1..1, as lyre.wgsl has it. `length`: the current's, design points.
-pub fn ripple(at: f64, blown: f64, length: f64) -> f64 {
-    (2.0 * PI * at * (length / 360.0).round() - blown * 0.022 + 0.7).sin()
+fn ripple(at: f64, blown: f64, length: f64, phase: f64) -> f64 {
+    (2.0 * PI * at * (length / 360.0).round() - blown * 0.022 + 0.7 + phase).sin()
 }
 
 fn drifting(p: &mut P, art: &Art, t: f64, play: Play, layer: impl Fn(f64) -> bool, px: f64) {
@@ -257,7 +258,7 @@ fn motes(p: &mut P, art: &Art, t: f64, play: Play, blown: f64, fade: f64, flash:
         let own = |c: u32| chance(play.seed.wrapping_add(0x51ED), 5000 + 8 * k + c);
         let size = 1.4 + 2.2 * (0.5 + 0.5 * own(0)).powi(2);
         let s = (f64::from(k) + 0.5 * own(1)) / f64::from(MOTES) * art.way.length + (blown * (0.22 + 0.07 * size) - 40.0) * u;
-        let n = (40.0 + 26.0 * own(2) + 7.0 * (t * 1.4 + 3.0 * own(3)).sin()) * u;
+        let n = (36.0 + 18.0 * own(2) + 5.0 * (t * 1.4 + 3.0 * own(3)).sin()) * u;
         let [x, y] = art.way.at(s, n);
         let off = (gl - x).max(x - gl - gw).max(gt - y);
         let glint = 0.55 + 0.45 * (t * (2.2 + own(4)) + 6.0 * own(5)).sin();
@@ -290,7 +291,7 @@ fn nest(p: &mut P, art: &Art, t: f64, play: Play, a: f64, px: f64) {
 #[allow(clippy::too_many_arguments)]
 fn lyre(p: &mut P, art: &Art, t: f64, ang: f64, st: &[f64; 7], flash: f64, fade: f64, light: bool) {
     let u = art.g.u;
-    let come = ease_out(win(t, 0.05, 0.65));
+    let come = smooth(0.03, 0.62, t);
     let (a, rise) = (come * fade, 12.0 * u * (1.0 - come));
     let ppr = SHARP * art.pt * art.scale;
     let base = mul(mul(tr(art.lyre_at[0], art.lyre_at[1] + rise), rot(ang)), sc(art.pt, art.pt));
@@ -327,7 +328,7 @@ fn lyre(p: &mut P, art: &Art, t: f64, ang: f64, st: &[f64; 7], flash: f64, fade:
 /// The three strands leaving the strings, a light running along them at every strum.
 fn strands(p: &mut P, art: &Art, t: f64, ang: f64, st: &[f64; 7], fade: f64) {
     let u = art.g.u;
-    let rise = 12.0 * u * (1.0 - ease_out(win(t, 0.05, 0.65)));
+    let rise = 12.0 * u * (1.0 - smooth(0.03, 0.62, t));
     let last = STRUMS.iter().rev().find(|(when, _, _)| t >= *when).map_or(0.24, |s| s.0);
     let ring: f64 = st.iter().sum::<f64>() / 7.0;
     for (k, l) in art.strand_pics.iter().enumerate() {
@@ -346,7 +347,7 @@ fn strands(p: &mut P, art: &Art, t: f64, ang: f64, st: &[f64; 7], fade: f64) {
 
 fn perched(p: &mut P, art: &Art, t: f64, ang: f64, play: Play, fade: f64, px: f64) {
     let u = art.g.u;
-    let come = ease_out(win(t, 0.05, 0.65));
+    let come = smooth(0.03, 0.62, t);
     let [x, y] = art.lyre_pt(PERCH.0, PERCH.1, ang, 12.0 * u * (1.0 - come));
     let s = pose(t, PERCHED, play);
     p.oval(x + 2.0 * u, y + 1.0 * u, 26.0 * u, 7.0 * u, PINE, 0.55 * come * fade * (1.0 - 0.04 * s.up));

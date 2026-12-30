@@ -1,18 +1,22 @@
-//! 竖琴清风's own checks: the timing curves, a sprite, and the whole frame against Python's on the chip.
+//! 竖琴清风's own checks: the timing curves, a sprite, the marks, and what matters of whole frames drawn on the chip.
 
-use crate::play::STILL;
+use super::acts::flight;
 use super::art::Art;
 use super::gpu::Renderer;
 use super::paint::paint;
-use super::{flight, sprites, strum, Geo, FLY};
+use super::score::{strum, PEAK};
+use super::{sprites, Geo, FLY};
+use crate::play::{Level, Play, STILL};
 
 #[test]
 fn strings_ring_in_turn_and_the_flyer_lands() {
-    let s = strum(0.95);
-    assert!(s[0] > s[1] && s[1] >= s[6], "{s:?}");
+    let s = strum(1.2);
+    assert!(s[0] < s[4] && s[0] > 0.0 && s[6] > 0.0, "{s:?}");
+    let s = strum(0.92);
+    assert!(s[0] > 0.3 && s[2] == 0.0, "{s:?}");
     assert_eq!(flight(FLY.1 + 0.5).0, 1.0);
-    let (way, flap, _, _) = flight(0.6);
-    assert!(way > 0.0 && way < 1.0 && flap >= 0.0);
+    let (way, wings, _) = flight(0.8);
+    assert!(way > 0.0 && way < 1.0 && wings.down >= 0.0);
 }
 
 #[test]
@@ -22,34 +26,163 @@ fn a_maple_leaf_is_red_with_a_pine_shadow() {
     assert!(mid[3] == 255 && mid[0] > 2 * mid[1], "{mid:?}");
 }
 
-/// The frames drawn on the chip against the Python ones py_frames.py writes into rust/scenes/lyre (skipped with no
-/// adapter or no Python frames).
-#[test]
-fn frames_match_python() {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: wgpu::Backends::all(), ..Default::default() });
-    if pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).is_err() {
-        return;
+/// Frames drawn on the chip over nothing, as over a game; None without an adapter.
+struct Shot {
+    art: Art,
+    gpu: Renderer,
+    w: usize,
+}
+
+/// A part of the sample lobby (1920 pixels wide): left, top, right, bottom.
+type Part = [usize; 4];
+/// The twelve players' pictures and names, the title, the lines under it, and the button with the room round it.
+const NAMES: Part = [262, 325, 1786, 876];
+const TITLE: Part = [835, 86, 1216, 200];
+const LINES: Part = [765, 212, 1262, 322];
+const BUTTON: Part = [614, 846, 1328, 1080];
+
+impl Shot {
+    fn new(w: u32, h: u32) -> Option<Self> {
+        let chip = crate::render::open().ok()?;
+        let art = Art::new(Geo::sample(f64::from(w), f64::from(h)), 1.0).expect("pictures");
+        let gpu = Renderer::on(&chip, w, h, &vec![0; (w * h * 4) as usize], &art).expect("renderer");
+        Some(Self { art, gpu, w: w as usize })
     }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let Ok(lobby) = image::open(root.join("spike/lobby_1920.png")) else { return };
-    let (w, h) = (1920u32, 1080u32);
-    let art = Art::new(Geo::sample(f64::from(w), f64::from(h)), 1.0).expect("pictures");
-    let gpu = Renderer::new(w, h, lobby.to_rgba8().as_raw(), &art).expect("renderer");
-    for (t, floor) in [(0.5, 42.0), (1.5, 50.0), (3.0, 50.0)] {
-        gpu.render(&paint(&art, t, STILL));
-        let ours = gpu.read();
-        // Python's frames are not in git: py_frames.py writes them; without them there is nothing to compare.
-        let Ok(theirs) = image::open(root.join(format!("lyre/py_t{t:.1}.png"))) else { return };
-        let theirs = theirs.to_rgba8();
-        let mut sq = 0f64;
-        for (a, b) in ours.chunks(4).zip(theirs.pixels()) {
-            for c in 0..3 {
-                sq += (f64::from(a[c]) - f64::from(b[c])).powi(2);
+
+    fn at(&self, t: f64, play: Play) -> Vec<u8> {
+        self.gpu.render(&paint(&self.art, t, play));
+        self.gpu.read()
+    }
+
+    /// The most that shows anywhere in a part, 0..255, and where in the lobby.
+    fn most_in(&self, shot: &[u8], part: Part) -> (u8, usize, usize) {
+        let [x0, y0, x1, y1] = part.map(|v| v * self.w / 1920);
+        let row = |y: usize| shot[(y * self.w + x0) * 4..(y * self.w + x1) * 4].iter().enumerate().map(move |(i, b)| (*b, x0 + i / 4, y));
+        let (most, x, y) = (y0..y1).flat_map(row).max().unwrap_or_default();
+        (most, x * 1920 / self.w, y * 1920 / self.w)
+    }
+}
+
+/// How much light a frame has, 0..255 a pixel and channel.
+fn light_of(shot: &[u8]) -> f64 {
+    shot.chunks(4).map(|p| f64::from(u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))).sum::<f64>() / (shot.len() / 4 * 3) as f64
+}
+
+/// The mean of every 240-pixel square, big enough that what only moves hardly changes it: channel by channel.
+fn squares(shot: &[u8], w: usize) -> Vec<f64> {
+    let across = w.div_ceil(240);
+    let mut out = vec![0.0; across * (shot.len() / 4 / w).div_ceil(240) * 4];
+    for (i, p) in shot.chunks(4).enumerate() {
+        let k = (i / w / 240 * across + i % w / 240) * 4;
+        for c in 0..4 {
+            out[k + c] += f64::from(p[c]) / 57_600.0;
+        }
+    }
+    out
+}
+
+fn play(seed: u32, level: Level) -> Play {
+    Play { seed, level }
+}
+
+const SEEDS: [u32; 9] = [0, 1, 2, 77, 4242, 90_001, 20_261_230, 3_000_000_019, u32::MAX];
+
+#[test]
+fn names_title_and_button_stay_clear_at_every_size() {
+    let mut wrong = Vec::new();
+    for (w, h, seeds, times) in [(1920, 1080, &SEEDS[..], 8), (2560, 1440, &SEEDS[..2], 5), (1366, 768, &SEEDS[2..4], 5)] {
+        let Some(shot) = Shot::new(w, h) else { return };
+        for (i, &seed) in seeds.iter().enumerate() {
+            for level in [Level::Full, Level::Light] {
+                for k in 0..times {
+                    // Other times for every seed, the climax and the moment after it always.
+                    let t = match k {
+                        0 => 4.06,
+                        1 => 4.3,
+                        _ => (f64::from(k) + 0.1 * i as f64) * 5.0 / f64::from(times),
+                    };
+                    let frame = shot.at(t, play(seed, level));
+                    assert!(light_of(&frame) > 0.5 || t > 4.8 || t < 0.1, "{w}: nothing drawn at {t}");
+                    for (what, part) in [("names", NAMES), ("title", TITLE), ("lines", LINES), ("button", BUTTON)] {
+                        let most = shot.most_in(&frame, part);
+                        if most.0 > 2 {
+                            wrong.push(format!("{w}, seed {seed}, {level:?}, {t:.2} s: {most:?} over the {what}"));
+                        }
+                    }
+                }
             }
         }
-        let psnr = 10.0 * (255.0f64.powi(2) / (sq / f64::from(w * h * 3)).max(1e-9)).log10();
-        assert!(psnr >= floor, "t={t}: {psnr:.1} dB under {floor}");
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn every_seed_is_another_play_and_the_same_one_every_time() {
+    let Some(shot) = Shot::new(1920, 1080) else { return };
+    for t in [1.6, 2.7, 4.2] {
+        let one = shot.at(t, play(5, Level::Full));
+        assert!(one == shot.at(t, play(5, Level::Full)), "seed 5 repeats at {t}");
+        let two = shot.at(t, play(6, Level::Full));
+        let apart = one.chunks(4).zip(two.chunks(4)).filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 24)).count();
+        assert!(apart > 20_000, "seeds 5 and 6 differ in {apart} pixels at {t}");
+    }
+}
+
+#[test]
+fn nothing_jumps_it_peaks_with_the_tune_and_all_is_gone_at_the_end() {
+    let Some(shot) = Shot::new(1920, 1080) else { return };
+    for level in [Level::Full, Level::Light] {
+        let mut best = (0.0, 0.0);
+        let mut seen: Vec<Vec<f64>> = Vec::new();
+        for i in 0..=151 {
+            let t = f64::from(i) * 0.033;
+            let frame = shot.at(t, play(0, level));
+            let light = light_of(&frame);
+            if light > best.0 {
+                best = (light, t);
+            }
+            seen.push(squares(&frame, 1920));
+        }
+        let steps: Vec<Vec<f64>> = seen.windows(2).map(|w| w[0].iter().zip(&w[1]).map(|(a, b)| (a - b).abs()).collect()).collect();
+        // A thing that pops in or out changes its square once, much more than the frames before and after do.
+        let (mut most, mut pop) = ((0.0, 0.0), (0.0, 0.0));
+        for (i, s) in steps.windows(3).enumerate() {
+            let t = (i + 1) as f64 * 0.033;
+            // The current draws itself in with one fast stroke, and the climax's gust runs round as fast.
+            if (0.2..1.05).contains(&t) || (PEAK - 0.08..PEAK + 0.42).contains(&t) {
+                continue;
+            }
+            for k in 0..s[1].len() {
+                most = if s[1][k] > most.0 { (s[1][k], t) } else { most };
+                let alone = s[1][k] - s[0][k].max(s[2][k]);
+                pop = if alone > pop.0 { (alone, t) } else { pop };
+            }
+        }
+        println!("{level:?}: brightest {best:?}, biggest step {most:?}, biggest pop {pop:?}");
+        assert!((PEAK..PEAK + 0.3).contains(&best.1), "{level:?}: brightest at {:.2} s", best.1);
+        assert!(most.0 < 24.0, "{level:?}: a square changed by {:.1} at {:.2} s", most.0, most.1);
+        assert!(pop.0 < 4.0, "{level:?}: something popped, {:.1} at {:.2} s", pop.0, pop.1);
+        assert!(shot.at(5.0, play(0, level)).iter().all(|b| *b == 0), "{level:?}: something left at the end");
+    }
+}
+
+#[test]
+fn light_draws_less_of_the_same_picture() {
+    let Some(shot) = Shot::new(1920, 1080) else { return };
+    for t in [1.5, 2.7, 4.1] {
+        let (full, light) = (paint(&shot.art, t, STILL), paint(&shot.art, t, play(0, Level::Light)));
+        assert!(light.items.len() * 3 < full.items.len() * 2, "{} of {} at {t}", light.items.len(), full.items.len());
+        assert!(!full.air.light && light.air.light);
+        let (a, b) = (light_of(&shot.at(t, STILL)), light_of(&shot.at(t, play(0, Level::Light))));
+        assert!((b / a - 1.0).abs() < 0.25, "as bright, near enough: {a:.1} and {b:.1} at {t}");
+    }
+}
+
+#[test]
+fn no_picture_is_too_big_for_any_chip() {
+    let art = Art::new(Geo::sample(3840.0, 2160.0), 1.0).expect("pictures");
+    let biggest = art.store.iter().chain(art.beside.iter().flatten()).chain([&art.noise]).map(|p| p.w.max(p.h)).max();
+    assert!(biggest <= Some(2048), "{biggest:?}");
 }
 
 /// PSNR of a picture against Python's (its PNG straight, premultiplied here), over RGBA; sizes must match.

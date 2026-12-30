@@ -221,7 +221,7 @@ impl Renderer {
             floats([air.blown * air.u, air.gust.0, air.gust.1, air.swell]),
             floats([air.band, air.drawn, air.current, air.flare]),
             floats([air.lyre[0], air.lyre[1], 0.0, 0.0]),
-            floats([air.seed[0], air.seed[1], air.seed[2], 0.0]),
+            floats(air.seed),
         ];
         let buffer = |contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
         let state = buffer(bytemuck::cast_slice(&state), wgpu::BufferUsages::UNIFORM);

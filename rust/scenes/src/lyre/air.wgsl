@@ -59,10 +59,10 @@ fn clear_of_gap(p: vec2<f32>) -> f32 {
     return smoothstep(0.0, 46.0 * air.screen.z, length(d));
 }
 
-/// How hard the gust blows `at` (0..1) round: its front, then a long tail.
+/// How hard the gust blows `at` (0..1) round: its front, then a long tail; it is spent by the time it is back.
 fn gust(at: f32) -> f32 {
     let d = air.wind.y - at;
-    return smoothstep(0.0, 0.05, d) * exp(-max(d, 0.0) * 2.6) * air.wind.z;
+    return smoothstep(0.0, 0.14, d) * exp(-max(d - 0.06, 0.0) * 2.6) * (1.0 - smoothstep(0.84, 1.0, at)) * air.wind.z;
 }
 
 fn near_edge(d: f32, reach: f32) -> f32 {
@@ -175,14 +175,14 @@ fn fs_current(in: Out) -> @location(0) vec4<f32> {
     let flow = air.wind.x / u;
     let blow = gust(at);
     let turns = vec4<f32>(floor(long / 360.0 + 0.5), floor(long / 420.0 + 0.5), floor(long / 240.0 + 0.5), floor(long / 760.0 + 0.5)) * at * TAU;
-    let middle = (2.0 + 1.5 * blow) * u * sin(turns.x - flow * 0.022 + 0.7);
-    let wide = (3.8 + sin(turns.y - flow * 0.034) + 2.6 * blow + 0.9 * air.look.w) * u;
+    let middle = (2.0 + 1.5 * blow) * u * sin(turns.x - flow * 0.022 + 0.7 + air.seed.w);
+    let wide = (3.8 + sin(turns.y - flow * 0.034 + air.seed.w) + 2.6 * blow + 0.9 * air.look.w) * u;
     // The light in it runs with the air.
     let run = textureSampleLevel(noise, tiled, vec2<f32>((at - air.wind.x * 1.5 / round) * 4.0 + air.seed.x, 0.31 + air.seed.z), 0.0);
     let bright = 0.62 + 0.75 * (run.g - 0.35) + 0.9 * blow + 0.5 * air.look.w;
     let off = d - middle;
-    let slip = (d - (6.0 + 5.0 * sin(turns.z - flow * 0.040)) * u);
-    let thin = (0.35 + 1.5 * clamp(sin(turns.w - flow * 0.016 + 1.0), 0.0, 1.0)) * u * (1.0 + 0.6 * blow);
+    let slip = (d - (6.0 + 5.0 * sin(turns.z - flow * 0.040 - air.seed.w)) * u);
+    let thin = (0.35 + 1.5 * clamp(sin(turns.w - flow * 0.016 + 1.0 + air.seed.w), 0.0, 1.0)) * u * (1.0 + 0.6 * blow);
     // Its shadow falls down and right, as every shadow here.
     let shade = off - dot(way.inward, vec2<f32>(2.0, 2.4)) * u;
     var c = vec4<f32>(0.0);
@@ -199,9 +199,10 @@ fn fs_current(in: Out) -> @location(0) vec4<f32> {
     c = lay(c, CORE, heart * 0.95);
     // It draws itself in, a spark at its head.
     let ahead = air.look.y - at;
-    let shown = smoothstep(0.0, 0.025, ahead);
-    let head = exp(-ahead * ahead * 9000.0) * exp(-abs(off) / (5.0 * u)) * step(air.look.y, 1.03);
+    let closed = smoothstep(1.0, 1.06, air.look.y);
+    let shown = smoothstep(0.0, 0.03, ahead) * mix(smoothstep(0.0, 0.05, at), 1.0, closed);
+    let spark = vec2<f32>(ahead * round, off) / (8.0 * u);
     c = c * shown;
-    c = lay(c, CORE, clamp(head, 0.0, 1.0) * step(0.0, ahead));
+    c = lay(c, CORE, exp(-dot(spark, spark)) * (1.0 - closed));
     return c * air.look.z * clear_of_gap(in.pos.xy);
 }

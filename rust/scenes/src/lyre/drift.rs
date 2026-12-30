@@ -76,7 +76,7 @@ pub const SLOTS: [Slot; 29] = [
     slot(Leaf, 1424.0, 792.0, 26.0, 300.0, Bottom, 0.5, 2.9),
     slot(Leaf, 420.0, 802.0, 27.0, 150.0, Bottom, 0.5, 5.2),
     slot(Leaf, 1560.0, 772.0, 26.0, -40.0, Rise, 0.5, 0.9),
-    slot(Feather, 806.0, 17.0, 92.0, -7.0, Top, 1.0, 2.0),
+    slot(Feather, 806.0, 12.0, 92.0, -7.0, Top, 1.0, 2.0),
     slot(Ember, 1622.0, 706.0, 47.0, 34.0, Rise, 1.0, 2.4),
     slot(Leaf, 330.0, 846.0, 40.0, 100.0, Bottom, 1.0, 0.2),
 ];
@@ -116,7 +116,7 @@ impl Slot {
         };
         let mut p = g.at(self.at.0, self.at.1, side);
         // The seed: along the edge freely, across it hardly at all.
-        let (slide, across) = if matches!(self.edge, Rise) { (14.0, 5.0) } else { (36.0, 5.0) };
+        let (slide, across) = if matches!(self.edge, Rise) { (14.0, 5.0) } else { (52.0, 6.0) };
         let (a, c) = (slide * own(0), across * own(1));
         let here = share(p);
         let hit = since_gust(t, here).max(0.0);
@@ -129,7 +129,7 @@ impl Slot {
         let gone = leave(t);
         let far = 9.0 * (t - STILL) + 7.0 * (pushed - 0.5) + 58.0 * (1.0 - (-3.4 * hit).exp()) + 70.0 * gone * gone - 46.0 * (1.0 - come);
         let phase = self.phase + PI * own(3);
-        let wave = 4.5 * (life * (1.1 + 0.25 * own(4)) + phase).sin();
+        let wave = (4.5 + 1.5 * own(8)) * (life * (1.1 + 0.25 * own(4)) + phase).sin();
         let lifted = 9.0 * dip(hit, 0.16, 0.6);
         let (along, aside) = (a + far * pace, wave - lifted - c);
         // `aside` is inward: never more than a few points of it, so nothing comes near the names.
@@ -140,11 +140,18 @@ impl Slot {
             _ if self.near < 0.5 => 0.62,
             _ => 0.97,
         };
-        let turned = 40.0 * own(5);
+        // Near the button's room it is gone before it gets there.
+        let [gl, gt, gw, _] = g.gap;
+        let reach = if self.kind == Feather { 0.55 } else { 1.1 } * self.size * u;
+        let off = (gl - p[0]).max(p[0] - gl - gw).max(0.0).hypot((gt - p[1]).max(0.0));
+        let alpha = alpha * smooth(reach + 6.0 * u, reach + 46.0 * u, off);
+        // What is near is long and must not swing down into the title.
+        let loose = if self.near >= 1.0 { 0.3 } else { 1.0 };
+        let turned = 40.0 * own(5) * loose;
         let kick = 1.0 - (-2.6 * hit).exp();
         let (angle, flip) = match self.kind {
             Feather => {
-                let sway = 7.0 * (life * 1.3 + phase).sin() + 24.0 * dip(hit, 0.14, 0.7) * if k % 2 == 1 { 1.0 } else { -1.0 };
+                let sway = 7.0 * (life * 1.3 + phase).sin() + 24.0 * loose * dip(hit, 0.14, 0.7) * if k % 2 == 1 { 1.0 } else { -1.0 };
                 (self.angle + turned * 0.5 + sway, 0.9 + 0.1 * (life * 1.1 + phase).cos())
             }
             Leaf | Ember => {
@@ -169,7 +176,7 @@ pub fn hero(k: usize, t: f64, g: &Geo, play: Play) -> Adrift {
     let swirl = (t - STILL) * 0.9 + turn + 2.2 * kick;
     let gone = leave(t);
     let come = ease_out((t - 0.75 - 0.12 * k as f64) / 0.8);
-    px += (6.0 * (swirl.sin() - turn.sin()) + 16.0 * dip(hit, 0.2, 0.7) + 60.0 * gone * gone - 40.0 * (1.0 - come)) * u;
+    px += (6.0 * (swirl.sin() - turn.sin()) + 7.0 * dip(hit, 0.2, 0.7) + 60.0 * gone * gone - 40.0 * (1.0 - come)) * u;
     py += (4.0 * (swirl.cos() - turn.cos()) - 16.0 * dip(hit, 0.18, 0.7) - 24.0 * gone * gone - 12.0 * (1.0 - come)) * u;
     let spin = (life * 40.0 + 60.0 * kick) * if k == 2 { 0.6 } else { 0.35 };
     let start = if play.seed == 0 { matched(phase, 1.1, 0.82) } else { matched(phase, 1.1, 0.82) + 0.7 * own(3) };
