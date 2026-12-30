@@ -6,7 +6,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Stage, Tones, DialogCard, DialogBody, DialogFooter, DialogButton, Spread } from "frame.slint";
 import { Modal } from "modal.slint";
 import { PreviewRow } from "names.slint";
-import { Badge, PeopleTable } from "batch_table.slint";
+import { Badge, PeopleTable, ScrollMark } from "batch_table.slint";
 
 // How many people of the paste have one status, for the badges over the table.
 export struct KindCount { kind: string, count: int }
@@ -100,6 +100,16 @@ component PasteBox inherits Rectangle {
             cursor-position-changed(at) => { root.cursor-y = at.y; root.follow(); }
             edited => { root.edited(self.text); }
         }
+    }
+    ScrollMark {
+        x: scroll.x;
+        y: scroll.y;
+        width: scroll.width;
+        height: scroll.height;
+        content: scroll.content-height;
+        page: scroll.visible-height;
+        at: scroll.content-y;
+        p: root.p;
     }
 }
 

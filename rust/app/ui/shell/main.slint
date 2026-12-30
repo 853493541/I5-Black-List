@@ -2,6 +2,7 @@
 // with the page tabs and the 检查 pill, the page area under it, and 检查's panel lying over the window.
 
 import { Palette, Palettes, Light, Dark } from "../theme.slint";
+import { Palette as WidgetPalette } from "std-widgets.slint";
 import { TabButton, StatusChip, UpdatePill, ProfileChip } from "header.slint";
 import { CheckCard } from "check_panel.slint";
 import { HistoryPage } from "../history/page.slint";
@@ -26,6 +27,9 @@ export struct ShellTab {
 
 export component MainWindow inherits Window {
     in property <bool> dark;
+    // The scrollbars follow the app's theme, not Windows's: a dark thumb on a dark list cannot be seen.
+    init => { WidgetPalette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { WidgetPalette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
     // Microsoft YaHei on Windows (the Rust side sets it); Noto Sans CJK SC elsewhere.
     in property <string> font-family: "Noto Sans CJK SC";
     in property <string> version;

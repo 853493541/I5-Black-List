@@ -2,6 +2,7 @@
 // the body, the footer band, the buttons, the boxes, the 标签 pill and the line icons.
 
 import { Palette, Palettes, Light, Dark } from "../theme.slint";
+import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Modal, Backdrop } from "modal.slint";
 
 // The colours the 设置 palette does not carry yet.
@@ -26,6 +27,9 @@ export global DialogTones {
 // The window a dialog opens in: the dimmed app behind, the card in the middle.
 export component Stage inherits Window {
     in property <bool> dark: Modal.dark;
+    // The scrollbars follow the app's theme, not Windows's: a dark thumb on a dark list cannot be seen.
+    init => { WidgetPalette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { WidgetPalette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
     // Frameless, laid over the main window's client area by the app (ui_dialogs::place).
     no-frame: true;
     out property <Palette> p: dark ? Dark.palette : Light.palette;

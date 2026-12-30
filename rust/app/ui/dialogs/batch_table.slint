@@ -5,6 +5,26 @@ import { ListView } from "std-widgets.slint";
 import { Tones, TagPill } from "frame.slint";
 import { PreviewRow } from "names.slint";
 
+// How far down a list is, over the standard scrollbar's own mark, which can hardly be seen in the dark theme. Clicks and
+// drags reach the scrollbar under it.
+export component ScrollMark inherits Rectangle {
+    in property <length> content;
+    in property <length> page;
+    // The list's content-y: 0 at the top, negative further down.
+    in property <length> at;
+    in property <Palette> p;
+    property <length> track: root.height - 32px;
+    property <length> hidden: max(0px, content - page);
+    if hidden > 0px: Rectangle {
+        x: parent.width - 6px;
+        y: 16px + (track - self.height) * min(1, -at / hidden);
+        width: 2px;
+        height: max(16px, track * page / content);
+        border-radius: 1px;
+        background: p.muted;
+    }
+}
+
 // What importing a row does, as a small coloured badge.
 export component Badge inherits Rectangle {
     in property <string> text;
@@ -175,5 +195,15 @@ export component PeopleTable inherits Rectangle {
                 touch := TouchArea { enabled: !row.locked; clicked => { root.toggled(i); } }
             }
         }
+    }
+    ScrollMark {
+        x: list.absolute-position.x - root.absolute-position.x;
+        y: list.absolute-position.y - root.absolute-position.y;
+        width: list.width;
+        height: list.height;
+        content: list.content-height;
+        page: list.visible-height;
+        at: list.content-y;
+        p: root.p;
     }
 }

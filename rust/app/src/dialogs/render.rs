@@ -20,6 +20,15 @@ const SCALE: f32 = 1.5;
 /// Draw the dialog's window at 900 x 560 logical (taller if its card needs it), save it when asked, and return
 /// its card's height with the shadow.
 fn draw(ui: &impl ComponentHandle, card: f32, name: &str) -> f32 {
+    let (buffer, size) = paint(ui, card, name);
+    if let Ok(dir) = std::env::var("DIALOG_SHOTS") {
+        save(&Path::new(&dir).join(format!("{name}.png")), &buffer, size).expect("saved");
+    }
+    card + SHADOW
+}
+
+/// The dialog's window as pixels.
+fn paint(ui: &impl ComponentHandle, card: f32, name: &str) -> (Vec<Rgb8Pixel>, PhysicalSize) {
     let window = crate::shots::newest();
     window.dispatch_event(WindowEvent::ScaleFactorChanged {
         scale_factor: SCALE,
@@ -38,11 +47,8 @@ fn draw(ui: &impl ComponentHandle, card: f32, name: &str) -> f32 {
         buffer.iter().any(|pixel| *pixel != buffer[0]),
         "{name} is blank"
     );
-    if let Ok(dir) = std::env::var("DIALOG_SHOTS") {
-        save(&Path::new(&dir).join(format!("{name}.png")), &buffer, size).expect("saved");
-    }
     ui.hide().expect("hidden");
-    card + SHADOW
+    (buffer, size)
 }
 
 fn save(
@@ -480,4 +486,31 @@ fn a_row_shows_the_tags_that_fit_and_counts_the_rest() {
     assert_eq!(shown(&["挂机", "场外", "骂人"]), [on("挂机"), more("+2")]);
     assert_eq!(shown(&["一个特别特别长的标签"]), [on("一个特别…")]);
     assert_eq!(shown(&["不尊重底牌", "挂机"]), [on("不尊重…"), more("+1")]);
+}
+
+/// A long list's scrollbar can be seen in both themes, whatever theme Windows is in.
+#[test]
+fn the_scrollbar_stands_out_in_both_themes() {
+    crate::shots::init();
+    for dark in [false, true] {
+        let ui = BatchAddDialog::new().expect("built");
+        ui.global::<Modal>().set_dark(dark);
+        ui.set_text("示例坏人".into());
+        let rows: Vec<ImportRow> = (0..300).map(|n| row(&format!("示例坏人{n}"), &[], "", Status::New)).collect();
+        models::fill_batch(&ui, &rows);
+        ui.show().expect("shown");
+        let (buffer, size) = paint(&ui, ui.get_card_height(), "scrollbar");
+        // The table's last 14 px, right of the results, from under its header to its foot.
+        let light = |x: f32, y: u32| {
+            let pixel = buffer[(y * size.width) as usize + (x * SCALE) as usize];
+            u32::from(pixel.r) + u32::from(pixel.g) + u32::from(pixel.b)
+        };
+        let (top, foot) = ((200.0 * SCALE) as u32, (430.0 * SCALE) as u32);
+        let most = (0..12).map(|i| 792.0 + i as f32).map(|x| {
+            let column: Vec<u32> = (top..foot).map(|y| light(x, y)).collect();
+            column.iter().max().unwrap() - column.iter().min().unwrap()
+        });
+        let most = most.max().unwrap();
+        assert!(most > 150, "dark {dark}: the bar differs from the rows by only {most} of 765");
+    }
 }
