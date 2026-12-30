@@ -77,15 +77,6 @@ pub fn bloom(core: &[f32], w: usize, h: usize, tint: &str, spread: &[(f64, f32)]
     glow(&light, w, h)
 }
 
-/// The chalk glow round an equation's letters (mask at half size): two blurs, tinted.
-pub fn halo(shape: &[f32], w: usize, h: usize, px: f64, tint: &str) -> Image {
-    let soft = super::SOFT;
-    let (a, b) = (blur(shape, w, h, px * soft * 0.1), blur(shape, w, h, px * soft * 0.4));
-    let color = rgb(tint);
-    let light: Vec<[f32; 3]> = a.iter().zip(&b).map(|(&a, &b)| color.map(|c| (a * 0.9 + b * 0.75) * c)).collect();
-    glow(&light, w, h)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,15 +1,18 @@
-//! The hero: labelled axes, the heart's Fourier circles tracing it in one lap, the traced line lit
-//! and a quiet fill grown from the middle out, one beat and a ripple; beside it t = 0.00 … 6.28
-//! ticking in chalk.
+//! The hero: labelled axes, the heart's Fourier circles tracing it in one lap with a glowing nib, then its
+//! inside filling like lit glass into the climax, one beat and a ripple; beside it t = 0.00 … 6.28 in chalk.
 
 use std::f64::consts::{PI, TAU};
 
 use super::atlas::{Atlas, Tile};
-use super::light::{bloom, blur, glow, halo, rgb, round_even};
-use super::prim::{Frame, Place};
+use super::formula::{fall, formula, it, light_up, Formula, Lit, Style, Item};
+use super::light::{blur, Image};
+use super::plate::Plate;
+use super::play_times::{hand, roll, smooth, some, CLIMAX, LAP};
+use super::prim::{Frame, Pen, GLASS, TRACE, WRITE};
 use super::text::{Fonts, Shape};
-use super::{CHALK, INK, PINK, ROSE, SOFT};
-use crate::draw::{clamp, ease_in_out, ease_out, heart_points, win, Pt};
+use super::{CHALK, INK, PINK, ROSE};
+use crate::draw::{ease_out, heart_points, win, Pt};
+use crate::play::Play;
 
 type C = (f64, f64);
 
@@ -50,308 +53,258 @@ fn chain(terms: &[(i32, C)], s: f64) -> Vec<C> {
     out
 }
 
-fn scaled(points: &[Pt], about: Pt, k: f64) -> Vec<Pt> {
-    points.iter().map(|p| [about[0] + (p[0] - about[0]) * k, about[1] + (p[1] - about[1]) * k]).collect()
-}
+type Drawn = (Tile, [f64; 4]);
 
-fn closed(points: &[Pt]) -> Vec<Pt> {
-    let mut out = points.to_vec();
-    out.push(points[0]);
-    out
-}
+/// The glass reaches this many times the heart's size, for its glow and ripple; the shader reads it too.
+const OUT: f64 = 1.6;
 
 pub struct Heart {
-    centre: Pt,
     u: f64,
     k: f64,
     pub origin: Pt,
-    middle: Pt,
+    /// What it grows and beats about.
+    pub middle: Pt,
     terms: Vec<(i32, C)>,
-    curve: Vec<C>,
-    outline: Vec<Pt>,
-    bbox: [f64; 4],
-    fill: Tile,
-    line: Tile,
-    labels: Option<(Tile, [f64; 4])>,
+    line: Drawn,
+    glass: Drawn,
+    axes: Drawn,
+    /// Points on the line, where the dust comes off.
+    specks: Vec<Pt>,
 }
 
 impl Heart {
     pub fn new(centre: Pt, size: f64, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Self {
         let k = size / 34.0;
         let terms = terms();
-        let curve = (0..241).map(|i| chain(&terms, TAU * f64::from(i) / 240.0)[terms.len()]).collect();
-        let outline = heart_points(centre[0], centre[1], size, 120);
-        let bbox = [centre[0] - 22.0 * k, centre[1] - 15.0 * k, 44.0 * k, 35.0 * k];
-        let mut heart = Self {
-            centre,
-            u,
-            k,
-            origin: [centre[0], centre[1] + 2.5 * k],
-            middle: [centre[0], centre[1] + 3.5 * k],
-            terms,
-            curve,
-            outline,
-            bbox,
-            fill: Tile::default(),
-            line: Tile::default(),
-            labels: None,
-        };
-        heart.light(atlas);
-        heart.labels = heart.labels(fonts, atlas);
-        heart
-    }
-
-    pub fn lap(&self, t: f64) -> f64 {
-        ease_in_out(win(t, 0.6, 2.45))
-    }
-
-    /// The fill and the traced line's bloom, worked out per pixel once.
-    fn light(&mut self, atlas: &mut Atlas) {
-        let (b, k, u) = (self.bbox, self.k, self.u);
-        let (w, h) = (round_even(b[2]).max(8.0) as usize, round_even(b[3]).max(8.0) as usize);
-        let mut shape = Shape::default();
-        let ring = closed(&self.outline);
-        for pair in ring.windows(2) {
-            shape.add_stroke(vec![], 0.0);
-            shape.lines.push((pair[0], pair[1]));
-        }
-        shape.strokes.clear();
-        let within = shape.raster(b[0], b[1], w, h, 1.0);
-        let soft = blur(&within, w, h, 5.0 * k);
-        let wide = blur(&within, w, h, 4.0 * k);
-        let (rose, pink, white) = (rgb(ROSE), rgb(PINK), rgb("#fff2f7"));
-        let light: Vec<[f32; 3]> = (0..w * h)
-            .map(|i| {
-                let v = within[i];
-                let rim = ((v - soft[i]) * 2.2).clamp(0.0, 1.0) * v;
-                let hx = ((i % w) as f64 + b[0] - self.centre[0]) / k;
-                let hy = ((i / w) as f64 + b[1] - self.centre[1]) / k;
-                let sheen = (-((hx + 7.0).powi(2) + (hy + 2.0).powi(2)) / 40.0).exp() as f32 * v;
-                std::array::from_fn(|c| {
-                    rose[c] * (0.07 * v) + pink[c] * (0.05 * v + 0.3 * rim.powf(1.4)) + white[c] * (0.09 * sheen) + rose[c] * (wide[i] * (1.0 - v) * 0.22)
-                })
-            })
+        let origin = [centre[0], centre[1] + 2.5 * k];
+        let middle = [centre[0], centre[1] + 3.5 * k];
+        let traced: Vec<(Pt, f64)> = (0..=160)
+            .map(|i| f64::from(i) / 160.0)
+            .map(|s| (chain(&terms, TAU * s)[terms.len()], s))
+            .map(|(z, s)| ([origin[0] + z.0 * k, origin[1] + z.1 * k], s))
             .collect();
-        self.fill = atlas.add(&glow(&light, w, h));
-        let mut pen = Shape::default();
-        pen.add_stroke(ring, 1.2 * u);
-        let line = pen.raster(b[0], b[1], w, h, 1.0);
-        self.line = atlas.add(&bloom(&line, w, h, PINK, &[(2.5 * u, 0.9), (7.0 * u, 0.6), (16.0 * u, 0.35)], 0.8));
+        let mut line = Plate::new([centre[0] - 20.0 * k, centre[1] - 17.0 * k, 40.0 * k, 40.0 * k], u);
+        line.trace(&traced);
+        let line = line.done(atlas);
+        let glass = glass(&heart_points(centre[0], centre[1], size, 240), middle, k, atlas);
+        let axes = axes(origin, k, u, fonts, atlas);
+        let specks = traced.iter().step_by(4).map(|p| p.0).collect();
+        Self { u, k, origin, middle, terms, line, glass, axes, specks }
     }
 
-    /// The axes' names and the numbers at their ticks, set once.
-    fn labels(&self, fonts: &Fonts, atlas: &mut Atlas) -> Option<(Tile, [f64; 4])> {
-        let (k, u, o) = (self.k, self.u, self.origin);
-        let mut all = Shape::default();
-        let mut put = |text: &str, px: f64, x: f64, y: f64, align: f64| {
-            let mut path = Shape::default();
-            path.add_text(fonts, false, px, [0.0, 0.0], text);
-            let r = path.rect();
-            path.translate(x - r[2] * align - r[0], y - r[1] - r[3] / 2.0);
-            all.add(&path);
-        };
-        for value in [-8.0, 8.0] {
-            let text = format!("{value}").replace('-', "−");
-            put(&text, 12.0 * u, o[0] + value * k, o[1] + 11.0 * u, 0.5);
-            put(&text, 12.0 * u, o[0] - 7.0 * u, o[1] - value * k, 1.0);
-        }
-        put(&super::formula::it("x"), 17.0 * u, o[0] + 21.0 * k + 2.0 * u, o[1] - 11.0 * u, 0.5);
-        put(&super::formula::it("y"), 17.0 * u, o[0] + 9.0 * u, o[1] - 16.0 * k + 2.0 * u, 0.0);
-        let r = all.rect();
-        let (x0, y0) = (r[0].floor() - 1.0, r[1].floor() - 1.0);
-        let (w, h) = ((r[0] + r[2]).ceil() + 1.0 - x0, (r[1] + r[3]).ceil() + 1.0 - y0);
-        let cover = all.raster(x0, y0, w as usize, h as usize, 1.0);
-        Some((atlas.add_mask(&cover, w as usize, h as usize), [x0, y0, w, h]))
+    /// How far round the circles have gone, 0..1.
+    pub fn lap(&self, t: f64) -> f64 {
+        hand(win(t, LAP.0, LAP.1))
     }
 
-    fn point(&self, z: C, k: f64) -> Pt {
-        [self.origin[0] + z.0 * k, self.origin[1] + z.1 * k]
+    fn tip(&self, t: f64) -> Pt {
+        let z = chain(&self.terms, self.lap(t) * TAU)[self.terms.len()];
+        [self.origin[0] + z.0 * self.k, self.origin[1] + z.1 * self.k]
     }
 
-    pub fn paint(&self, f: &mut Frame, t: f64, life: f64) {
-        let fade = 1.0 - ease_in_out(win(t, 4.25, 4.85));
-        if fade <= 0.0 {
+    pub fn paint(&self, f: &mut Frame, t: f64, play: Play) {
+        let gone = smooth(win(t, 4.36, 4.93));
+        if gone >= 1.0 {
             return;
         }
-        let u = self.u;
-        let lap = self.lap(t);
-        self.axes(f, t, fade, life);
-        let grow = ease_out(win(t, 2.45, 3.3));
-        let lit = ease_out(win(t, 2.35, 2.6));
-        let beat = 1.0 + 0.06 * (PI * win(t, 3.3, 3.62)).sin();
+        let axes = ease_out(win(t, 0.3, 0.9)) * (1.0 - 0.6 * smooth(win(t, LAP.1, CLIMAX)));
+        let reach = 1.05 * ease_out(win(t, 0.3, 0.95));
+        f.tile(TRACE, self.axes.0, self.axes.1, [reach, 1.0, gone, -1.0], [(CHALK, axes), (INK, 0.0)]);
+        // One soft beat on the climax.
+        let beat = 1.0 + 0.055 * (PI * win(t, CLIMAX - 0.16, CLIMAX + 0.26)).sin().powi(2);
         let m = self.middle;
-        let at = |p: Pt| [m[0] + (p[0] - m[0]) * beat, m[1] + (p[1] - m[1]) * beat];
-        let b = self.bbox;
-        let rect = {
-            let (a, c) = (at([b[0], b[1]]), at([b[0] + b[2], b[1] + b[3]]));
-            [a[0], a[1], c[0] - a[0], c[1] - a[1]]
-        };
-        f.opacity = life;
-        if grow > 0.0 {
-            let front: Vec<Pt> = scaled(&self.outline, m, 0.04 + 0.98 * grow).into_iter().map(at).collect();
-            f.opacity = life * fade;
-            f.image(self.fill, Place { rect, clip: [-1e6, -1e6, 1e6, 1e6], poly: (grow < 1.0).then_some(&front[..]) }, 1.0);
-            f.opacity = life;
-            if grow < 1.0 {
-                for (w, color, alpha) in [(6.0, PINK, 0.2), (1.4, "#ffffff", 0.6)] {
-                    f.stroke(&closed(&front), w * u * beat, color, alpha * fade * (1.0 - grow));
-                }
-            }
+        let grown = |r: [f64; 4]| [m[0] + (r[0] - m[0]) * beat, m[1] + (r[1] - m[1]) * beat, r[2] * beat, r[3] * beat];
+        let fill = 1.12 * smooth(win(t, LAP.1 - 0.02, CLIMAX - 0.04));
+        if fill > 0.0 {
+            let k = win(t, CLIMAX - 0.02, CLIMAX + 0.62);
+            f.tile(GLASS, self.glass.0, grown(self.glass.1), [fill, gone, 1.0 + 0.46 * ease_out(k), 0.6 * (1.0 - k) * (k * 8.0).min(1.0)], [(ROSE, 1.0), (PINK, 1.0)]);
         }
-        if lit > 0.0 {
-            let flash = 1.0 + 0.5 * (PI * win(t, 2.4, 3.0)).sin();
-            f.opacity = life * clamp(lit * fade * 0.75 * flash);
-            f.image(self.line, Place::at(rect), 1.0);
-            f.opacity = life;
-        }
+        let lap = self.lap(t);
         if lap > 0.0 {
-            let done = lap * (self.curve.len() - 1) as f64;
-            let mut trail: Vec<Pt> = self.curve[..done as usize + 1].iter().map(|&z| at(self.point(z, self.k))).collect();
-            if lap < 1.0 {
-                trail.push(at(self.point(chain(&self.terms, lap * TAU)[self.terms.len()], self.k)));
-            }
-            if trail.len() > 1 {
-                for (w, color, alpha) in [(14.0, ROSE, 0.1 * (1.0 - lit)), (7.0, PINK, 0.2 * (1.0 - lit)), (3.0, "#ffc4da", 0.7), (1.2, "#ffffff", 0.95)] {
-                    if alpha > 0.005 {
-                        f.stroke(&trail, w * u * beat, color, alpha * fade);
-                    }
-                }
-            }
+            let lit = 1.0 + 0.5 * smooth(win(t, LAP.1 - 0.1, LAP.1 + 0.15));
+            f.tile(TRACE, self.line.0, grown(self.line.1), [if lap >= 1.0 { 1.1 } else { lap }, 480.0 * self.u, gone, 0.0], [(PINK, 1.0), ("#ffd3e2", lit)]);
         }
-        let ripple = win(t, 3.32, 4.1);
-        if 0.0 < ripple && ripple < 1.0 {
-            let ring = closed(&scaled(&self.outline, m, 1.0 + 0.36 * ease_out(ripple)));
-            for (w, color, alpha) in [(6.0, PINK, 0.16), (1.3, "#ffe0ec", 0.6)] {
-                f.stroke(&ring, w * u, color, alpha * (1.0 - ripple) * fade);
-            }
-        }
-        self.epicycles(f, t, lap * TAU);
+        self.circles(f, t, lap * TAU);
+        self.dust(f, t, play);
     }
 
-    fn axes(&self, f: &mut Frame, t: f64, fade: f64, life: f64) {
-        let a = ease_out(win(t, 0.3, 0.8)) * (1.0 - 0.45 * ease_in_out(win(t, 2.5, 3.1))) * fade;
+    /// What falls from the nib, and the line coming off as specks at the end.
+    fn dust(&self, f: &mut Frame, t: f64, play: Play) {
+        let shed = some(play, 44);
+        for j in 0..shed {
+            let dice = [roll(play.seed, 900 + j, 5), roll(play.seed, 900 + j, 6)];
+            let born = LAP.0 + (LAP.1 - LAP.0) * (j as f64 + dice[0]) / shed as f64;
+            if t > born && t < born + 1.0 {
+                fall(f, self.tip(born), t - born, self.u, dice, "#ffdbe7");
+            }
+        }
+        let k = win(t, 4.32, 4.95);
+        if k <= 0.0 {
+            return;
+        }
+        for (i, at) in self.specks.iter().enumerate().step_by(if some(play, 2) == 2 { 1 } else { 2 }) {
+            let dice = |ask: u32| roll(play.seed, 1000 + i, ask);
+            let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
+            let out = [at[0] - self.middle[0], at[1] - self.middle[1]];
+            let far = 0.1 + 0.22 * dice(8);
+            let p = [at[0] + out[0] * far * ease_out(k), at[1] + out[1] * far * ease_out(k) - 14.0 * self.u * k * dice(9)];
+            f.disc(p, (0.8 + 1.1 * dice(10)) * self.u, 0.4, "#ffdbe7", 0.9 * (PI * k).sin());
+        }
+    }
+
+    /// The circles, quieter than the line they trace.
+    fn circles(&self, f: &mut Frame, t: f64, s: f64) {
+        let grow = ease_out(win(t, 0.3, 0.8));
+        let a = grow * (1.0 - smooth(win(t, LAP.1, LAP.1 + 0.4)));
         if a <= 0.0 {
             return;
         }
         let (u, k, o) = (self.u, self.k, self.origin);
-        f.opacity = life;
-        let draw = ease_out(win(t, 0.3, 0.9));
-        let (reach, up, down) = (21.0 * k * draw, 16.0 * k * draw, 16.0 * k * draw);
-        f.line([o[0] - reach, o[1]], [o[0] + reach, o[1]], u, CHALK, 0.5 * a);
-        f.line([o[0], o[1] - up], [o[0], o[1] + down], u, CHALK, 0.5 * a);
-        for i in (-5..6).filter(|&i| i != 0) {
-            let tick = if i % 2 == 0 { 4.5 } else { 2.5 } * u;
-            let d = f64::from(i) * 4.0 * k;
-            if d.abs() < reach {
-                f.line([o[0] + d, o[1] - tick], [o[0] + d, o[1] + tick], u, CHALK, 0.5 * a);
-            }
-            if -up < d && d < down {
-                f.line([o[0] - tick, o[1] + d], [o[0] + tick, o[1] + d], u, CHALK, 0.5 * a);
-            }
-        }
-        for (tip, back) in [([o[0] + reach, o[1]], [-7.0 * u, 0.0]), ([o[0], o[1] - up], [0.0, 7.0 * u])] {
-            let side = [back[1] * 0.4, back[0] * 0.4];
-            let arrow = [tip, [tip[0] + back[0] + side[0], tip[1] + back[1] + side[1]], [tip[0] + back[0] - side[0], tip[1] + back[1] - side[1]]];
-            f.poly(&arrow, &super::prim::solid(CHALK, 0.65 * a));
-        }
-        let names = ease_out(win(t, 0.6, 1.1));
-        if let (true, Some((tile, r))) = (names > 0.0, self.labels) {
-            f.mask(tile, Place::at(r), INK, 0.6 * a * names);
-        }
-    }
-
-    fn epicycles(&self, f: &mut Frame, t: f64, s: f64) {
-        let a = ease_out(win(t, 0.3, 0.75)) * (1.0 - ease_in_out(win(t, 2.45, 2.95)));
-        if a <= 0.0 {
-            return;
-        }
-        let (u, k, o) = (self.u, self.k, self.origin);
-        let grow = ease_out(win(t, 0.3, 0.75));
-        let links: Vec<Pt> = chain(&self.terms, s).into_iter().map(|z| self.point(z, k * grow)).collect();
+        let links: Vec<Pt> = chain(&self.terms, s).into_iter().map(|z| [o[0] + z.0 * k * grow, o[1] + z.1 * k * grow]).collect();
         let tip = links[links.len() - 1];
+        let pen = Pen { half: 0.55 * u, color: CHALK, alpha: 0.5 * a, reach: 4.0 * u, glow: CHALK, shine: 0.1 * a };
         for foot in [[tip[0], o[1]], [o[0], tip[1]]] {
-            f.dashed(tip, foot, u, PINK, 0.42 * a);
-        }
-        for foot in [[tip[0], o[1]], [o[0], tip[1]]] {
-            f.soft_dot(foot[0], foot[1], 9.0 * u, PINK, 0.55 * a);
-            f.soft_dot(foot[0], foot[1], 2.4 * u, "#ffffff", 0.85 * a);
+            f.dashed(tip, foot, Pen { color: PINK, alpha: 0.4 * a, reach: 0.0, shine: 0.0, ..pen });
+            f.glow(foot, 6.0 * u, PINK, 0.8 * a);
         }
         for (&(_, c), &centre) in self.terms.iter().zip(&links) {
             let r = c.0.hypot(c.1) * k * grow;
-            if r < 1.5 * u {
-                continue;
-            }
-            for (w, alpha) in [(4.5, 0.1), (1.1, 0.55)] {
-                f.ring(centre, r, w * u, CHALK, alpha * a);
+            if r > 1.5 * u {
+                f.ring(centre, r, pen);
             }
         }
-        for (w, color, alpha) in [(4.0, CHALK, 0.18), (1.4, INK, 0.9)] {
-            f.stroke(&links, w * u, color, alpha * a);
-        }
+        f.stroke(&links, Pen { half: 0.75 * u, color: INK, alpha: 0.75 * a, reach: 3.5 * u, glow: CHALK, shine: 0.25 * a });
         for c in &links[..links.len() - 1] {
-            f.circle(c[0], c[1], 2.1 * u, &super::prim::solid(INK, 0.9 * a));
+            f.disc(*c, 1.9 * u, 0.1, INK, 0.8 * a);
         }
-        f.soft_dot(tip[0], tip[1], 22.0 * u, PINK, 0.8 * a);
-        f.soft_dot(tip[0], tip[1], 5.0 * u, "#ffffff", a);
+        f.glow(tip, 26.0 * u, PINK, 0.85 * a);
+        f.glow(tip, 8.0 * u, "#ffffff", a);
     }
 }
 
-/// A figure in one cell: its glow and where it goes, its letters and where they go.
-type Figure = (char, Tile, [f64; 4], Tile, [f64; 4]);
+/// The glass worked out once: its slope (red, green), its height, how far out each pixel is, 1 on the line.
+fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
+    let ring: Vec<Pt> = outline.iter().chain(&outline[..1]).copied().collect();
+    let polar = |p: Pt| ((p[1] - middle[1]).atan2(p[0] - middle[0]), (p[0] - middle[0]).hypot(p[1] - middle[1]));
+    // The line's distance from the middle by angle.
+    const TURN: usize = 720;
+    let mut reach = vec![0.0f64; TURN];
+    for s in ring.windows(2) {
+        for j in 0..12 {
+            let q = f64::from(j) / 12.0;
+            let (a, r) = polar([s[0][0] + (s[1][0] - s[0][0]) * q, s[0][1] + (s[1][1] - s[0][1]) * q]);
+            let at = (a / TAU).rem_euclid(1.0) * TURN as f64;
+            reach[at as usize % TURN] = r;
+        }
+    }
+    for i in 0..TURN * 2 {
+        if reach[i % TURN] == 0.0 {
+            reach[i % TURN] = reach[(i + TURN - 1) % TURN];
+        }
+    }
+    let (x0, y0) = ((middle[0] - 26.0 * k).floor(), (middle[1] - 25.0 * k).floor());
+    let (w, h) = ((52.0 * k).ceil() as usize, (50.0 * k).ceil() as usize);
+    let out: Vec<f64> = (0..w * h)
+        .map(|i| {
+            let (a, r) = polar([x0 + (i % w) as f64 + 0.5, y0 + (i / w) as f64 + 0.5]);
+            let at = (a / TAU).rem_euclid(1.0) * TURN as f64 - 0.5;
+            let (lo, part) = (at.rem_euclid(TURN as f64) as usize % TURN, at.rem_euclid(1.0));
+            r / (reach[lo] * (1.0 - part) + reach[(lo + 1) % TURN] * part)
+        })
+        .collect();
+    let within: Vec<f32> = out.iter().map(|&v| ((1.0 - v) * 16.0 * k + 0.5).clamp(0.0, 1.0) as f32).collect();
+    let soft = blur(&within, w, h, 4.2 * k);
+    let height: Vec<f64> = soft.iter().zip(&within).map(|(&s, &v)| f64::from((s * 1.35 - 0.42).clamp(0.0, 1.0) * v).sqrt()).collect();
+    let height = blur(&height.iter().map(|&v| v as f32).collect::<Vec<_>>(), w, h, 1.2 * k);
+    let at = |x: usize, y: usize| f64::from(height[y.min(h - 1) * w + x.min(w - 1)]);
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for (i, &v) in out.iter().enumerate() {
+        let (x, y) = (i % w, i / w);
+        let slope = [at(x.saturating_sub(1), y) - at(x + 1, y), at(x, y.saturating_sub(1)) - at(x, y + 1)].map(|d| d * 3.6 * k);
+        let long = (1.0 + slope[0] * slope[0] + slope[1] * slope[1]).sqrt();
+        rgba.extend([slope[0] / long * 0.5 + 0.5, slope[1] / long * 0.5 + 0.5, at(x, y), v / OUT].map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
+    }
+    (atlas.add(&Image { w, h, rgba }), [x0, y0, w as f64, h as f64])
+}
 
-/// t = 0.00 … 6.28: each figure's glow and letters set once for each of the four cells it can sit in.
+/// The axes with their ticks, names and numbers, drawn from the origin out.
+fn axes(o: Pt, k: f64, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Drawn {
+    let mut p = Plate::new([o[0] - 25.0 * k, o[1] - 20.0 * k, 50.0 * k, 38.0 * k], u);
+    for (way, far) in [([1.0, 0.0], 21.0), ([-1.0, 0.0], 21.0), ([0.0, 1.0], 16.0), ([0.0, -1.0], 16.0)] {
+        p.line(o, [o[0] + way[0] * far * k, o[1] + way[1] * far * k], 1.1 * u, 0.6, (0.0, 0.9));
+    }
+    for i in (-5i32..6).filter(|&i| i != 0) {
+        let (tick, d) = (if i % 2 == 0 { 4.5 } else { 2.5 } * u, f64::from(i) * 4.0 * k);
+        let when = f64::from(i).abs() * 0.18;
+        p.line([o[0] + d, o[1] - tick], [o[0] + d, o[1] + tick], u, 0.6, (when, when));
+        if i.abs() < 4 {
+            p.line([o[0] - tick, o[1] + d], [o[0] + tick, o[1] + d], u, 0.6, (when, when));
+        }
+    }
+    for (tip, back) in [([o[0] + 21.0 * k, o[1]], [-7.0 * u, 0.0]), ([o[0], o[1] - 16.0 * k], [0.0, 7.0 * u])] {
+        for side in [0.42, -0.42] {
+            p.line(tip, [tip[0] + back[0] + back[1] * side, tip[1] + back[1] + back[0] * side], 1.2 * u, 0.75, (0.9, 0.95));
+        }
+    }
+    let mut names = Shape::default();
+    let mut put = |text: &str, px: f64, x: f64, y: f64, align: f64| {
+        let mut path = Shape::default();
+        path.add_text(fonts, false, px, [0.0, 0.0], text);
+        let r = path.rect();
+        path.translate(x - r[2] * align - r[0], y - r[1] - r[3] / 2.0);
+        names.add(&path);
+    };
+    for value in [-8.0, 8.0] {
+        let text = format!("{value}").replace('-', "−");
+        put(&text, 12.0 * u, o[0] + value * k, o[1] + 11.0 * u, 0.5);
+        put(&text, 12.0 * u, o[0] - 7.0 * u, o[1] - value * k, 1.0);
+    }
+    put(&it("x"), 17.0 * u, o[0] + 21.0 * k + 2.0 * u, o[1] - 11.0 * u, 0.5);
+    put(&it("y"), 17.0 * u, o[0] + 9.0 * u, o[1] - 16.0 * k + 2.0 * u, 0.0);
+    p.letters(&names, 0.75, 0.7);
+    p.done(atlas)
+}
+
+/// t = 0.00 … 6.28: each figure lit once, laid in whichever cell it sits in.
 pub struct Readout {
-    pub name: super::formula::Formula,
-    cells: Vec<Vec<Figure>>,
+    pub name: Formula,
+    /// The figure, its picture (about a baseline starting at 0, 0) and its advance.
+    figures: Vec<(char, Lit, f64)>,
+    /// Where each cell starts, and how wide it is.
+    cells: [(f64, f64); 4],
+    base: f64,
 }
 
 impl Readout {
-    pub fn new(at: Pt, px: f64, fonts: &Fonts, atlas: &mut Atlas, rnd: &mut crate::pyrand::PyRandom) -> Self {
-        use super::formula::{formula, it, Item, Style};
+    pub fn new(at: Pt, px: f64, fonts: &Fonts, atlas: &mut Atlas) -> Self {
         let step = "0123456789".chars().map(|c| fonts.advance(false, px, &c.to_string())).fold(0.0, f64::max);
         let dot = fonts.advance(false, px, ".");
         let left = at[0] - (step * 3.0 + dot);
         let prefix = fonts.advance(false, px, &it("t")) + fonts.advance(false, px, " = ");
         let items = [Item::T(it("t"), true), Item::T(" = ".into(), false)];
-        let name = formula(fonts, &items, px, [left - prefix, at[1]], Style { start: 0.45, end: 0.72, tint: CHALK, mark: PINK, ends: false }, atlas, rnd);
-        let starts = [left, left + step, left + step + dot, left + 2.0 * step + dot];
-        let cells = starts
-            .iter()
-            .enumerate()
-            .map(|(cell, &x)| {
-                let (wide, chars) = if cell == 1 { (dot, ".") } else { (step, "0123456789") };
-                chars.chars().map(|ch| Self::figure(fonts, atlas, px, ch, x, wide, at[1])).collect()
+        let name = formula(fonts, &items, px, [left - prefix, at[1]], Style { tint: CHALK, mark: PINK, ends: false }, atlas);
+        let figures = "0123456789."
+            .chars()
+            .map(|ch| {
+                let mut path = Shape::default();
+                path.add_text(fonts, false, px, [0.0, 0.0], &ch.to_string());
+                (ch, light_up(px, &Shape::default(), &path, atlas).0, fonts.advance(false, px, &ch.to_string()))
             })
             .collect();
-        Self { name, cells }
+        let cells = [(left, step), (left + step, dot), (left + step + dot, step), (left + 2.0 * step + dot, step)];
+        Self { name, figures, cells, base: at[1].round() }
     }
 
-    fn figure(fonts: &Fonts, atlas: &mut Atlas, px: f64, ch: char, x: f64, wide: f64, base: f64) -> Figure {
-        let mut path = Shape::default();
-        path.add_text(fonts, false, px, [0.0, 0.0], &ch.to_string());
-        let r = path.rect();
-        let bx = [r[0] - px * 0.5, r[1] - px * 0.5, r[2] + px, r[3] + px];
-        let (w, h) = (round_even(bx[2] * SOFT).max(1.0) as usize, round_even(bx[3] * SOFT).max(1.0) as usize);
-        let lit = atlas.add(&halo(&path.raster(bx[0], bx[1], w, h, SOFT), w, h, px, PINK));
-        let shift = (wide - r[2]) / 2.0 - r[0];
-        path.translate(x + shift, base);
-        let p = path.rect();
-        let (x0, y0) = (p[0].floor() - 1.0, p[1].floor() - 1.0);
-        let (mw, mh) = ((p[0] + p[2]).ceil() + 1.0 - x0, (p[1] + p[3]).ceil() + 1.0 - y0);
-        let mask = atlas.add_mask(&path.raster(x0, y0, mw as usize, mh as usize, 1.0), mw as usize, mh as usize);
-        (ch, lit, [bx[0] + x + shift, bx[1] + base, bx[2], bx[3]], mask, [x0, y0, mw, mh])
-    }
-
-    pub fn paint(&self, f: &mut Frame, t: f64, value: f64, life: f64) {
-        let a = ease_out(win(t, 0.55, 0.8)) * (1.0 - ease_in_out(win(t, 2.45, 2.95)));
+    pub fn paint(&self, f: &mut Frame, t: f64, value: f64) {
+        let a = ease_out(win(t, 0.55, 0.8)) * (1.0 - smooth(win(t, LAP.1 + 0.02, LAP.1 + 0.42)));
         if a <= 0.0 {
             return;
         }
-        f.opacity = life * a;
-        for (cell, ch) in format!("{value:.2}").chars().enumerate().take(4) {
-            if let Some(&(_, lit, at, mask, r)) = self.cells[cell].iter().find(|c| c.0 == ch) {
-                f.image(lit, Place::at(at), 1.0);
-                f.mask(mask, Place::at(r), "#fff2f7", 0.97);
+        for (ch, (left, wide)) in format!("{value:.2}").chars().zip(self.cells) {
+            if let Some((_, lit, advance)) = self.figures.iter().find(|c| c.0 == ch) {
+                let r = lit.rect;
+                let at = [r[0] + (left + (wide - advance) / 2.0).round(), r[1] + self.base, r[2], r[3]];
+                f.tile(WRITE, lit.tile, at, [1e6, 1.0, 0.0, 0.0], [(PINK, a), ("#fff2f7", 0.95)]);
             }
         }
     }

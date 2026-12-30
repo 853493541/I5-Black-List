@@ -77,27 +77,3 @@ fn a_slanted_edge_covers_by_area() {
     // Row 0: the edge runs from x 0 to 0.25, covering 0.125 of the pixel.
     assert!((c[0] - 0.125).abs() < 0.01 && (c[6] - 0.875).abs() < 0.01, "{c:?}");
 }
-
-
-/// The PSNR floor against the Python frames (rust/scenes/equation/py_t*.png, made here with FreeSerif):
-/// only where those fonts are what Fonts::load finds and a Vulkan (or other) adapter exists.
-#[test]
-fn frames_stay_close_to_python() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("equation");
-    let Some(fonts) = fonts() else { return };
-    if !std::path::Path::new("/usr/share/fonts/truetype/freefont/FreeSerif.ttf").exists() || std::path::Path::new("C:\\Windows\\Fonts\\cambria.ttc").exists() {
-        return;
-    }
-    let Ok(lobby) = image::open(dir.join("lobby_1920.png")) else { return };
-    let scene = Equation::sample(1920.0, 1080.0, &fonts);
-    let Ok(gpu) = gpu::Renderer::new(1920, 1080, lobby.to_rgba8().as_raw(), &scene.atlas) else { return };
-    gpu.set_paper(&scene.paper());
-    for (t, floor) in [(0.5, 44.0), (3.0, 38.5)] {
-        gpu.render(&scene.paint(t, STILL));
-        let ours = gpu.read();
-        let theirs = image::open(dir.join(format!("py_t{t:.1}.png"))).expect("python frame").to_rgba8();
-        let sq: f64 = ours.chunks(4).zip(theirs.as_raw().chunks(4)).map(|(a, b)| (0..3).map(|c| (f64::from(a[c]) - f64::from(b[c])).powi(2)).sum::<f64>()).sum();
-        let psnr = 10.0 * (255.0f64.powi(2) / (sq / (1920.0 * 1080.0 * 3.0)).max(1e-9)).log10();
-        assert!(psnr >= floor, "t={t}: PSNR {psnr:.1} dB under {floor}");
-    }
-}

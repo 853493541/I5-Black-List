@@ -1,15 +1,16 @@
-//! The equations in chalk: set once as Qt sets them, their letters and glow kept in the atlas,
-//! written on left to right behind a nib of light, crumbling to chalk dust at the end.
+//! The equations in chalk: set once, their letters, glow and smears kept in the atlas, written on left to
+//! right behind a nib of light that sheds dust, crumbling at the end.
 
 use std::f64::consts::PI;
 
 use super::atlas::{Atlas, Tile};
-use super::light::{halo, round_even};
-use super::prim::{Frame, Place};
+use super::light::{blur, Image};
+use super::play_times::{hand, roll, smooth, some, CRUMBLE};
+use super::prim::{Frame, WRITE};
 use super::text::{Fonts, Shape};
-use super::{INK, SOFT};
-use crate::draw::{clamp, ease_in_out, ease_out, win, Pt};
-use crate::pyrand::PyRandom;
+use super::INK;
+use crate::draw::{ease_out, win, Pt};
+use crate::play::Play;
 
 /// One piece of an equation: text (accent?), Han text (accent?), sup, sub, a line centred under
 /// the piece before, a square root, a fraction.
@@ -37,101 +38,98 @@ pub fn it(text: &str) -> String {
         .collect()
 }
 
+/// A formula's letters fly off as this many specks.
+const SPECKS: usize = 34;
+
+/// Letters and their glow in one picture: red ink, green accent, blue glow, alpha smear.
+pub struct Lit {
+    pub tile: Tile,
+    pub rect: [f64; 4],
+}
+
 pub struct Formula {
-    /// Ink and accent letters as coverage masks over their pixel-aligned rect.
-    ink: Option<(Tile, [f64; 4])>,
-    accent: Option<(Tile, [f64; 4])>,
+    lit: Lit,
     pub bbox: [f64; 4],
-    glow: Tile,
-    glow_box: [f64; 4],
-    motes: Vec<[f64; 6]>,
-    start: f64,
-    end: f64,
+    /// Points on the letters, where the dust comes off.
+    specks: Vec<Pt>,
+    px: f64,
     tint: &'static str,
     mark: &'static str,
     pub left: f64,
-    pub leaves: f64,
-}
-
-/// A coverage mask of the shape over the whole pixels round it, into the atlas.
-fn letters(atlas: &mut Atlas, shape: &Shape) -> Option<(Tile, [f64; 4])> {
-    if shape.is_empty() {
-        return None;
-    }
-    let r = shape.rect();
-    let (x0, y0) = (r[0].floor() - 1.0, r[1].floor() - 1.0);
-    let (w, h) = ((r[0] + r[2]).ceil() + 1.0 - x0, (r[1] + r[3]).ceil() + 1.0 - y0);
-    let cover = shape.raster(x0, y0, w as usize, h as usize, 1.0);
-    Some((atlas.add_mask(&cover, w as usize, h as usize), [x0, y0, w, h]))
-}
-
-/// k different numbers below n, picked as Python's random.sample picks them (the same seed, the same picks).
-fn sample(rnd: &mut PyRandom, n: usize, k: usize) -> Vec<usize> {
-    let mut setsize = 21usize;
-    if k > 5 {
-        setsize += 4usize.pow(((3 * k) as f64).log(4.0).ceil() as u32);
-    }
-    if n <= setsize {
-        let mut pool: Vec<usize> = (0..n).collect();
-        (0..k)
-            .map(|i| {
-                let j = rnd.below(n - i);
-                let out = pool[j];
-                pool[j] = pool[n - i - 1];
-                out
-            })
-            .collect()
-    } else {
-        let mut picked = std::collections::HashSet::new();
-        (0..k)
-            .map(|_| {
-                let mut j = rnd.below(n);
-                while picked.contains(&j) {
-                    j = rnd.below(n);
-                }
-                picked.insert(j);
-                j
-            })
-            .collect()
-    }
 }
 
 pub struct Style {
-    pub start: f64,
-    pub end: f64,
     pub tint: &'static str,
     pub mark: &'static str,
     /// The baseline ends at `at` instead of starting there.
     pub ends: bool,
 }
 
-/// Letters already set as shapes, lit in chalk, with the dust they crumble into.
-pub fn lit(fonts_px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut Atlas, rnd: &mut PyRandom) -> Formula {
-    let px = fonts_px;
+/// The picture of letters set as shapes, and its ink for whoever wants to pick points on it.
+pub fn light_up(px: f64, ink: &Shape, accent: &Shape, atlas: &mut Atlas) -> (Lit, Vec<f32>) {
+    let mut both = ink.clone();
+    both.add(accent);
+    let r = both.rect();
+    let (x0, y0) = ((r[0] - px * 0.7).floor(), (r[1] - px * 0.7).floor());
+    // Even, so the glow is worked out at half the size.
+    let even = |v: f64| (v / 2.0).ceil() as usize * 2;
+    let (w, h) = (even(r[0] + r[2] + px * 0.7 - x0), even(r[1] + r[3] + px * 0.7 - y0));
+    let (red, green) = (ink.raster(x0, y0, w, h, 1.0), accent.raster(x0, y0, w, h, 1.0));
+    let all: Vec<f32> = red.iter().zip(&green).map(|(&a, &b)| a.max(b)).collect();
+    let (sw, sh) = (w / 2, h / 2);
+    let at = |x: usize, y: usize| all[y * w + x];
+    let small: Vec<f32> = (0..sw * sh).map(|i| (i % sw * 2, i / sw * 2)).map(|(x, y)| (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0).collect();
+    let (near, far) = (blur(&small, sw, sh, px * 0.05), blur(&small, sw, sh, px * 0.2));
+    let smear = drag(&small, sw, (px * 0.45) as usize);
+    let glow: Vec<f32> = near.iter().zip(&far).map(|(&a, &b)| a * 0.9 + b * 0.75).collect();
+    // Back to full size, smoothly.
+    let grown = |a: &[f32], x: usize, y: usize| {
+        let step = |v: usize, n: usize| {
+            let q = (v as f32 - 0.5) / 2.0;
+            let lo = q.floor().max(0.0);
+            (lo as usize, (lo as usize + 1).min(n - 1), (q - lo).max(0.0))
+        };
+        let ((xa, xb, fx), (ya, yb, fy)) = (step(x, sw), step(y, sh));
+        let row = |y: usize| a[y * sw + xa] * (1.0 - fx) + a[y * sw + xb] * fx;
+        row(ya) * (1.0 - fy) + row(yb) * fy
+    };
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    let rgba = (0..w * h).flat_map(|i| [byte(red[i]), byte(green[i]), byte(grown(&glow, i % w, i / w)), byte(grown(&smear, i % w, i / w))]).collect();
+    let tile = atlas.add(&Image { w, h, rgba });
+    (Lit { tile, rect: [x0, y0, w as f64, h as f64] }, all)
+}
+
+/// Dragged to the right and a little down, as by the side of a hand.
+fn drag(a: &[f32], w: usize, far: usize) -> Vec<f32> {
+    let mut out = vec![0.0; a.len()];
+    for (y, line) in out.chunks_mut(w).enumerate() {
+        let from = &a[y.saturating_sub(2) * w..][..w];
+        let mut kept = 0.0;
+        for (x, v) in line.iter_mut().enumerate() {
+            kept += (from[x] - kept) / far.max(1) as f32;
+            *v = kept * 1.6;
+        }
+    }
+    out
+}
+
+/// Letters already set as shapes, ready to be written.
+pub fn lit(px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut Atlas) -> Formula {
     let mut both = ink.clone();
     both.add(accent);
     let bbox = both.rect();
-    let gb = [bbox[0] - px * 0.7, bbox[1] - px * 0.7, bbox[2] + px * 1.4, bbox[3] + px * 1.4];
-    let (w, h) = (round_even(gb[2] * SOFT).max(1.0) as usize, round_even(gb[3] * SOFT).max(1.0) as usize);
-    let shape = both.raster(gb[0], gb[1], w, h, SOFT);
-    let glow = atlas.add(&halo(&shape, w, h, px, style.tint));
-    let hits: Vec<usize> = (0..w * h).filter(|&i| shape[i] > 0.5).collect();
-    let motes = sample(rnd, hits.len(), hits.len().min(34))
-        .into_iter()
-        .map(|i| {
-            let (x, y) = ((hits[i] % w) as f64, (hits[i] / w) as f64);
-            let x0 = gb[0] + (x + 0.5) / SOFT;
-            let y0 = gb[1] + (y + 0.5) / SOFT;
-            let k = px / 26.0;
-            [x0, y0, rnd.uniform(18.0, 46.0) * k, rnd.uniform(-12.0, 12.0) * k, rnd.uniform(0.7, 1.9) * k, rnd.uniform(0.0, 0.45)]
-        })
-        .collect();
-    let (ink, accent) = (letters(atlas, ink), letters(atlas, accent));
-    Formula { ink, accent, bbox, glow, glow_box: gb, motes, start: style.start, end: style.end, tint: style.tint, mark: style.mark, left: 0.0, leaves: 4.2 }
+    let (lit, all) = light_up(px, ink, accent, atlas);
+    let w = lit.rect[2] as usize;
+    let hits: Vec<usize> = (0..all.len()).filter(|&i| all[i] > 0.5).collect();
+    let count = hits.len().min(SPECKS);
+    // One in every stretch of the ink, in an order that leaves any first half of them spread out.
+    let pick = |i: usize| hits[((((i * 13) % SPECKS) as f64 + roll(5, i, 1)) / SPECKS as f64 * hits.len() as f64) as usize % hits.len()];
+    let specks = (0..count).map(pick).map(|i| [lit.rect[0] + (i % w) as f64 + 0.5, lit.rect[1] + (i / w) as f64 + 0.5]).collect();
+    Formula { lit, bbox, specks, px, tint: style.tint, mark: style.mark, left: 0.0 }
 }
 
 /// An equation set px high, its baseline starting at `at` (ending there, if `ends`).
-pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atlas: &mut Atlas, rnd: &mut PyRandom) -> Formula {
+pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atlas: &mut Atlas) -> Formula {
     let (mut ink, mut accent) = (Shape::default(), Shape::default());
     let small = px * 0.62;
     let mut x = 0.0;
@@ -188,7 +186,7 @@ pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atl
     let at = if style.ends { [at[0] - x, at[1]] } else { at };
     ink.translate(at[0], at[1]);
     accent.translate(at[0], at[1]);
-    let mut f = lit(px, &ink, &accent, style, atlas, rnd);
+    let mut f = lit(px, &ink, &accent, style, atlas);
     f.left = at[0];
     f
 }
@@ -215,75 +213,66 @@ pub fn brace(x: f64, top: f64, bottom: f64, px: f64) -> Shape {
     shape
 }
 
-/// A pixel clip as Qt keeps a QRectF clip: its edges rounded to whole pixels.
-fn clip(x: f64, y: f64, w: f64, h: f64) -> [f64; 4] {
-    [x.round(), y.round(), (x + w).round(), (y + h).round()]
+/// Dust that came off a nib at `from`, `age` seconds ago: it falls, spreading.
+pub fn fall(f: &mut Frame, from: Pt, age: f64, u: f64, dice: [f64; 2], color: &str) {
+    const LASTS: f64 = 0.95;
+    if !(0.0..LASTS).contains(&age) {
+        return;
+    }
+    let k = age / LASTS;
+    let at = [from[0] + (dice[0] - 0.5) * 26.0 * u * k.sqrt(), from[1] + (14.0 * age + 46.0 * age * age) * u * (0.6 + 0.8 * dice[1])];
+    f.disc(at, (0.6 + 0.8 * dice[1]) * u, 0.4, color, 0.75 * (age * 14.0).min(1.0) * (1.0 - k));
 }
 
 impl Formula {
-    fn letters(&self, f: &mut Frame, t: f64, base: f64, lift: f64, cut: [f64; 4]) {
-        let g = self.glow_box;
-        f.opacity = base * (0.85 + 0.15 * (t * 2.2 + self.start * 3.0).sin());
-        f.image(self.glow, Place { rect: [g[0], g[1] - lift, g[2], g[3]], clip: cut, poly: None }, 1.0);
-        f.opacity = base;
-        for (part, color, alpha) in [(&self.ink, INK, 0.95), (&self.accent, self.mark, 0.98)] {
-            if let Some((tile, r)) = part {
-                f.mask(*tile, Place { rect: [r[0], r[1] - lift, r[2], r[3]], clip: cut, poly: None }, color, alpha);
-            }
-        }
-    }
-
-    pub fn paint(&self, f: &mut Frame, t: f64, u: f64, life: f64) {
-        let write = win(t, self.start, self.end);
+    /// Drawn from `start` to `end`, crumbling from `leaves`; `index` tells one formula's dice from another's.
+    pub fn paint(&self, f: &mut Frame, t: f64, u: f64, play: Play, index: usize, (start, end, leaves): (f64, f64, f64)) {
+        let write = win(t, start, end);
         if write <= 0.0 {
             return;
         }
-        let gone = ease_in_out(win(t, self.leaves, self.leaves + 0.6));
-        let (g, b) = (self.glow_box, self.bbox);
+        let gone = smooth(win(t, leaves, leaves + CRUMBLE));
+        let (r, b) = (self.lit.rect, self.bbox);
+        let feather = 22.0 * u;
+        let front = |t: f64| r[0] + (r[2] + feather) * hand(win(t, start, end));
+        let nib = |t: f64| {
+            let k = (t * 17.0 + index as f64 * 2.1).sin() * 0.6 + (t * 29.0).sin() * 0.4;
+            [(front(t) - feather * 0.6).clamp(b[0], b[0] + b[2]), b[1] + b[3] * (0.5 + 0.32 * k)]
+        };
         if gone < 1.0 {
-            let feather = 26.0 * u;
-            let front = g[0] + (g[2] + feather) * ease_in_out(write);
-            let base = life * (1.0 - gone);
-            let lift = 6.0 * u * gone;
-            // All of it up to the front, the last of it fading in 4 slices.
-            let done = front - feather;
-            if done >= g[0] + g[2] {
-                self.letters(f, t, base, lift, [-1e6, -1e6, 1e6, 1e6]);
-            } else {
-                if done > g[0] {
-                    self.letters(f, t, base, lift, clip(g[0], g[1] - lift, done - g[0], g[3]));
-                }
-                for i in 0..4 {
-                    let left = done + feather * f64::from(i) / 4.0;
-                    let right = left + feather / 4.0;
-                    if right <= g[0] || left >= g[0] + g[2] {
-                        continue;
-                    }
-                    let l = left.max(g[0]);
-                    self.letters(f, t, base * (1.0 - (f64::from(i) + 0.5) / 4.0), lift, clip(l, g[1] - lift, right - l, g[3]));
-                }
-            }
-            let nib = b[0].max(front - feather * 0.6);
-            if write < 1.0 && nib < b[0] + b[2] {
-                let y = b[1] + b[3] * (0.5 + 0.3 * (t * 31.0 + self.start * 7.0).sin());
-                f.opacity = life;
-                f.soft_dot(nib, y, 15.0 * u, self.tint, 0.55);
-                f.soft_dot(nib, y, 4.0 * u, "#ffffff", 0.9);
+            // The nib's heat goes out over the last strokes, not at once.
+            let writing = 1.0 - smooth(win(t, end - 0.05, end + 0.25));
+            let shimmer = 0.93 + 0.07 * (t * 2.2 + index as f64).sin();
+            f.tile(WRITE, self.lit.tile, r, [front(t), feather, gone, writing], [(self.tint, 1.0), (self.mark, shimmer)]);
+            let held = smooth(win(t, start, start + 0.08)) * (1.0 - smooth(win(t, end - 0.08, end)));
+            f.glow(nib(t), 15.0 * u, self.tint, 0.6 * held);
+            f.glow(nib(t), 5.0 * u, "#ffffff", held);
+        }
+        let shed = some(play, 12);
+        for j in 0..shed {
+            let dice = [roll(play.seed, index * 40 + j, 5), roll(play.seed, index * 40 + j, 6)];
+            let born = start + (end - start) * (j as f64 + dice[0]) / shed as f64;
+            if t > born {
+                fall(f, nib(born), t - born, u, dice, INK);
             }
         }
         if gone > 0.0 {
-            f.opacity = life;
-            for &[x, y, rise, sway, r, delay] in &self.motes {
-                let k = clamp((gone - delay) / (1.0 - delay));
-                if k <= 0.0 || k >= 1.0 {
-                    continue;
-                }
-                let a = (PI * k).sin() * (1.0 - k * 0.4);
-                let (px, py) = (x + sway * k, y - rise * ease_out(k));
-                f.circle(px, py, r, &super::prim::solid(INK, 0.8 * a));
-                if r > 1.3 * u {
-                    f.soft_dot(px, py, r * 4.0, self.tint, 0.35 * a);
-                }
+            self.crumble(f, win(t, leaves, leaves + CRUMBLE), u, play, index);
+        }
+    }
+
+    fn crumble(&self, f: &mut Frame, k: f64, u: f64, play: Play, index: usize) {
+        let s = self.px / 26.0;
+        for (i, at) in self.specks.iter().take(some(play, SPECKS)).enumerate() {
+            let dice = |ask: u32| roll(play.seed, index * 40 + i, ask);
+            let delay = 0.4 * dice(7);
+            let k = ((k - delay) / (1.0 - delay)).clamp(0.0, 1.0);
+            let a = (PI * k).sin() * (1.0 - k * 0.4);
+            let r = (0.7 + 1.1 * dice(8) * dice(8)) * s;
+            let p = [at[0] + (dice(9) - 0.5) * 30.0 * s * k, at[1] - (12.0 + 30.0 * dice(10)) * s * ease_out(k) + 20.0 * s * k * k];
+            f.disc(p, r, 0.35, INK, 0.85 * a);
+            if r > 1.3 * u {
+                f.glow(p, r * 4.5, self.tint, 0.4 * a);
             }
         }
     }

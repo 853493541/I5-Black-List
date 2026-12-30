@@ -1,6 +1,5 @@
-//! Draws 数学公式's frames on the graphics chip with wgpu, offscreen (the spike's gpu.rs, copied, with
-//! the scene's atlas of pictures bound beside the lobby and the paper): one instanced draw of every
-//! shape, read back as RGBA bytes. Without a GPU driver (here, in a container) it runs on lavapipe.
+//! Draws 数学公式's frames on the graphics chip with wgpu, offscreen: the paper once, then for every frame
+//! the lobby and the paper in one pass over the screen and one instanced draw of every shape on them.
 
 use wgpu::util::DeviceExt;
 
@@ -8,17 +7,20 @@ use super::atlas::Atlas;
 use super::prim::{Frame, Prim};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const SHADER: &str = concat!(include_str!("equation.wgsl"), include_str!("shapes.wgsl"), include_str!("paper.wgsl"));
 
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    shapes: wgpu::RenderPipeline,
+    base: wgpu::RenderPipeline,
+    paper_maker: wgpu::RenderPipeline,
     target: wgpu::Texture,
+    paper: wgpu::Texture,
     lobby: wgpu::TextureView,
-    galaxy: wgpu::Texture,
     atlas: wgpu::TextureView,
     blank: wgpu::TextureView,
-    size: wgpu::Buffer,
     /// The adapter's name and kind, e.g. "llvmpipe (LLVM ...), Cpu".
     pub adapter: String,
 }
@@ -36,8 +38,26 @@ fn texture(device: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) ->
     })
 }
 
+fn picture(chip: &crate::render::Chip, w: u32, h: u32, rgba: &[u8]) -> wgpu::TextureView {
+    let tex = texture(&chip.device, w, h, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+    let rows = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None };
+    chip.queue.write_texture(tex.as_image_copy(), rgba, rows, tex.size());
+    tex.create_view(&Default::default())
+}
+
+fn bindings(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let list = |visibility| (visibility, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None });
+    let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+    let sample_type = wgpu::TextureSampleType::Float { filterable: false };
+    let image = (wgpu::ShaderStages::FRAGMENT, wgpu::BindingType::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false });
+    let all = [list(wgpu::ShaderStages::VERTEX), list(wgpu::ShaderStages::FRAGMENT), image, image, (wgpu::ShaderStages::VERTEX_FRAGMENT, uniform), image];
+    let entry = |(i, (visibility, ty)): (usize, (wgpu::ShaderStages, wgpu::BindingType))| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility, ty, count: None };
+    let entries: Vec<_> = all.into_iter().enumerate().map(entry).collect();
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &entries })
+}
+
 impl Renderer {
-    /// A renderer for frames of width x height (width a multiple of 64) over `lobby`, RGBA bytes of that size.
+    /// A renderer for frames of width x height over `lobby`, RGBA bytes of that size.
     pub fn new(width: u32, height: u32, lobby: &[u8], atlas: &Atlas) -> Result<Self, String> {
         Self::on(&crate::render::open()?, width, height, lobby, atlas)
     }
@@ -45,70 +65,57 @@ impl Renderer {
     /// The same on a given device (the stage's, in the app).
     pub fn on(chip: &crate::render::Chip, width: u32, height: u32, lobby: &[u8], atlas: &Atlas) -> Result<Self, String> {
         let (device, queue, info) = (chip.device.clone(), chip.queue.clone(), chip.info.clone());
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(include_str!("equation.wgsl").into()) });
-        let blend = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: None,
-            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
-        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
-        let lobby_tex = texture(&device, width, height, usage);
-        queue.write_texture(
-            lobby_tex.as_image_copy(),
-            lobby,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None },
-            lobby_tex.size(),
-        );
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+        let layout = bindings(&device);
+        let whole = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&layout], push_constant_ranges: &[] });
+        let pipeline = |vs: &str, fs: &str, blend: Option<wgpu::BlendState>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: None,
+                layout: Some(&whole),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+        let shapes = pipeline("vs", "fs", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
+        let (base, paper_maker) = (pipeline("vs_all", "fs_base", None), pipeline("vs_all", "fs_paper", None));
         let target = texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
-        let galaxy = texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let blank = texture(&device, 1, 1, usage).create_view(&Default::default());
-        let (aw, ah) = (atlas.width as u32, (atlas.height as u32).max(1));
-        let atlas_tex = texture(&device, aw, ah, usage);
-        if atlas.height > 0 {
-            queue.write_texture(
-                atlas_tex.as_image_copy(),
-                &atlas.rgba,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(aw * 4), rows_per_image: None },
-                atlas_tex.size(),
-            );
-        }
-        let dims = [width as f32, height as f32, 0.0, 0.0];
-        let size = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&dims), usage: wgpu::BufferUsages::UNIFORM });
+        let paper = texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let atlas = if atlas.height > 0 { picture(chip, atlas.width as u32, atlas.height as u32, &atlas.rgba) } else { picture(chip, 1, 1, &[0; 4]) };
+        let (lobby, blank) = (picture(chip, width, height, lobby), picture(chip, 1, 1, &[0; 4]));
         let adapter = format!("{} ({:?}, {:?})", info.name, info.device_type, info.backend);
-        Ok(Self { device, queue, pipeline, target, lobby: lobby_tex.create_view(&Default::default()), galaxy, atlas: atlas_tex.create_view(&Default::default()), blank, size, adapter })
+        Ok(Self { device, queue, layout, shapes, base, paper_maker, target, paper, lobby, atlas, blank, adapter })
     }
 
-    fn draw(&self, frame: &Frame, onto: &wgpu::Texture, galaxy: &wgpu::TextureView) {
-        let storage = |bytes: &[u8]| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytes, usage: wgpu::BufferUsages::STORAGE });
+    fn draw(&self, frame: &Frame, making_paper: bool) {
+        let buffer = |contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
         let one = [Prim::default()];
-        let prims = storage(bytemuck::cast_slice(if frame.prims.is_empty() { &one } else { &frame.prims }));
+        let prims = buffer(bytemuck::cast_slice(if frame.prims.is_empty() { &one } else { &frame.prims }), wgpu::BufferUsages::STORAGE);
         let none = [[0.0f32; 2]];
-        let points = storage(bytemuck::cast_slice(if frame.points.is_empty() { &none } else { &frame.points }));
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: prims.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: points.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.lobby) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(galaxy) },
-                wgpu::BindGroupEntry { binding: 4, resource: self.size.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&self.atlas) },
-            ],
-        });
-        let view = onto.create_view(&Default::default());
+        let points = buffer(bytemuck::cast_slice(if frame.points.is_empty() { &none } else { &frame.points }), wgpu::BufferUsages::STORAGE);
+        let globals = buffer(bytemuck::bytes_of(&frame.globals), wgpu::BufferUsages::UNIFORM);
+        let paper = self.paper.create_view(&Default::default());
+        let shown = if making_paper { &self.blank } else { &paper };
+        let resources = [
+            prims.as_entire_binding(),
+            points.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&self.lobby),
+            wgpu::BindingResource::TextureView(shown),
+            globals.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&self.atlas),
+        ];
+        let entries: Vec<_> = resources.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.layout, entries: &entries });
+        let view = if making_paper { paper.clone() } else { self.target.create_view(&Default::default()) };
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -120,31 +127,34 @@ impl Renderer {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..6, 0..frame.prims.len() as u32);
+            pass.set_pipeline(if making_paper { &self.paper_maker } else { &self.base });
+            pass.draw(0..3, 0..1);
+            if !making_paper && !frame.prims.is_empty() {
+                pass.set_pipeline(&self.shapes);
+                pass.draw(0..6, 0..frame.prims.len() as u32);
+            }
         }
         self.queue.submit([encoder.finish()]);
     }
 
-    /// Draws the scene's still layer (the paper) once; every frame lays it on.
+    /// Draws the paper once (only the frame's globals matter); every frame lays it on.
     pub fn set_paper(&self, frame: &Frame) {
-        self.draw(frame, &self.galaxy, &self.blank);
+        self.draw(frame, true);
     }
 
     /// Draws one frame and waits until the chip is done.
     pub fn render(&self, frame: &Frame) {
-        let view = self.galaxy.create_view(&Default::default());
-        self.draw(frame, &self.target, &view);
+        self.draw(frame, false);
         let _ = self.device.poll(wgpu::PollType::Wait);
     }
 
-    /// The last frame as RGBA bytes.
     /// The device, its queue and the texture the last frame was drawn into (for `render::deliver`).
     pub fn drawn(&self) -> (&wgpu::Device, &wgpu::Queue, &wgpu::Texture) {
         (&self.device, &self.queue, &self.target)
     }
 
+    /// The last frame as RGBA bytes.
     pub fn read(&self) -> Vec<u8> {
         crate::render::read(&self.device, &self.queue, &self.target)
     }
@@ -153,7 +163,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::super::atlas::Atlas;
-    use super::super::prim::{solid, Frame};
+    use super::super::prim::{Frame, Globals};
     use super::Renderer;
 
     #[test]
@@ -162,15 +172,13 @@ mod tests {
         let lobby: Vec<u8> = (0..w * h).flat_map(|_| [0u8, 0, 255, 255]).collect();
         // No Vulkan, Metal or DX12 driver at all: nothing to test here.
         let Ok(gpu) = Renderer::new(w, h, &lobby, &Atlas::new(64)) else { return };
-        let mut frame = Frame::new();
-        frame.picture(0, [64.0, 32.0], [0.0; 4], 1.0);
-        frame.circle(16.0, 16.0, 6.0, &solid("#ff0000", 0.5));
-        gpu.set_paper(&Frame::new());
+        let mut frame = Frame::new(Globals { size: [64.0, 32.0, 0.01, 0.0], ..Globals::default() });
+        frame.disc([4.0, 16.0], 3.0, 0.0, "#ff0000", 0.5);
         gpu.render(&frame);
         let px = gpu.read();
         let at = |x: u32, y: u32| &px[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
         assert_eq!(at(50, 16), [0, 0, 255, 255]);
-        let mid = at(16, 16);
-        assert!((127..=129).contains(&mid[0]) && (126..=129).contains(&mid[2]), "{mid:?}");
+        let mid = at(4, 16);
+        assert!((126..=129).contains(&mid[0]) && (126..=129).contains(&mid[2]), "{mid:?}");
     }
 }
