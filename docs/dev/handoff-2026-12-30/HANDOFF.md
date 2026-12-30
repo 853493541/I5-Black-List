@@ -35,7 +35,8 @@ See ASKS.md. 10 asks: 6 done, 2 standing rules (B5, B7), 2 open (B8, B9).
 | Strange input thrown at the app | B9 | done, 11 findings, none fixed | `refs/bugs_strange_input.md` |
 
 "Local" branches exist only in this session's container and are lost with it. `refs/unfinished/<name>.patch` is each one
-as it stood at 05:20 UTC, against 675c2bb, not all of it built or tested; delete that folder once they are merged.
+as it stood at 05:20 UTC, against 675c2bb, not all of it built or tested; delete that folder once they are merged. `wording.patch` leaves
+out `rust/win/tests/golden/livehime.json` (its expected texts change with the app's).
 
 ## 4. Waiting on
 
