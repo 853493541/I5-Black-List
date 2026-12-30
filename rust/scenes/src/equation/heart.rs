@@ -4,7 +4,7 @@
 use std::f64::consts::{PI, TAU};
 
 use super::atlas::{Atlas, Tile};
-use super::formula::{fall, formula, it, light_up, Formula, Lit, Style, Item};
+use super::formula::{fall, formula, it, light_up, Formula, Item, Lit, Style};
 use super::light::{blur, Image};
 use super::plate::Plate;
 use super::play_times::{hand, roll, smooth, some, CLIMAX, LAP};
@@ -88,7 +88,7 @@ impl Heart {
         let line = line.done(atlas);
         let glass = glass(&heart_points(centre[0], centre[1], size, 240), middle, k, atlas);
         let axes = axes(origin, k, u, fonts, atlas);
-        let specks = traced.iter().step_by(4).map(|p| p.0).collect();
+        let specks = traced.iter().step_by(2).map(|p| p.0).collect();
         Self { u, k, origin, middle, terms, line, glass, axes, specks }
     }
 
@@ -117,12 +117,24 @@ impl Heart {
         let fill = 1.12 * smooth(win(t, LAP.1 - 0.02, CLIMAX - 0.04));
         if fill > 0.0 {
             let k = win(t, CLIMAX - 0.02, CLIMAX + 0.62);
-            f.tile(GLASS, self.glass.0, grown(self.glass.1), [fill, gone, 1.0 + 0.46 * ease_out(k), 0.6 * (1.0 - k) * (k * 8.0).min(1.0)], [(ROSE, 1.0), (PINK, 1.0)]);
+            f.tile(
+                GLASS,
+                self.glass.0,
+                grown(self.glass.1),
+                [fill, gone, 1.0 + 0.46 * ease_out(k), 0.6 * (1.0 - k) * (k * 8.0).min(1.0)],
+                [(ROSE, 1.0), (PINK, 1.0)],
+            );
         }
         let lap = self.lap(t);
         if lap > 0.0 {
             let lit = 1.0 + 0.5 * smooth(win(t, LAP.1 - 0.1, LAP.1 + 0.15));
-            f.tile(TRACE, self.line.0, grown(self.line.1), [if lap >= 1.0 { 1.1 } else { lap }, 480.0 * self.u, gone, 0.0], [(PINK, 1.0), ("#ffd3e2", lit)]);
+            f.tile(
+                TRACE,
+                self.line.0,
+                grown(self.line.1),
+                [if lap >= 1.0 { 1.1 } else { lap }, 480.0 * self.u, gone, 0.0],
+                [(PINK, 1.0), ("#ffd3e2", lit)],
+            );
         }
         self.circles(f, t, lap * TAU);
         self.dust(f, t, play);
@@ -146,9 +158,10 @@ impl Heart {
             let dice = |ask: u32| roll(play.seed, 1000 + i, ask);
             let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
             let out = [at[0] - self.middle[0], at[1] - self.middle[1]];
-            let far = 0.1 + 0.22 * dice(8);
-            let p = [at[0] + out[0] * far * ease_out(k), at[1] + out[1] * far * ease_out(k) - 14.0 * self.u * k * dice(9)];
-            f.disc(p, (0.8 + 1.1 * dice(10)) * self.u, 0.4, "#ffdbe7", 0.9 * (PI * k).sin());
+            let far = 0.03 + 0.4 * dice(8).powi(3) - 0.12 * dice(12);
+            let spread = [far * ease_out(k), (dice(11) - 0.5) * 24.0 * self.u * k, (18.0 * k - 26.0 * dice(9)) * self.u * k];
+            let p = [at[0] + out[0] * spread[0] + spread[1], at[1] + out[1] * spread[0] + spread[2]];
+            f.disc(p, (0.6 + 1.2 * dice(10).powi(2)) * self.u, 0.4, "#ffdbe7", 0.9 * (PI * k).sin());
         }
     }
 
@@ -214,7 +227,8 @@ fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
         .collect();
     let within: Vec<f32> = out.iter().map(|&v| ((1.0 - v) * 16.0 * k + 0.5).clamp(0.0, 1.0) as f32).collect();
     let soft = blur(&within, w, h, 4.2 * k);
-    let height: Vec<f64> = soft.iter().zip(&within).map(|(&s, &v)| f64::from((s * 1.35 - 0.42).clamp(0.0, 1.0) * v).sqrt()).collect();
+    let height: Vec<f64> =
+        soft.iter().zip(&within).map(|(&s, &v)| f64::from((s * 1.35 - 0.42).clamp(0.0, 1.0) * v).sqrt()).collect();
     let height = blur(&height.iter().map(|&v| v as f32).collect::<Vec<_>>(), w, h, 1.2 * k);
     let at = |x: usize, y: usize| f64::from(height[y.min(h - 1) * w + x.min(w - 1)]);
     let mut rgba = Vec::with_capacity(w * h * 4);
@@ -222,7 +236,10 @@ fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
         let (x, y) = (i % w, i / w);
         let slope = [at(x.saturating_sub(1), y) - at(x + 1, y), at(x, y.saturating_sub(1)) - at(x, y + 1)].map(|d| d * 3.6 * k);
         let long = (1.0 + slope[0] * slope[0] + slope[1] * slope[1]).sqrt();
-        rgba.extend([slope[0] / long * 0.5 + 0.5, slope[1] / long * 0.5 + 0.5, at(x, y), v / OUT].map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
+        rgba.extend(
+            [slope[0] / long * 0.5 + 0.5, slope[1] / long * 0.5 + 0.5, at(x, y), v / OUT]
+                .map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8),
+        );
     }
     (atlas.add(&Image { w, h, rgba }), [x0, y0, w as f64, h as f64])
 }

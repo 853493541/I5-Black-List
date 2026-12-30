@@ -39,9 +39,9 @@ const INK: &str = "#eaf6ff";
 const PINK: &str = "#ff9fc4";
 const ROSE: &str = "#e0507f";
 /// The paper's own colors, also in paper.wgsl.
-#[allow(dead_code)]
+#[cfg_attr(not(test), allow(dead_code))]
 const NAVY: &str = "#0f2440";
-#[allow(dead_code)]
+#[cfg_attr(not(test), allow(dead_code))]
 const DEEP: &str = "#06142a";
 const GOLD: &str = "#f3cf7a";
 const SYMBOLS: [char; 9] = ['π', 'Σ', '∞', '√', 'θ', '∫', 'φ', '∂', 'Δ'];
@@ -85,11 +85,20 @@ impl Equation {
         let t_ = || it("t");
         let plain = |s: &str| Item::T(s.into(), false);
         let lower = [
-            plain(&(it("y") + "(")), Item::T(t_(), true), plain(") = 13 cos "), Item::T(t_(), true), plain(" − 5 cos 2"),
-            Item::T(t_(), true), plain(" − 2 cos 3"), Item::T(t_(), true), plain(" − cos 4"), Item::T(t_(), true),
+            plain(&(it("y") + "(")),
+            Item::T(t_(), true),
+            plain(") = 13 cos "),
+            Item::T(t_(), true),
+            plain(" − 5 cos 2"),
+            Item::T(t_(), true),
+            plain(" − 2 cos 3"),
+            Item::T(t_(), true),
+            plain(" − cos 4"),
+            Item::T(t_(), true),
         ];
         let lower = formula(fonts, &lower, px, [width - 22.0 * u, 66.0 * u], st(CHALK, true), &mut atlas);
-        let upper = [plain(&(it("x") + "(")), Item::T(t_(), true), plain(") = 16 sin"), Item::Sup("3".into()), Item::T(t_(), true)];
+        let upper =
+            [plain(&(it("x") + "(")), Item::T(t_(), true), plain(") = 16 sin"), Item::Sup("3".into()), Item::T(t_(), true)];
         let upper = formula(fonts, &upper, px, [lower.left, 35.0 * u], st(CHALK, false), &mut atlas);
         let line = brace(lower.left - px * 0.22, 35.0 * u - px * 0.86, 66.0 * u + px * 0.3, px);
         let brace = lit(px, &line, &Shape::default(), st(CHALK, false), &mut atlas);
@@ -99,22 +108,38 @@ impl Equation {
         let (origin, k) = (heart.origin, size / 34.0);
         let readout = Readout::new([origin[0] - 21.0 * k - 16.0 * u, origin[1] + 8.0 * u], px * 1.05, fonts, &mut atlas);
         let gauss = vec![
-            plain("∫"), Item::Sup("∞".into()), Item::Sub("−∞".into()), plain(&format!(" {}", it("e"))),
-            Item::Sup(format!("−{}²", it("x"))), plain(&format!(" d{} = ", it("x"))), Item::Root(it("π")),
+            plain("∫"),
+            Item::Sup("∞".into()),
+            Item::Sub("−∞".into()),
+            plain(&format!(" {}", it("e"))),
+            Item::Sup(format!("−{}²", it("x"))),
+            plain(&format!(" d{} = ", it("x"))),
+            Item::Root(it("π")),
         ];
         let limit = vec![
-            plain("lim"), Item::Under(it("t") + "→∞"), plain(" "), Item::Han("心动".into(), true),
-            plain(&format!("({}) = ", it("t"))), Item::T("∞".into(), true),
+            plain("lim"),
+            Item::Under(it("t") + "→∞"),
+            plain(" "),
+            Item::Han("心动".into(), true),
+            plain(&format!("({}) = ", it("t"))),
+            Item::T("∞".into(), true),
         ];
         let more = [
             (vec![plain(&it("e")), Item::Sup(it("iπ")), plain(" + 1 = 0")], 30.0, [24.0 * u, height * 0.44], CHALK),
             (gauss, 26.0, [22.0 * u, height * 0.62], CHALK),
             (vec![plain(&(it("r") + " = 1 − sin " + &it("θ")))], 27.0, [width * 0.19, height * 0.085], GOLD),
-            (vec![plain(&(it("φ") + " = ")), Item::Frac("1 + √5".into(), "2".into())], 28.0, [width * 0.718, height * 0.91], GOLD),
+            (
+                vec![plain(&(it("φ") + " = ")), Item::Frac("1 + √5".into(), "2".into())],
+                28.0,
+                [width * 0.718, height * 0.91],
+                GOLD,
+            ),
             (limit, 31.0, [30.0 * u, height * 0.915], PINK),
         ];
         let mut formulas = vec![brace, upper, lower];
-        formulas.extend(more.into_iter().map(|(items, px, at, tint)| formula(fonts, &items, px * u, at, st(tint, false), &mut atlas)));
+        formulas.extend(
+            more.into_iter().map(|(items, px, at, tint)| formula(fonts, &items, px * u, at, st(tint, false), &mut atlas)),
+        );
         let polar_at = [width * 0.1, height * 0.12];
         let polar = Polar::new(polar_at, 46.0 * u, u, &mut atlas);
         let (gw, gh) = (136.0 * u * (1.0 + 5f64.sqrt()) / 2.0, 136.0 * u);
@@ -176,5 +201,7 @@ impl Equation {
     }
 }
 
+#[cfg(test)]
+mod picture_tests;
 #[cfg(test)]
 mod tests;

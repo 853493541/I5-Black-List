@@ -28,13 +28,23 @@ impl Plate {
         let (w, h) = ((rect[0] + rect[2]).ceil() - x, (rect[1] + rect[3]).ceil() - y);
         let (pw, ph) = (w as usize, h as usize);
         let reach = REACH * u;
-        Self { rect: [x, y, w, h], reach, w: pw, h: ph, when: vec![0.0; pw * ph], off: vec![reach as f32; pw * ph], guide: vec![0.0; pw * ph] }
+        Self {
+            rect: [x, y, w, h],
+            reach,
+            w: pw,
+            h: ph,
+            when: vec![0.0; pw * ph],
+            off: vec![reach as f32; pw * ph],
+            guide: vec![0.0; pw * ph],
+        }
     }
 
     /// Calls `f` with each pixel's index and centre within `far` of the box round a and b.
     fn near(&self, a: Pt, b: Pt, far: f64, mut f: impl FnMut(usize, Pt)) {
         let [x0, y0, w, h] = self.rect;
-        let span = |lo: f64, hi: f64, from: f64, n: f64| ((lo - far - from).clamp(0.0, n) as usize, (hi + far - from).ceil().clamp(0.0, n) as usize);
+        let span = |lo: f64, hi: f64, from: f64, n: f64| {
+            ((lo - far - from).clamp(0.0, n) as usize, (hi + far - from).ceil().clamp(0.0, n) as usize)
+        };
         let (left, right) = span(a[0].min(b[0]), a[0].max(b[0]), x0, w);
         let (top, bottom) = span(a[1].min(b[1]), a[1].max(b[1]), y0, h);
         for y in top..bottom {
@@ -110,5 +120,9 @@ impl Plate {
 
 /// A line's cover at a distance; one thinner than a pixel is fainter instead.
 fn thin(d: f64, wide: f64) -> f64 {
-    if wide < 1.0 { (1.0 - d).clamp(0.0, 1.0) * wide } else { (wide / 2.0 + 0.5 - d).clamp(0.0, 1.0) }
+    if wide < 1.0 {
+        (1.0 - d).clamp(0.0, 1.0) * wide
+    } else {
+        (wide / 2.0 + 0.5 - d).clamp(0.0, 1.0)
+    }
 }

@@ -93,7 +93,11 @@ impl Frame {
             return;
         }
         let c0 = self.faded(color, alpha);
-        self.push(GLOW, [at[0] - r, at[1] - r, at[0] + r, at[1] + r], Prim { s0: f4(at[0], at[1], r, 0.0), c0, ..Prim::default() });
+        self.push(
+            GLOW,
+            [at[0] - r, at[1] - r, at[0] + r, at[1] + r],
+            Prim { s0: f4(at[0], at[1], r, 0.0), c0, ..Prim::default() },
+        );
     }
 
     /// A speck: a disc whose outer `soft` share fades out.
@@ -102,7 +106,11 @@ impl Frame {
             return;
         }
         let (c0, o) = (self.faded(color, alpha), r + 1.0);
-        self.push(DISC, [at[0] - o, at[1] - o, at[0] + o, at[1] + o], Prim { s0: f4(at[0], at[1], r, soft), c0, ..Prim::default() });
+        self.push(
+            DISC,
+            [at[0] - o, at[1] - o, at[0] + o, at[1] + o],
+            Prim { s0: f4(at[0], at[1], r, soft), c0, ..Prim::default() },
+        );
     }
 
     /// A chalk line through the points, round at its ends.
@@ -140,7 +148,13 @@ impl Frame {
     /// A circle in chalk.
     pub fn ring(&mut self, c: Pt, r: f64, pen: Pen) {
         let o = r + pen.reach.max(pen.half + 1.0);
-        let prim = Prim { s0: f4(c[0], c[1], r, pen.half), s1: f4(pen.reach, 0.0, 0.0, 0.0), c0: self.faded(pen.color, pen.alpha), c1: self.faded(pen.glow, pen.shine), ..Prim::default() };
+        let prim = Prim {
+            s0: f4(c[0], c[1], r, pen.half),
+            s1: f4(pen.reach, 0.0, 0.0, 0.0),
+            c0: self.faded(pen.color, pen.alpha),
+            c1: self.faded(pen.glow, pen.shine),
+            ..Prim::default()
+        };
         self.push(RING, [c[0] - o, c[1] - o, c[0] + o, c[1] + o], prim);
     }
 

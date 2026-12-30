@@ -46,12 +46,37 @@ fn picture(chip: &crate::render::Chip, w: u32, h: u32, rgba: &[u8]) -> wgpu::Tex
 }
 
 fn bindings(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    let list = |visibility| (visibility, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None });
-    let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+    let list = |visibility| {
+        (
+            visibility,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+        )
+    };
+    let uniform =
+        wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
     let sample_type = wgpu::TextureSampleType::Float { filterable: false };
-    let image = (wgpu::ShaderStages::FRAGMENT, wgpu::BindingType::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false });
-    let all = [list(wgpu::ShaderStages::VERTEX), list(wgpu::ShaderStages::FRAGMENT), image, image, (wgpu::ShaderStages::VERTEX_FRAGMENT, uniform), image];
-    let entry = |(i, (visibility, ty)): (usize, (wgpu::ShaderStages, wgpu::BindingType))| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility, ty, count: None };
+    let image = (
+        wgpu::ShaderStages::FRAGMENT,
+        wgpu::BindingType::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+    );
+    let all = [
+        list(wgpu::ShaderStages::VERTEX),
+        list(wgpu::ShaderStages::FRAGMENT),
+        image,
+        image,
+        (wgpu::ShaderStages::VERTEX_FRAGMENT, uniform),
+        image,
+    ];
+    let entry = |(i, (visibility, ty)): (usize, (wgpu::ShaderStages, wgpu::BindingType))| wgpu::BindGroupLayoutEntry {
+        binding: i as u32,
+        visibility,
+        ty,
+        count: None,
+    };
     let entries: Vec<_> = all.into_iter().enumerate().map(entry).collect();
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &entries })
 }
@@ -65,14 +90,24 @@ impl Renderer {
     /// The same on a given device (the stage's, in the app).
     pub fn on(chip: &crate::render::Chip, width: u32, height: u32, lobby: &[u8], atlas: &Atlas) -> Result<Self, String> {
         let (device, queue, info) = (chip.device.clone(), chip.queue.clone(), chip.info.clone());
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+        let module = device
+            .create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
         let layout = bindings(&device);
-        let whole = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&layout], push_constant_ranges: &[] });
+        let whole = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
         let pipeline = |vs: &str, fs: &str, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: None,
                 layout: Some(&whole),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(fs),
@@ -89,19 +124,30 @@ impl Renderer {
         let shapes = pipeline("vs", "fs", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
         let (base, paper_maker) = (pipeline("vs_all", "fs_base", None), pipeline("vs_all", "fs_paper", None));
         let target = texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
-        let paper = texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let atlas = if atlas.height > 0 { picture(chip, atlas.width as u32, atlas.height as u32, &atlas.rgba) } else { picture(chip, 1, 1, &[0; 4]) };
+        let paper =
+            texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let atlas = if atlas.height > 0 {
+            picture(chip, atlas.width as u32, atlas.height as u32, &atlas.rgba)
+        } else {
+            picture(chip, 1, 1, &[0; 4])
+        };
         let (lobby, blank) = (picture(chip, width, height, lobby), picture(chip, 1, 1, &[0; 4]));
         let adapter = format!("{} ({:?}, {:?})", info.name, info.device_type, info.backend);
         Ok(Self { device, queue, layout, shapes, base, paper_maker, target, paper, lobby, atlas, blank, adapter })
     }
 
     fn draw(&self, frame: &Frame, making_paper: bool) {
-        let buffer = |contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
+        let buffer = |contents: &[u8], usage| {
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
+        };
         let one = [Prim::default()];
-        let prims = buffer(bytemuck::cast_slice(if frame.prims.is_empty() { &one } else { &frame.prims }), wgpu::BufferUsages::STORAGE);
+        let prims =
+            buffer(bytemuck::cast_slice(if frame.prims.is_empty() { &one } else { &frame.prims }), wgpu::BufferUsages::STORAGE);
         let none = [[0.0f32; 2]];
-        let points = buffer(bytemuck::cast_slice(if frame.points.is_empty() { &none } else { &frame.points }), wgpu::BufferUsages::STORAGE);
+        let points = buffer(
+            bytemuck::cast_slice(if frame.points.is_empty() { &none } else { &frame.points }),
+            wgpu::BufferUsages::STORAGE,
+        );
         let globals = buffer(bytemuck::bytes_of(&frame.globals), wgpu::BufferUsages::UNIFORM);
         let paper = self.paper.create_view(&Default::default());
         let shown = if making_paper { &self.blank } else { &paper };
@@ -113,8 +159,13 @@ impl Renderer {
             globals.as_entire_binding(),
             wgpu::BindingResource::TextureView(&self.atlas),
         ];
-        let entries: Vec<_> = resources.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.layout, entries: &entries });
+        let entries: Vec<_> = resources
+            .into_iter()
+            .enumerate()
+            .map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource })
+            .collect();
+        let group =
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.layout, entries: &entries });
         let view = if making_paper { paper.clone() } else { self.target.create_view(&Default::default()) };
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {

@@ -1,0 +1,233 @@
+//! What the scene must and must not do, looked for in its real frames. Skipped without an adapter or the fonts.
+
+use super::gpu::Renderer;
+use super::play_times::CLIMAX;
+use super::text::Fonts;
+use super::*;
+use crate::draw::{ease_in, ease_out, hex};
+use crate::play::STILL;
+
+struct Rig {
+    scene: Equation,
+    gpu: Renderer,
+    lobby: Vec<u8>,
+    w: usize,
+}
+
+const LIGHT_STILL: Play = Play { level: Level::Light, ..STILL };
+
+impl Rig {
+    fn over(w: u32, h: u32, lobby: Vec<u8>) -> Option<Self> {
+        let scene = Equation::sample(f64::from(w), f64::from(h), &Fonts::load().ok()?);
+        let gpu = Renderer::new(w, h, &lobby, &scene.atlas).ok()?;
+        gpu.set_paper(&scene.paper());
+        Some(Self { scene, gpu, lobby, w: w as usize })
+    }
+
+    /// Over nothing, as the app's window is.
+    fn clear(w: u32, h: u32) -> Option<Self> {
+        Self::over(w, h, vec![0; (w * h * 4) as usize])
+    }
+
+    /// Over the sample lobby, 1920x1080.
+    fn lobby() -> Option<Self> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("spike/lobby_1920.png");
+        Self::over(1920, 1080, image::open(path).expect("the sample lobby").to_rgba8().into_raw())
+    }
+
+    fn frame(&self, t: f64, play: Play) -> Vec<u8> {
+        self.gpu.render(&self.scene.paint(t, play));
+        self.gpu.read()
+    }
+}
+
+/// Eight seeds, both levels by turns.
+fn plays() -> impl Iterator<Item = Play> {
+    [0, 1, 7, 42, 1000, 65_537, 0x1234_5678, u32::MAX].into_iter().enumerate().flat_map(|(i, seed)| {
+        let levels = if i < 2 { vec![Level::Full, Level::Light] } else { vec![[Level::Full, Level::Light][i % 2]] };
+        levels.into_iter().map(move |level| Play { seed, level })
+    })
+}
+
+#[test]
+fn the_button_stays_clear() {
+    let Some(rig) = Rig::lobby() else { return };
+    let gap = rig.scene.gap;
+    for play in plays() {
+        for t in [0.5, 1.7, 3.0, 3.9, 4.5] {
+            let frame = rig.frame(t, play);
+            for y in gap[1].ceil() as usize..1080 {
+                let row = (y * rig.w + gap[0].ceil() as usize) * 4..(y * rig.w + (gap[0] + gap[2]) as usize) * 4;
+                assert!(frame[row.clone()] == rig.lobby[row], "{play:?} at {t} s, row {y}");
+            }
+        }
+    }
+}
+
+/// The wash that lay over the lobby before the scene was reworked, at a pixel of 1920x1080: straight from the old code.
+fn old_wash(x: f64, y: f64) -> [f64; 4] {
+    let (w, h, u) = (1920.0, 1080.0, 1920.0 / DESIGN[0]);
+    let mut out = [0.0f64; 4];
+    let mut over = |color: [f64; 4]| out = std::array::from_fn(|i| color[i] + out[i] * (1.0 - color[3]));
+    let tint = |c: &str, a: f64| hex(c).map(f64::from).iter().map(|v| v * a).chain([a]).collect::<Vec<_>>();
+    let ramp = |k: f64, a: f64, at: f64, b: f64| -> [f64; 4] {
+        let (deep, navy, k) = (tint(DEEP, a), tint(NAVY, b), k.clamp(0.0, 1.0));
+        std::array::from_fn(|i| {
+            if k < at {
+                deep[i] + (navy[i] - deep[i]) * k / at
+            } else {
+                navy[i] * (1.0 - (k - at) / (1.0 - at))
+            }
+        })
+    };
+    let side = 215.0 * u;
+    over(ramp(y / (h * 0.34), 0.84, 0.5, 0.42));
+    for far in [x / side, (w - x) / side, (h - y) / (side * 0.8)] {
+        over(ramp(far, 0.78, 0.45, 0.4));
+    }
+    let oval = 1.0 - ((1.0 - ((x / w - 0.535) / 0.6).hypot((y / h - 0.565) / 0.5)) / 0.38).clamp(0.0, 1.0);
+    for at in [x, y] {
+        let n = (at / (22.0 * u)).round();
+        let (alpha, half) = if n % 5.0 == 0.0 { (0.2, 0.55 * u) } else { (0.085, 0.4 * u) };
+        let d = (at - n * 22.0 * u).abs();
+        let cover = if half < 0.5 { (1.0 - d).clamp(0.0, 1.0) * half * 2.0 } else { (half + 0.5 - d).clamp(0.0, 1.0) };
+        let line = tint(CHALK, alpha * cover * oval);
+        over(std::array::from_fn(|i| line[i]));
+    }
+    for (cx, cy, r) in [(0.873, 0.17, 300.0), (0.1, 0.14, 240.0)] {
+        let d = (x - w * cx).hypot(y - h * cy) / (r * u);
+        let a = if d < 0.35 { 0.32 * (1.0 - 0.65 * d / 0.35) } else { 0.112 * ((1.0 - d) / 0.65).max(0.0) };
+        let blue = tint("#2d6fa8", a);
+        over(std::array::from_fn(|i| blue[i]));
+    }
+    out
+}
+
+#[test]
+fn the_names_pictures_and_title_are_covered_no_more_than_before() {
+    let Some(rig) = Rig::lobby() else { return };
+    // The twelve seats of the sample lobby, from the first picture's frame to the last name's plate, and the title's lines.
+    let areas = [(268..1792usize, 322..880usize), (770..1275, 85..322)];
+    let pixels: Vec<(usize, usize)> =
+        areas.into_iter().flat_map(|(xs, ys)| ys.flat_map(move |y| xs.clone().map(move |x| (x, y)))).collect();
+    let wash: Vec<[f64; 4]> = pixels.iter().map(|&(x, y)| old_wash(x as f64 + 0.5, y as f64 + 0.5)).collect();
+    for play in plays() {
+        for t in [0.3, 1.1, 2.4, 3.9, 4.6] {
+            let frame = rig.frame(t, play);
+            let k = win(t, 0.0, 0.3) * ease_out(win(t, 0.0, 0.8)) * (1.0 - ease_in(win(t, 4.3, 5.0)));
+            for (&(x, y), old) in pixels.iter().zip(&wash) {
+                let at = (y * rig.w + x) * 4;
+                for c in 0..3 {
+                    let was = f64::from(rig.lobby[at + c]);
+                    let before = (old[c] * k * 255.0 - was * old[3] * k).abs();
+                    let now = (f64::from(frame[at + c]) - was).abs();
+                    assert!(now <= before + 2.5, "{play:?} at {t} s, pixel {x}, {y}: {now} over {before}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_play_is_its_own_and_a_seed_repeats() {
+    let Some(rig) = Rig::clear(1280, 720) else { return };
+    for t in [1.8, 3.0] {
+        let play = Play { seed: 7, ..STILL };
+        let (still, seven) = (rig.frame(t, STILL), rig.frame(t, play));
+        let changed = still.chunks(4).zip(seven.chunks(4)).filter(|(a, b)| (0..4).any(|c| a[c].abs_diff(b[c]) > 12)).count();
+        assert!(changed > 1500, "{changed} pixels differ at {t} s");
+        assert!(seven == rig.frame(t, play), "seed 7 came out differently at {t} s");
+    }
+    // A new scene, as the app makes one for every play, draws the same.
+    let Some(again) = Rig::clear(1280, 720) else { return };
+    assert!(rig.frame(3.0, STILL) == again.frame(3.0, STILL));
+}
+
+#[test]
+fn it_is_brightest_at_the_climax_and_gone_at_the_end() {
+    let Some(rig) = Rig::clear(1280, 720) else { return };
+    // The heart's corner of the screen.
+    let corner =
+        |f: Vec<u8>| (0..220 * 380).map(move |i| (i / 380 * 1280 + 900 + i % 380) * 4).map(move |i| [f[i], f[i + 1], f[i + 2]]);
+    for play in [STILL, LIGHT_STILL, Play { seed: 42, ..STILL }] {
+        let light = |t: f64| corner(rig.frame(t, play)).map(|p| p.iter().map(|&v| u64::from(v)).sum::<u64>()).sum::<u64>();
+        let bright: Vec<u64> = (0..50).map(|i| light(f64::from(i) * 0.1)).collect();
+        let top = (0..50).max_by_key(|&i| bright[i]).unwrap_or(0) as f64 * 0.1;
+        assert!((top - CLIMAX).abs() < 0.11, "{play:?}: brightest at {top:.1} s, {bright:?}");
+        // A real peak: well over the tracing before it and the crumbling after it.
+        for (i, over) in [(15, 1.35), (30, 1.25), (35, 1.2), (44, 1.2)] {
+            assert!(bright[39] as f64 > bright[i] as f64 * over, "{play:?}: no peak over {:.1} s, {bright:?}", i as f64 * 0.1);
+        }
+        assert!(rig.frame(5.0, play).iter().all(|&v| v == 0), "{play:?}: something left at 5 s");
+        let last = rig.frame(4.99, play).into_iter().max();
+        assert!(last <= Some(16), "{play:?}: cut off at the end, {last:?}");
+    }
+}
+
+/// The largest change of any 40x40 block's mean from one 33 ms frame to the next.
+fn largest_jump(rig: &Rig, play: Play) -> (f64, f64) {
+    let h = rig.lobby.len() / 4 / rig.w;
+    let blocks = |frame: Vec<u8>| {
+        let mut out = vec![0.0; (rig.w / 40) * (h / 40)];
+        for (i, p) in frame.chunks(4).enumerate() {
+            out[(i / rig.w / 40) * (rig.w / 40) + i % rig.w / 40] += p[..3].iter().map(|&v| f64::from(v)).sum::<f64>() / 4800.0;
+        }
+        out
+    };
+    let mut last = blocks(rig.frame(0.0, play));
+    let mut most = (0.0, 0.0);
+    for i in 1..=152 {
+        let t = f64::from(i) * 0.033;
+        let now = blocks(rig.frame(t, play));
+        let jump = last.iter().zip(&now).map(|(a, b): (&f64, &f64)| (a - b).abs()).fold(0.0, f64::max);
+        if jump > most.0 {
+            most = (jump, t);
+        }
+        last = now;
+    }
+    most
+}
+
+#[test]
+fn nothing_pops_in_or_out() {
+    let Some(rig) = Rig::clear(1280, 720) else { return };
+    for play in [STILL, Play { seed: 9, level: Level::Light }] {
+        let (jump, t) = largest_jump(&rig, play);
+        assert!(jump < 32.0, "{play:?}: a block changes by {jump:.1}/255 at {t:.2} s");
+    }
+}
+
+#[test]
+fn light_draws_less_and_is_still_all_there() {
+    let Ok(fonts) = Fonts::load() else { return };
+    let scene = Equation::sample(1920.0, 1080.0, &fonts);
+    let area = |f: &Frame| f.prims.iter().map(|p| f64::from((p.bbox[2] - p.bbox[0]) * (p.bbox[3] - p.bbox[1]))).sum::<f64>();
+    let count = |f: &Frame, kind: u32| f.prims.iter().filter(|p| p.kind[0] == kind).count();
+    for t in [1.0, 2.0, 3.0, 3.9, 4.4] {
+        let (full, light) = (scene.paint(t, STILL), scene.paint(t, LIGHT_STILL));
+        assert!(light.prims.len() * 10 < full.prims.len() * 8, "{t} s: {} of {} shapes", light.prims.len(), full.prims.len());
+        assert!(area(&light) < area(&full) * 0.7, "{t} s: {} of {} pixels", area(&light), area(&full));
+        for kind in [prim::WRITE, prim::TRACE, prim::GLASS] {
+            assert_eq!(count(&light, kind), count(&full, kind), "{t} s: the drawings themselves stay");
+        }
+        assert!(count(&light, HAZE) + count(&light, LIGHT) == 0 && count(&light, prim::SYMBOL) > 0);
+    }
+}
+
+#[test]
+fn other_screens_draw_it_too() {
+    for (w, h) in [(2560, 1440), (1366, 768)] {
+        let Some(rig) = Rig::clear(w, h) else { return };
+        let frame = rig.frame(CLIMAX, STILL);
+        let at = |x: f64, y: f64| (y as usize * rig.w + x as usize) * 4;
+        let [x, y] = rig.scene.heart.middle;
+        assert!(frame[at(x, y)] > 200, "the heart is lit at {w}x{h}");
+        let gap = rig.scene.gap;
+        assert!(frame[at(gap[0] + gap[2] / 2.0, gap[1] + gap[3] / 2.0)..][..4].iter().all(|&v| v == 0));
+        let lit = frame.chunks(4).filter(|p| p[2] > 40).count();
+        assert!(lit > frame.len() / 4 / 20, "{lit} pixels lit at {w}x{h}");
+    }
+    let Ok(fonts) = Fonts::load() else { return };
+    let big = Equation::sample(3840.0, 2160.0, &fonts).atlas;
+    assert!(big.width <= 2048 && big.height <= 2048, "{}x{}", big.width, big.height);
+}

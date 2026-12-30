@@ -12,8 +12,10 @@ pub fn grain(atlas: &mut Atlas) -> Tile {
     let noise = |ask: u32| (0..N * N).map(move |i| roll(9, i, ask) as f32).collect::<Vec<_>>();
     let raw = noise(11);
     let round = drag(&drag(&raw, 1, true), 1, false);
-    let tooth: Vec<f32> = round.iter().zip(&raw).map(|(&r, &w)| (0.5 + (r - 0.5) * 2.1 + (w - 0.5) * 0.3).clamp(0.0, 1.0)).collect();
-    let streak: Vec<f32> = drag(&drag(&noise(12), 7, true), 7, true).iter().map(|&v| (0.5 + (v - 0.5) * 4.0).clamp(0.0, 1.0)).collect();
+    let tooth: Vec<f32> =
+        round.iter().zip(&raw).map(|(&r, &w)| (0.5 + (r - 0.5) * 2.1 + (w - 0.5) * 0.3).clamp(0.0, 1.0)).collect();
+    let streak: Vec<f32> =
+        drag(&drag(&noise(12), 7, true), 7, true).iter().map(|&v| (0.5 + (v - 0.5) * 4.0).clamp(0.0, 1.0)).collect();
     let (slow, fibre) = (slow(), fibres());
     let byte = |v: f32| (v * 255.0 + 0.5) as u8;
     let rgba = (0..N * N).flat_map(|i| [byte(tooth[i]), byte(slow[i]), byte(fibre[i]), byte(streak[i])]).collect();

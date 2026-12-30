@@ -40,11 +40,13 @@ pub fn hand(k: f64) -> f64 {
 /// Each formula's first and last stroke, and when it starts to crumble.
 pub fn times(seed: u32) -> [(f64, f64, f64); FORMULAS] {
     // The brace, x(t), y(t), Euler, Gauss, the cardioid's, the golden ratio's, the limit, t =.
-    let mut out = [(0.3, 0.5), (0.42, 0.95), (0.82, 1.6), (1.0, 1.55), (1.6, 2.25), (0.85, 1.4), (1.8, 2.35), (2.35, 3.0), (0.45, 0.72)];
+    let mut out =
+        [(0.3, 0.5), (0.42, 0.95), (0.82, 1.6), (1.0, 1.55), (1.6, 2.25), (0.85, 1.4), (1.8, 2.35), (2.35, 3.0), (0.45, 0.72)];
     // Down the left side any of the three may come first.
     let left = [EULER, GAUSS, LIMIT];
     let slots = left.map(|i| out[i]);
-    let order = [[0, 1, 2], [1, 0, 2], [0, 2, 1], [2, 0, 1], [1, 2, 0], [2, 1, 0]][if seed == 0 { 0 } else { (roll(seed, 0, 1) * 6.0) as usize }];
+    let order = [[0, 1, 2], [1, 0, 2], [0, 2, 1], [2, 0, 1], [1, 2, 0], [2, 1, 0]]
+        [if seed == 0 { 0 } else { (roll(seed, 0, 1) * 6.0) as usize }];
     for (i, slot) in left.into_iter().zip(order) {
         out[i] = slots[slot];
     }
@@ -80,5 +82,9 @@ pub fn crumbled(t: f64) -> f64 {
 
 /// Half of `full` at the light level.
 pub fn some(play: Play, full: usize) -> usize {
-    if play.level == crate::play::Level::Light { full / 2 } else { full }
+    if play.level == crate::play::Level::Light {
+        full / 2
+    } else {
+        full
+    }
 }

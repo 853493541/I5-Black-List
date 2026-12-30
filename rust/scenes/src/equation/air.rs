@@ -47,16 +47,28 @@ pub fn drift(e: &Equation, f: &mut Frame, t: f64, play: Play) {
         let down = (i as f64 * 0.618_034 + turn + 0.05 * dice(2)).fract();
         let lane = if i % 3 == 0 { [0.014, 0.112] } else { [0.944, 0.99] };
         let lane = [lane[0] * e.width + size * 0.3, lane[1] * e.width - size * 0.3];
-        let x = lane[0] + (lane[1] - lane[0]) * (i as f64 * 0.414_214 + 0.3 * dice(3) + turn).fract() + 5.0 * u * (t * 0.9 + TAU * dice(4)).sin();
+        let x = lane[0]
+            + (lane[1] - lane[0]) * (i as f64 * 0.414_214 + 0.3 * dice(3) + turn).fract()
+            + 5.0 * u * (t * 0.9 + TAU * dice(4)).sin();
         let y = (0.08 + 1.05 * down) * e.height - speed * u * t;
         let born = 0.2 + 1.1 * dice(5);
         let there = smooth(win(t, born, born + 0.7)) * stays(t);
         let twinkle = 0.72 + 0.28 * (t * 1.7 + TAU * dice(6)).sin();
-        let clear = e.boxes.iter().map(|b| ((x - b[0] - b[2] / 2.0).abs() - b[2] / 2.0).max((y - b[1] - b[3] / 2.0).abs() - b[3] / 2.0)).fold(f64::MAX, f64::min);
+        let clear = e
+            .boxes
+            .iter()
+            .map(|b| ((x - b[0] - b[2] / 2.0).abs() - b[2] / 2.0).max((y - b[1] - b[3] / 2.0).abs() - b[3] / 2.0))
+            .fold(f64::MAX, f64::min);
         let alpha = bright * there * twinkle * smooth((clear - size * 0.12) / (26.0 * u));
         if alpha > 0.01 {
             let glyph = (i * 4 + (turn * 9.0) as usize) % SYMBOLS.len();
-            f.tile(SYMBOL, e.symbols[glyph], [x - size / 2.0, y - size / 2.0, size, size], [focus, 0.0, 0.0, 0.0], [(CHALK, alpha), (INK, 1.0)]);
+            f.tile(
+                SYMBOL,
+                e.symbols[glyph],
+                [x - size / 2.0, y - size / 2.0, size, size],
+                [focus, 0.0, 0.0, 0.0],
+                [(CHALK, alpha), (INK, 1.0)],
+            );
         }
     }
 }
@@ -80,7 +92,13 @@ pub fn dust(e: &Equation, f: &mut Frame, t: f64, play: Play) {
         let p = [x + (9.0 * sway - 6.0 * t) * u, y + (4.0 + 9.0 * dice(5)) * t * u];
         let twinkle = 0.6 + 0.4 * (t * (1.5 + 2.0 * dice(6)) + TAU * dice(7)).sin();
         let bright = 0.2 + 1.1 * light(p);
-        f.disc(p, (0.55 + 0.85 * dice(8) * dice(8)) * u, 0.5, if i % 4 > 1 { "#ffe3ec" } else { INK }, (bright * twinkle * there).min(0.95));
+        f.disc(
+            p,
+            (0.55 + 0.85 * dice(8) * dice(8)) * u,
+            0.5,
+            if i % 4 > 1 { "#ffe3ec" } else { INK },
+            (bright * twinkle * there).min(0.95),
+        );
     }
     if play.level == Level::Light {
         return;

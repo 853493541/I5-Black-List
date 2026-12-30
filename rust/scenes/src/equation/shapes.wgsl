@@ -16,7 +16,8 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
     let pr = prims[i];
     let corner = vec2(f32(v == 1u || v == 3u || v == 4u), f32(v == 2u || v == 4u || v == 5u));
     let p = mix(pr.bbox.xy, pr.bbox.zw, corner);
-    return Out(vec4(p.x / g.size.x * 2.0 - 1.0, 1.0 - p.y / g.size.y * 2.0, 0.0, 1.0), pr.kind.x, pr.s0, pr.s1, pr.s2, pr.c0, pr.c1);
+    let at = p / g.size.xy * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+    return Out(vec4(at, 0.0, 1.0), pr.kind.x, pr.s0, pr.s1, pr.s2, pr.c0, pr.c1);
 }
 
 // Chalk of this cover: solid where pressed hard, broken by the board's tooth where not and at its edges.
@@ -26,7 +27,7 @@ fn chalk(cover: f32, tooth: f32, press: f32) -> f32 {
 
 // What is left of a chalk mark `gone` of the way through its crumbling.
 fn left_of(gone: f32, b: vec4<f32>) -> f32 {
-    return smoothstep(gone * 1.25 - 0.25, gone * 1.25, 0.6 * b.x + 0.4 * b.w);
+    return smoothstep(gone * 1.25 - 0.25, gone * 1.25, 0.55 * b.x + 0.45 * b.y);
 }
 
 // Light: `a` alpha of a color laid on, always at least as opaque as it is bright.
@@ -79,7 +80,8 @@ fn formula(in: Out, p: vec2<f32>) -> vec4<f32> {
     ink = mix(ink, vec3(1.0, 0.95, 0.96), clamp(0.5 * warm + 0.6 * fresh, 0.0, 0.8));
     let gone = 1.0 - in.s2.z;
     let glow = in.c0.rgb * m.b * (0.72 + 0.5 * fresh + 0.55 * warm) * gone * in.c1.a;
-    let smear = INK * m.a * (0.1 + 0.16 * b.w) * gone * (0.4 + 0.7 * b.y) * smoothstep(0.0, 40.0 * g.size.z, in.s0.x + in.s0.z - p.x);
+    let smear = INK * m.a * (0.1 + 0.16 * b.w) * gone * (0.4 + 0.7 * b.y) * smoothstep(0.0, 40.0 * g.size.z, in.s0.x
+        + in.s0.z - p.x);
     let dust = smoothstep(0.5, 0.95, b.x) * smoothstep(0.1, 0.8, m.b) * 0.42;
     return on(vec4(ink, 1.0) * max(solid * 0.97, dust) * stay, shine(glow + smear)) * there * in.c0.a;
 }
@@ -105,15 +107,16 @@ fn trace(in: Out, p: vec2<f32>) -> vec4<f32> {
     var c = vec4(mix(CHALK, INK, 0.35 * warm), 1.0) * min(guide * (1.0 + 0.5 * warm), 1.0) * stay;
     if in.c1.a > 0.0 {
         let along = board(vec2(when * in.s2.y * 0.6, off * 30.0 + 90.0) + g.grain.zw);
-        let d = abs(off * 14.0 * u) + (along.w - 0.5) * 0.7 * u;
+        let d = abs(off * 14.0 * u) + (along.w - 0.5) * 0.3 * u;
         let far = clamp(1.0 - d / (13.0 * u), 0.0, 1.0);
         let ember = exp(-max(behind, 0.0) / (70.0 * u)) * step(in.s2.x, 0.9999);
         let shining = far * far * far * (0.3 + 0.65 * ember + 0.6 * warm) * in.c1.a + far * far * 0.14;
         c = on(c, shine(in.c0.rgb * shining * there * (1.0 - in.s2.z)));
         let press = 0.72 + 0.5 * along.y + 0.4 * ember;
         let solid = chalk(clamp(1.5 * u + 0.5 - d, 0.0, 1.0), 0.6 * b.x + 0.6 * along.w, press);
-        let dust = smoothstep(0.42, 0.95, b.x) * smoothstep(5.5 * u, 1.0 * u, d) * 0.6;
-        c = on(vec4(mix(in.c1.rgb, vec3(1.0), clamp(ember + 0.5 * warm, 0.0, 1.0) * 0.6), 1.0) * max(solid, dust) * there * stay, c);
+        let dust = smoothstep(0.42, 0.95, b.x) * smoothstep(4.6 * u, 1.0 * u, d) * 0.55;
+        c = on(vec4(mix(in.c1.rgb, vec3(1.0), clamp(ember + 0.5 * warm, 0.0, 1.0) * 0.6), 1.0) * max(solid, dust)
+        * there * stay, c);
     }
     return c * in.c0.a;
 }
@@ -139,19 +142,20 @@ fn glass(in: Out, p: vec2<f32>) -> vec4<f32> {
     let rim = pow(1.0 - up, 1.6);
     let deep = m.b * m.b;
     var c = ROSE * (0.2 + 0.2 * m.b) + mix(ROSE, PINK, 0.4) * through * (0.3 + 0.5 * power);
-    c += mix(PINK, vec3(1.0, 0.9, 0.9), deep) * power * power * (0.1 + 0.62 * deep * deep);
+    c += mix(PINK, vec3(1.0, 0.86, 0.84), deep) * power * power * (0.1 + 0.62 * deep * deep);
     c += vec3(1.0, 0.74, 0.76) * power * power * exp(-out * out * 3.2) * 0.42;
     c += PINK * rim * (0.35 + 0.45 * power);
     c += vec3(1.0, 0.95, 0.97) * (0.34 * key + 0.75 * window) * (0.6 + 0.4 * power);
     c *= 0.93 + 0.14 * b.y;
     let front = exp(-pow((out - in.s2.x) / 0.05, 2.0)) * edge * step(in.s2.x, 1.05);
     c += vec3(1.0, 0.82, 0.88) * front * 0.5;
-    let body = clamp(0.4 + 0.3 * rim + 0.42 * power, 0.0, 0.94);
+    let body = clamp(0.4 + 0.3 * rim + 0.56 * power, 0.0, 0.96);
     var all = vec4(min(c, vec3(1.0)), 1.0);
     all = vec4(all.rgb, 1.0) * full * max(body, max(all.r, max(all.g, all.b)) * 0.8);
     // Its glow on what is round it, and one ripple in chalk.
     let away = max(out - 1.0, 0.0);
-    let halo = (exp(-away * 9.0) * 0.5 + exp(-away * 3.2) * 0.22) * (1.0 - edge) * smoothstep(1.58, 1.25, out) * (0.08 + power) * (1.0 - in.s2.y) * smoothstep(0.6, 1.0, in.s2.x);
+    let halo = (exp(-away * 9.0) * 0.5 + exp(-away * 3.2) * 0.22) * (1.0 - edge) * smoothstep(1.58, 1.25, out)
+        * (0.08 + power) * (1.0 - in.s2.y) * smoothstep(0.6, 1.0, in.s2.x);
     let ring = exp(-pow((out - in.s2.z) / 0.026, 2.0)) * (1.0 - edge) * in.s2.w * (1.0 - 0.6 * b.x);
     return on(all, shine(mix(ROSE, PINK, 0.45) * halo + vec3(1.0, 0.85, 0.91) * ring)) * in.c0.a;
 }
@@ -191,7 +195,8 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
             let r = in.s0.z;
             let d = distance(p, in.s0.xy);
             let small = min(1.0, r * r * 2.0);
-            c = vec4(in.c0.rgb, 1.0) * in.c0.a * small * (1.0 - smoothstep(max(r * (1.0 - in.s0.w) - 0.5, 0.0), max(r, 0.6) + 0.5, d));
+            c = vec4(in.c0.rgb, 1.0) * in.c0.a * small * (1.0 - smoothstep(max(r
+        * (1.0 - in.s0.w) - 0.5, 0.0), max(r, 0.6) + 0.5, d));
         }
         case 2u: {
             let first = u32(in.s0.x);

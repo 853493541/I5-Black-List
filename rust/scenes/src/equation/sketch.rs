@@ -18,6 +18,10 @@ pub struct Sketch {
     tile: Tile,
     rect: Rect,
     line: Vec<(Pt, f64)>,
+    /// The line's length, for its grain.
+    long: f64,
+    /// Tells its dice from the other's.
+    dice: usize,
     u: f64,
 }
 
@@ -30,11 +34,13 @@ impl Sketch {
         [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q]
     }
 
-    /// The drawing `front` of the way, its nib and the dust it sheds; `long` its line, `lines` as the shader's trace has it.
-    fn paint(&self, f: &mut Frame, t: f64, play: Play, (start, end): (f64, f64), long: f64, lines: f64, index: usize) {
+    /// The drawing as far as it has got between `start` and `end`, its nib and the dust it sheds; `lines` as the
+    /// shader's trace has it.
+    fn paint(&self, f: &mut Frame, t: f64, play: Play, (start, end): (f64, f64), lines: f64) {
+        let index = self.dice;
         let way = |t: f64| hand(win(t, start, end));
         let front = if t >= end { 1.1 } else { way(t) };
-        f.tile(TRACE, self.tile, self.rect, [front, long, crumbled(t), lines], [(GOLD, 1.0), (CREAM, 1.0)]);
+        f.tile(TRACE, self.tile, self.rect, [front, self.long, crumbled(t), lines], [(GOLD, 1.0), (CREAM, 1.0)]);
         let held = smooth(win(t, start, start + 0.1)) * (1.0 - smooth(win(t, end - 0.05, end + 0.2)));
         f.glow(self.at(way(t)), 17.0 * self.u, GOLD, 0.8 * held);
         f.glow(self.at(way(t)), 5.0 * self.u, "#ffffff", held);
@@ -72,12 +78,19 @@ impl Polar {
         }
         for i in 0..12 {
             let a = f64::from(i) * PI / 6.0;
-            plate.line(o, [o[0] + a.cos() * s * 2.15, o[1] - a.sin() * s * 2.15], 0.95 * u, if i % 3 == 0 { 0.34 } else { 0.17 }, (0.0, 0.0));
+            plate.line(
+                o,
+                [o[0] + a.cos() * s * 2.15, o[1] - a.sin() * s * 2.15],
+                0.95 * u,
+                if i % 3 == 0 { 0.34 } else { 0.17 },
+                (0.0, 0.0),
+            );
         }
-        let line: Vec<_> = (0..=150).map(|i| f64::from(i) / 150.0).map(|k| (Self::curve(o, s, k * 2.0 * PI - PI / 2.0), k)).collect();
+        let line: Vec<_> =
+            (0..=150).map(|i| f64::from(i) / 150.0).map(|k| (Self::curve(o, s, k * 2.0 * PI - PI / 2.0), k)).collect();
         plate.trace(&line);
         let (tile, rect) = plate.done(atlas);
-        Self { sketch: Sketch { tile, rect, line, u }, o, s }
+        Self { sketch: Sketch { tile, rect, line, long: 330.0 * u, dice: 1200, u }, o, s }
     }
 
     fn curve(o: Pt, s: f64, theta: f64) -> Pt {
@@ -97,13 +110,16 @@ impl Polar {
         let there = smooth(win(t, when.0 - 0.1, when.0 + 0.15)) * (1.0 - smooth(win(t, 4.2, 4.6)));
         let pen = Pen { half: 0.6 * u, color: CREAM, alpha: 0.6 * there, reach: 0.0, glow: GOLD, shine: 0.0 };
         let point = Self::curve(o, s, theta);
-        self.sketch.paint(f, t, play, when, 330.0 * u, a, 1200);
+        self.sketch.paint(f, t, play, when, a);
         f.dashed(o, point, pen);
         // The angle's arc, from the axis round to the radius.
         let sweep = theta.rem_euclid(2.0 * PI);
         let steps = (sweep / 0.22).ceil().max(1.0) as usize;
         let whole = smooth(sweep / 0.3) * smooth((2.0 * PI - sweep) / 0.3);
-        let arc: Vec<Pt> = (0..=steps).map(|i| sweep * i as f64 / steps as f64).map(|a| [o[0] + 0.3 * s * a.cos(), o[1] - 0.3 * s * a.sin()]).collect();
+        let arc: Vec<Pt> = (0..=steps)
+            .map(|i| sweep * i as f64 / steps as f64)
+            .map(|a| [o[0] + 0.3 * s * a.cos(), o[1] - 0.3 * s * a.sin()])
+            .collect();
         f.stroke(&arc, Pen { color: GOLD, alpha: 0.6 * there * whole, ..pen });
         f.glow(point, 14.0 * u, GOLD, 0.75 * there);
         f.glow(point, 4.6 * u, "#ffffff", there);
@@ -138,12 +154,12 @@ pub fn spiral(rect: Rect, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Sketch {
         plate.letters(&centred(fonts, squares[i].0[2] * 0.2, text, squares[i].0), 0.5, pace(n - i) - 0.03);
     }
     let (tile, rect) = plate.done(atlas);
-    Sketch { tile, rect, line, u }
+    Sketch { tile, rect, line, long: 1300.0 * u, dice: 1300, u }
 }
 
 pub fn paint_spiral(sketch: &Sketch, f: &mut Frame, t: f64, play: Play) {
     if t > 0.6 && crumbled(t) < 1.0 {
-        sketch.paint(f, t, play, (0.6, 2.9), 1300.0 * sketch.u, -1.0, 1300);
+        sketch.paint(f, t, play, (0.6, 2.9), -1.0);
     }
 }
 

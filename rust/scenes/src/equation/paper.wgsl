@@ -44,8 +44,9 @@ fn fs_paper(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let fine = board(p);
     let slow = board_soft(p * 0.31 / u + vec2(40.0, 90.0)).y;
     let broad = board_soft(p * 0.11 / u + vec2(170.0, 15.0)).y;
-    // The wash: pooled darker in places, thin in others.
-    let pool = 1.0 - 0.3 * slow * broad + free * (0.16 * broad - 0.06);
+    // The wash: pooled darker in places, thin in others. Over the names only the whole sheet thins, evenly.
+    let pool = 1.0 + free * (0.16 * broad - 0.06 - 0.3 * slow * broad);
+    let thin = 1.0 - (1.0 - free) * 0.3 * slow * broad;
     let side = 215.0 * u;
     var c = wash(p.y / (0.34 * size.y), 0.84, 0.5, 0.42) * pool;
     c = over(wash(p.x / side, 0.78, 0.45, 0.4) * pool, c);
@@ -55,10 +56,10 @@ fn fs_paper(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let oval = 1.0 - clamp((1.0 - length((p - vec2(0.535, 0.565) * size) / (vec2(0.6, 0.5) * size))) / 0.38, 0.0, 1.0);
     let worn = smoothstep(0.2, 0.62, slow) * (0.72 + 0.28 * fine.w);
     for (var axis = 0; axis < 2; axis++) {
-        c = over(vec4(CHALK, 1.0) * rule(p[axis], u) * oval * min(worn * mix(1.0, 1.35, free), mix(1.0, 1.35, free)), c);
+        c = over(vec4(CHALK, 1.0) * rule(p[axis], u) * oval * mix(1.0, 1.35 * worn, free), c);
     }
-    c = over(halo(p, vec2(0.873, 0.17), 300.0) * (1.0 - 0.3 * slow), c);
-    c = over(halo(p, vec2(0.1, 0.14), 240.0) * (1.0 - 0.3 * slow), c);
+    c = over(halo(p, vec2(0.873, 0.17), 300.0) * (1.0 - 0.3 * slow * free), c);
+    c = over(halo(p, vec2(0.1, 0.14), 240.0) * (1.0 - 0.3 * slow * free), c);
     // Hairs and tooth in the sheet, a fold across its middle, chalk ground into the worn places.
     let much = free * smoothstep(0.05, 0.5, c.a);
     let hair = fine.z * 0.05 + board(p.yx + vec2(97.0, 31.0)).z * 0.03;
@@ -68,12 +69,12 @@ fn fs_paper(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     c = over(vec4(0.62, 0.78, 0.92, 1.0) * much * clamp(hair + 0.07 * ridge + ground, 0.0, 1.0), c);
     let dark = 0.16 * (fine.x - 0.5) + 0.16 * exp(-(fold - 2.6 * u) * (fold - 2.6 * u) / (3.0 * u * u));
     c = over(vec4(0.0, 0.01, 0.03, 1.0) * much * clamp(dark, 0.0, 1.0), c);
-    // The hole over the button: 12 rounded boxes, each taking 62/255 of what is left.
+    // The hole over the button: 12 rounded boxes, each taking 62/255 of what is left, and nothing in its middle.
     for (var s = 0; s < 12; s++) {
         let grow = 40.0 * (1.0 - f32(s) / 11.0);
         let r = 14.0 + grow;
         let d = box_dist(p, g.gap.xy - grow + r, g.gap.xy + g.gap.zw + grow - r) - r;
         c *= 1.0 - 62.0 / 255.0 * clamp(0.5 - d, 0.0, 1.0);
     }
-    return c;
+    return c * thin * outside_gap(p);
 }

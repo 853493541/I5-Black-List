@@ -78,7 +78,10 @@ pub fn light_up(px: f64, ink: &Shape, accent: &Shape, atlas: &mut Atlas) -> (Lit
     let all: Vec<f32> = red.iter().zip(&green).map(|(&a, &b)| a.max(b)).collect();
     let (sw, sh) = (w / 2, h / 2);
     let at = |x: usize, y: usize| all[y * w + x];
-    let small: Vec<f32> = (0..sw * sh).map(|i| (i % sw * 2, i / sw * 2)).map(|(x, y)| (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0).collect();
+    let small: Vec<f32> = (0..sw * sh)
+        .map(|i| (i % sw * 2, i / sw * 2))
+        .map(|(x, y)| (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0)
+        .collect();
     let (near, far) = (blur(&small, sw, sh, px * 0.05), blur(&small, sw, sh, px * 0.2));
     let smear = drag(&small, sw, (px * 0.45) as usize);
     let glow: Vec<f32> = near.iter().zip(&far).map(|(&a, &b)| a * 0.9 + b * 0.75).collect();
@@ -94,7 +97,9 @@ pub fn light_up(px: f64, ink: &Shape, accent: &Shape, atlas: &mut Atlas) -> (Lit
         row(ya) * (1.0 - fy) + row(yb) * fy
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-    let rgba = (0..w * h).flat_map(|i| [byte(red[i]), byte(green[i]), byte(grown(&glow, i % w, i / w)), byte(grown(&smear, i % w, i / w))]).collect();
+    let rgba = (0..w * h)
+        .flat_map(|i| [byte(red[i]), byte(green[i]), byte(grown(&glow, i % w, i / w)), byte(grown(&smear, i % w, i / w))])
+        .collect();
     let tile = atlas.add(&Image { w, h, rgba });
     (Lit { tile, rect: [x0, y0, w as f64, h as f64] }, all)
 }
@@ -123,8 +128,11 @@ pub fn lit(px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut Atlas
     let hits: Vec<usize> = (0..all.len()).filter(|&i| all[i] > 0.5).collect();
     let count = hits.len().min(SPECKS);
     // One in every stretch of the ink, in an order that leaves any first half of them spread out.
-    let pick = |i: usize| hits[((((i * 13) % SPECKS) as f64 + roll(5, i, 1)) / SPECKS as f64 * hits.len() as f64) as usize % hits.len()];
-    let specks = (0..count).map(pick).map(|i| [lit.rect[0] + (i % w) as f64 + 0.5, lit.rect[1] + (i / w) as f64 + 0.5]).collect();
+    let pick = |i: usize| {
+        hits[((((i * 13) % SPECKS) as f64 + roll(5, i, 1)) / SPECKS as f64 * hits.len() as f64) as usize % hits.len()]
+    };
+    let specks =
+        (0..count).map(pick).map(|i| [lit.rect[0] + (i % w) as f64 + 0.5, lit.rect[1] + (i / w) as f64 + 0.5]).collect();
     Formula { lit, bbox, specks, px, tint: style.tint, mark: style.mark, left: 0.0 }
 }
 
@@ -149,7 +157,8 @@ pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atl
                 let sup = matches!(item, Item::Sup(_));
                 let stacked = script.is_some_and(|(s, _)| s != sup);
                 let left = if stacked { script.map_or(x, |s| s.1) } else { x };
-                let advance = ink.add_text(fonts, false, small, [left + px * 0.03, if sup { -px * 0.42 } else { px * 0.24 }], text);
+                let advance =
+                    ink.add_text(fonts, false, small, [left + px * 0.03, if sup { -px * 0.42 } else { px * 0.24 }], text);
                 x = f64::max(x, left + px * 0.03 + advance);
                 next_script = Some((sup, left));
             }
@@ -177,7 +186,13 @@ pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atl
                 let axis = -px * 0.3;
                 ink.add_rect(x + px * 0.04, axis - px * 0.03, span - px * 0.08, px * 0.055);
                 ink.add_text(fonts, false, fp, [x + (span - a) / 2.0, axis - px * 0.16], top);
-                ink.add_text(fonts, false, fp, [x + (span - b) / 2.0, axis + px * 0.16 + fonts.ascent(false, fp) * 0.78], bottom);
+                ink.add_text(
+                    fonts,
+                    false,
+                    fp,
+                    [x + (span - b) / 2.0, axis + px * 0.16 + fonts.ascent(false, fp) * 0.78],
+                    bottom,
+                );
                 x += span;
             }
         }
@@ -220,7 +235,8 @@ pub fn fall(f: &mut Frame, from: Pt, age: f64, u: f64, dice: [f64; 2], color: &s
         return;
     }
     let k = age / LASTS;
-    let at = [from[0] + (dice[0] - 0.5) * 26.0 * u * k.sqrt(), from[1] + (14.0 * age + 46.0 * age * age) * u * (0.6 + 0.8 * dice[1])];
+    let at =
+        [from[0] + (dice[0] - 0.5) * 26.0 * u * k.sqrt(), from[1] + (14.0 * age + 46.0 * age * age) * u * (0.6 + 0.8 * dice[1])];
     f.disc(at, (0.6 + 0.8 * dice[1]) * u, 0.4, color, 0.75 * (age * 14.0).min(1.0) * (1.0 - k));
 }
 
@@ -269,7 +285,8 @@ impl Formula {
             let k = ((k - delay) / (1.0 - delay)).clamp(0.0, 1.0);
             let a = (PI * k).sin() * (1.0 - k * 0.4);
             let r = (0.7 + 1.1 * dice(8) * dice(8)) * s;
-            let p = [at[0] + (dice(9) - 0.5) * 30.0 * s * k, at[1] - (12.0 + 30.0 * dice(10)) * s * ease_out(k) + 20.0 * s * k * k];
+            let p =
+                [at[0] + (dice(9) - 0.5) * 30.0 * s * k, at[1] - (12.0 + 30.0 * dice(10)) * s * ease_out(k) + 20.0 * s * k * k];
             f.disc(p, r, 0.35, INK, 0.85 * a);
             if r > 1.3 * u {
                 f.glow(p, r * 4.5, self.tint, 0.4 * a);

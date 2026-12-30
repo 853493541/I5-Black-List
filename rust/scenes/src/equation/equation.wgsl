@@ -52,7 +52,8 @@ fn board(p: vec2<f32>) -> vec4<f32> {
 fn board_soft(p: vec2<f32>) -> vec4<f32> {
     let q = p - 0.5;
     let f = fract(q);
-    return mix(mix(board(q), board(q + vec2(1.0, 0.0)), f.x), mix(board(q + vec2(0.0, 1.0)), board(q + vec2(1.0, 1.0)), f.x), f.y);
+    let top = mix(board(q), board(q + vec2(1.0, 0.0)), f.x);
+    return mix(top, mix(board(q + vec2(0.0, 1.0)), board(q + 1.0), f.x), f.y);
 }
 
 fn box_dist(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> f32 {
@@ -60,10 +61,11 @@ fn box_dist(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> f32 {
     return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
 }
 
-// 0 over the twelve names and pictures, 1 a little way from them.
+// 0 over the twelve names and pictures and over the title, 1 a little way from them.
 fn beside(p: vec2<f32>) -> f32 {
     let d = box_dist(p, vec2(0.136, 0.297) * g.size.xy, vec2(0.9365, 0.82) * g.size.xy);
-    return smoothstep(0.0, 30.0 * g.size.z, d);
+    let title = box_dist(p, vec2(0.395, 0.07) * g.size.xy, vec2(0.668, 0.31) * g.size.xy);
+    return smoothstep(0.0, 30.0 * g.size.z, min(d, title));
 }
 
 // 0 inside the button's gap.
