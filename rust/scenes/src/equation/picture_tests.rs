@@ -164,6 +164,55 @@ fn it_is_brightest_at_the_climax_and_gone_at_the_end() {
     }
 }
 
+/// What the scene adds to the old wash without its drawings (paper, light, haze), as means
+/// over 26 px blocks of a 1920x1080 frame.
+fn extras(rig: &Rig, old: &[f64], t: f64, play: Play) -> Vec<f64> {
+    let mut frame = rig.scene.paint(t, play);
+    frame.prims.retain(|p| p.kind[0] == LIGHT || p.kind[0] == HAZE);
+    rig.gpu.render(&frame);
+    let light: Vec<f64> = rig.gpu.read().chunks(4).map(|p| p[..3].iter().map(|&v| f64::from(v)).sum::<f64>() / 3.0).collect();
+    blocks(&light).iter().zip(old).map(|(new, old)| new - old * play_times::paper(t)).collect()
+}
+
+fn blocks(light: &[f64]) -> Vec<f64> {
+    let mut out = vec![0.0; 73 * 41];
+    for (i, v) in light.iter().enumerate().filter(|(i, _)| i % 1920 < 73 * 26 && i / 1920 < 41 * 26) {
+        out[i / 1920 / 26 * 73 + i % 1920 / 26] += v / 676.0;
+    }
+    out
+}
+
+#[test]
+fn no_edge_shows_where_the_light_and_haze_stop() {
+    let Some(rig) = Rig::clear(1920, 1080) else { return };
+    let wash = |i: usize| old_wash((i % 1920) as f64 + 0.5, (i / 1920) as f64 + 0.5)[..3].iter().sum::<f64>() * 85.0;
+    let old = blocks(&(0..1920 * 1080).map(wash).collect::<Vec<_>>());
+    let gap = rig.scene.gap;
+    for seed in [0, 7, 42] {
+        for t in [1.5, CLIMAX] {
+            let e = extras(&rig, &old, t, Play { seed, ..STILL });
+            // Across every row and column of blocks, five of them side by side, so the sheet's own grain evens out.
+            for (across, along) in [(1usize, 73usize), (73, 1)] {
+                for (x, y) in (1..72).flat_map(|x| (1..40).map(move |y| (x, y))) {
+                    let i = y * 73 + x;
+                    let end = if along == 1 { x + 4 < 72 } else { y + 4 < 40 };
+                    // The hole over the button always had its own soft edge; the heart covers the middle of its light.
+                    let [px, py] = [x as f64 * 26.0 + 13.0, y as f64 * 26.0 + 13.0];
+                    let hole = px + 180.0 > gap[0] && px - 80.0 < gap[0] + gap[2] && py + 180.0 > gap[1];
+                    let heart = (px - rig.scene.heart.middle[0]).abs() < 170.0 && py < 250.0;
+                    if !end || hole || heart {
+                        continue;
+                    }
+                    // How far the slope turns within a block: a soft fade hardly, an edge by its whole height.
+                    let turn =
+                        (0..5).map(|k| i + k * along).map(|i| e[i + across] - 2.0 * e[i] + e[i - across]).sum::<f64>() / 5.0;
+                    assert!(turn.abs() < 10.0, "seed {seed} at {t} s: the light turns by {turn:.1}/255 at {px}, {py}");
+                }
+            }
+        }
+    }
+}
+
 /// The largest change of any 40x40 block's mean from one 33 ms frame to the next.
 fn largest_jump(rig: &Rig, play: Play) -> (f64, f64) {
     let h = rig.lobby.len() / 4 / rig.w;
@@ -230,4 +279,20 @@ fn other_screens_draw_it_too() {
     let Ok(fonts) = Fonts::load() else { return };
     let big = Equation::sample(3840.0, 2160.0, &fonts).atlas;
     assert!(big.width <= 2048 && big.height <= 2048, "{}x{}", big.width, big.height);
+}
+
+#[test]
+fn the_readout_is_gone_before_the_climax() {
+    let Ok(fonts) = Fonts::load() else { return };
+    let scene = Equation::sample(1920.0, 1080.0, &fonts);
+    let [x, y, w, h] = scene.readout.name.bbox;
+    for play in plays() {
+        let near = |p: &prim::Prim| {
+            let [px, py] = [f64::from(p.bbox[0] + p.bbox[2]) / 2.0, f64::from(p.bbox[1] + p.bbox[3]) / 2.0];
+            p.kind[0] == prim::WRITE && px > x && px < x + w * 4.0 && py > y - h && py < y + 2.0 * h
+        };
+        assert!(scene.paint(3.0, play).prims.iter().any(near), "{play:?}: t = is there while the heart is traced");
+        assert!(!scene.paint(3.75, play).prims.iter().any(near), "{play:?}: t = is still there");
+        assert!(times(play.seed)[NAME].3 < 3.75, "{play:?}: its dust is still there");
+    }
 }

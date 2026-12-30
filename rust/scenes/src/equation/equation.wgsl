@@ -68,6 +68,16 @@ fn beside(p: vec2<f32>) -> f32 {
     return smoothstep(0.0, 30.0 * g.size.z, min(d, title));
 }
 
+// The same for what only hangs in the air or on the sheet (light, haze, wear): it fades out so far from the names, the
+// title and the button that no edge shows where it stops.
+fn room(p: vec2<f32>) -> f32 {
+    let far = 118.0 * g.size.z;
+    let names = box_dist(p, vec2(0.136, 0.297) * g.size.xy, vec2(0.9365, 0.82) * g.size.xy);
+    let title = box_dist(p, vec2(0.395, 0.07) * g.size.xy, vec2(0.668, 0.31) * g.size.xy);
+    let button = box_dist(p, g.gap.xy, g.gap.xy + g.gap.zw);
+    return smoothstep(0.0, far, names) * smoothstep(0.0, far, title) * smoothstep(0.0, far, button);
+}
+
 // 0 inside the button's gap.
 fn outside_gap(p: vec2<f32>) -> f32 {
     return smoothstep(0.0, 14.0 * g.size.z, box_dist(p, g.gap.xy, g.gap.xy + g.gap.zw));

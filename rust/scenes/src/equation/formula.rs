@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 
 use super::atlas::{Atlas, Tile};
 use super::light::{blur, Image};
-use super::play_times::{hand, roll, smooth, some, CRUMBLE};
+use super::play_times::{hand, roll, smooth, some};
 use super::prim::{Frame, WRITE};
 use super::text::{Fonts, Shape};
 use super::INK;
@@ -241,13 +241,21 @@ pub fn fall(f: &mut Frame, from: Pt, age: f64, u: f64, dice: [f64; 2], color: &s
 }
 
 impl Formula {
-    /// Drawn from `start` to `end`, crumbling from `leaves`; `index` tells one formula's dice from another's.
-    pub fn paint(&self, f: &mut Frame, t: f64, u: f64, play: Play, index: usize, (start, end, leaves): (f64, f64, f64)) {
+    /// Drawn from `start` to `end`, crumbling from `leaves` until `over`; `index` tells one formula's dice from another's.
+    pub fn paint(
+        &self,
+        f: &mut Frame,
+        t: f64,
+        u: f64,
+        play: Play,
+        index: usize,
+        (start, end, leaves, over): (f64, f64, f64, f64),
+    ) {
         let write = win(t, start, end);
         if write <= 0.0 {
             return;
         }
-        let gone = smooth(win(t, leaves, leaves + CRUMBLE));
+        let gone = smooth(win(t, leaves, over));
         let (r, b) = (self.lit.rect, self.bbox);
         let feather = 22.0 * u;
         let front = |t: f64| r[0] + (r[2] + feather) * hand(win(t, start, end));
@@ -273,20 +281,28 @@ impl Formula {
             }
         }
         if gone > 0.0 {
-            self.crumble(f, win(t, leaves, leaves + CRUMBLE), u, play, index);
+            self.crumble(f, win(t, leaves, over), u, play, index);
         }
     }
 
     fn crumble(&self, f: &mut Frame, k: f64, u: f64, play: Play, index: usize) {
         let s = self.px / 26.0;
-        for (i, at) in self.specks.iter().take(some(play, SPECKS)).enumerate() {
+        let b = self.bbox;
+        // A short formula sheds fewer, so they never make a block.
+        let count = SPECKS.min((b[2] / self.px * 9.0) as usize);
+        for (i, at) in self.specks.iter().take(some(play, count)).enumerate() {
+            // Outward from the middle.
+            let out = [(at[0] - b[0]) / b[2] - 0.5, (at[1] - b[1]) / b[3] - 0.5]
+                .map(|v| v * (20.0 + 50.0 * roll(play.seed, index * 40 + i, 12)) * s);
             let dice = |ask: u32| roll(play.seed, index * 40 + i, ask);
             let delay = 0.4 * dice(7);
             let k = ((k - delay) / (1.0 - delay)).clamp(0.0, 1.0);
             let a = (PI * k).sin() * (1.0 - k * 0.4);
             let r = (0.7 + 1.1 * dice(8) * dice(8)) * s;
-            let p =
-                [at[0] + (dice(9) - 0.5) * 30.0 * s * k, at[1] - (12.0 + 30.0 * dice(10)) * s * ease_out(k) + 20.0 * s * k * k];
+            let p = [
+                at[0] + out[0] * ease_out(k) + (dice(9) - 0.5) * 24.0 * s * k,
+                at[1] + out[1] * ease_out(k) - (12.0 + 30.0 * dice(10)) * s * ease_out(k) + 20.0 * s * k * k,
+            ];
             f.disc(p, r, 0.35, INK, 0.85 * a);
             if r > 1.3 * u {
                 f.glow(p, r * 4.5, self.tint, 0.4 * a);

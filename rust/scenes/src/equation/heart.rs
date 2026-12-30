@@ -313,7 +313,7 @@ impl Readout {
     }
 
     pub fn paint(&self, f: &mut Frame, t: f64, value: f64) {
-        let a = ease_out(win(t, 0.55, 0.8)) * (1.0 - smooth(win(t, LAP.1 + 0.02, LAP.1 + 0.42)));
+        let a = ease_out(win(t, 0.55, 0.8)) * (1.0 - smooth(win(t, LAP.1, LAP.1 + 0.3)));
         if a <= 0.0 {
             return;
         }

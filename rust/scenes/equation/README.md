@@ -16,7 +16,8 @@ wgpu, every pixel shaded in WGSL. It began as a copy of the Python scene and is 
 - `formula.rs`, `plate.rs`, `sketch.rs`, `heart.rs`: the pictures made once into the atlas: letters with their glow and smear; the
   drawings as "how far from the line, when the nib gets here"; the heart's glass as slope, height and distance out.
 - `paper.wgsl` draws the paper once, `equation.wgsl` lays it over the lobby, `shapes.wgsl` draws the rest.
-- `beside` and `outside_gap` in `equation.wgsl` keep everything off the twelve players and the button.
+- `beside` and `outside_gap` in `equation.wgsl` keep the drawings off the twelve players, the title and the button; `room`
+  fades light, haze, wear and dust out long before them, so no edge shows.
 - `Level::Light`: no haze, no light on the paper, half the dust and symbols.
 
 Letters: Cambria Math and KaiTi on Windows, FreeSerif and WenQuanYi Zen Hei here (`text.rs`, placed as Qt places them).

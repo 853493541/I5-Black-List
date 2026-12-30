@@ -40,7 +40,7 @@ fn fs_paper(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = pos.xy;
     let size = g.size.xy;
     let u = g.size.z;
-    let free = beside(p);
+    let free = room(p);
     let fine = board(p);
     let slow = board_soft(p * 0.31 / u + vec2(40.0, 90.0)).y;
     let broad = board_soft(p * 0.11 / u + vec2(170.0, 15.0)).y;

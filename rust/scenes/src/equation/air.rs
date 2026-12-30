@@ -73,6 +73,18 @@ pub fn drift(e: &Equation, f: &mut Frame, t: f64, play: Play) {
     }
 }
 
+/// How far a fleck is let near the names, the title and the button: the shader's `room`.
+fn room(e: &Equation, p: Pt) -> f64 {
+    let (w, h, gap) = (e.width, e.height, e.gap);
+    let boxes = [
+        [0.136 * w, 0.297 * h, 0.9365 * w, 0.82 * h],
+        [0.395 * w, 0.07 * h, 0.668 * w, 0.31 * h],
+        [gap[0], gap[1], gap[0] + gap[2], gap[1] + gap[3]],
+    ];
+    let away = |b: [f64; 4]| (b[0] - p[0]).max(p[0] - b[2]).max(0.0).hypot((b[1] - p[1]).max(p[1] - b[3]).max(0.0));
+    boxes.into_iter().map(|b| smooth(away(b) / (118.0 * e.u))).product()
+}
+
 /// Fine dust drifting down the sides and through the heart's light, brighter the more light it is in.
 pub fn dust(e: &Equation, f: &mut Frame, t: f64, play: Play) {
     let (u, (w, h)) = (e.u, (e.width, e.height));
@@ -97,7 +109,7 @@ pub fn dust(e: &Equation, f: &mut Frame, t: f64, play: Play) {
             (0.55 + 0.85 * dice(8) * dice(8)) * u,
             0.5,
             if i % 4 > 1 { "#ffe3ec" } else { INK },
-            (bright * twinkle * there).min(0.95),
+            (bright * twinkle * there * room(e, p)).min(0.95),
         );
     }
     if play.level == Level::Light {
@@ -109,6 +121,6 @@ pub fn dust(e: &Equation, f: &mut Frame, t: f64, play: Play) {
         let x = if i % 3 == 0 { 0.012 + 0.1 * dice(1) } else { 0.83 + 0.16 * dice(1) } * w;
         let y = if i % 3 == 0 { h * (0.1 + 0.8 * dice(2)) } else { h * (0.02 + 0.25 * dice(2)) };
         let p = [x - 16.0 * u * t, y + (12.0 + 16.0 * dice(3)) * u * t];
-        f.disc(p, (4.0 + 6.0 * dice(4)) * u, 0.75, "#ffd9e6", (0.05 + 0.3 * light(p)) * there);
+        f.disc(p, (4.0 + 6.0 * dice(4)) * u, 0.75, "#ffd9e6", (0.05 + 0.3 * light(p)) * there * room(e, p));
     }
 }

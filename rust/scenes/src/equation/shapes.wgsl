@@ -79,7 +79,10 @@ fn formula(in: Out, p: vec2<f32>) -> vec4<f32> {
     var ink = mix(mix(INK, in.c1.rgb, m.g / max(letter, 1e-3)), in.c0.rgb, 0.12);
     ink = mix(ink, vec3(1.0, 0.95, 0.96), clamp(0.5 * warm + 0.6 * fresh, 0.0, 0.8));
     let gone = 1.0 - in.s2.z;
-    let glow = in.c0.rgb * m.b * (0.72 + 0.5 * fresh + 0.55 * warm) * gone * in.c1.a;
+    // The glow is gone by the picture's own edge.
+    let rim = clamp(min(min(p.x - in.s0.x, in.s0.x + in.s0.z - p.x), min(p.y - in.s0.y, in.s0.y + in.s0.w - p.y))
+        / (7.0 * g.size.z), 0.0, 1.0);
+    let glow = in.c0.rgb * rim * m.b * (0.72 + 0.5 * fresh + 0.55 * warm) * gone * in.c1.a;
     let smear = INK * m.a * (0.1 + 0.16 * b.w) * gone * (0.4 + 0.7 * b.y) * smoothstep(0.0, 40.0 * g.size.z, in.s0.x
         + in.s0.z - p.x);
     let dust = smoothstep(0.5, 0.95, b.x) * smoothstep(0.1, 0.8, m.b) * 0.42;
@@ -154,9 +157,10 @@ fn glass(in: Out, p: vec2<f32>) -> vec4<f32> {
     all = vec4(all.rgb, 1.0) * full * max(body, max(all.r, max(all.g, all.b)) * 0.8);
     // Its glow on what is round it, and one ripple in chalk.
     let away = max(out - 1.0, 0.0);
+    let soft = room(p);
     let halo = (exp(-away * 9.0) * 0.5 + exp(-away * 3.2) * 0.22) * (1.0 - edge) * smoothstep(1.58, 1.25, out)
-        * (0.08 + power) * (1.0 - in.s2.y) * smoothstep(0.6, 1.0, in.s2.x);
-    let ring = exp(-pow((out - in.s2.z) / 0.026, 2.0)) * (1.0 - edge) * in.s2.w * (1.0 - 0.6 * b.x);
+        * soft * (0.08 + power) * (1.0 - in.s2.y) * smoothstep(0.6, 1.0, in.s2.x);
+    let ring = exp(-pow((out - in.s2.z) / 0.026, 2.0)) * (1.0 - edge) * in.s2.w * (1.0 - 0.6 * b.x) * soft;
     return on(all, shine(mix(ROSE, PINK, 0.45) * halo + vec3(1.0, 0.85, 0.91) * ring)) * in.c0.a;
 }
 
@@ -169,7 +173,7 @@ fn light(in: Out, p: vec2<f32>) -> vec4<f32> {
     let d = abs(p - round(p / step) * step);
     let rule = clamp(1.0 - min(d.x, d.y), 0.0, 1.0);
     let sheet = 0.5 + 0.4 * b.y + 0.3 * b.x + 0.2 * b.z + 0.7 * rule;
-    return shine(in.c0.rgb * in.c0.a * far * far * sheet);
+    return shine(in.c0.rgb * in.c0.a * far * far * sheet * room(p));
 }
 
 // Chalk dust hanging near the window's sides, in two sheets that drift past each other.
@@ -179,7 +183,7 @@ fn haze(in: Out, p: vec2<f32>) -> vec4<f32> {
     let edge = clamp(1.0 - min(p.x / in.s0.x, (g.size.x - p.x) / (0.48 * in.s0.x)), 0.0, 1.0);
     let a = board_soft(p * vec2(0.17, 0.24) / u + vec2(t * 5.0, t * -3.0) + g.grain.zw).y;
     let b = board_soft(p * vec2(0.33, 0.46) / u + vec2(t * -7.0, t * -6.0)).y;
-    return shine(in.c0.rgb * in.c0.a * smoothstep(0.25, 1.1, a + 0.5 * b) * edge * (2.0 - edge));
+    return shine(in.c0.rgb * in.c0.a * smoothstep(0.25, 1.1, a + 0.5 * b) * edge * (2.0 - edge) * room(p));
 }
 
 @fragment

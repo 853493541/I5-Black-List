@@ -130,7 +130,7 @@ impl Polar {
 pub fn spiral(rect: Rect, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Sketch {
     let squares = squares(rect);
     let n = squares.len();
-    let mut plate = Plate::new([rect[0] - 6.0 * u, rect[1] - 14.0 * u, rect[2] + 16.0 * u, rect[3] + 20.0 * u], u);
+    let mut plate = Plate::new([rect[0] - 14.0 * u, rect[1] - 14.0 * u, rect[2] + 28.0 * u, rect[3] + 28.0 * u], u);
     let mut line = Vec::new();
     // The hand takes longer over the larger quarters.
     let pace = |step: usize| (1.3f64.powi(step as i32) - 1.0) / (1.3f64.powi(n as i32) - 1.0);

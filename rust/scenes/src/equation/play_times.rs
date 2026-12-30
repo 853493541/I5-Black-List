@@ -37,8 +37,9 @@ pub fn hand(k: f64) -> f64 {
     0.45 * k.clamp(0.0, 1.0) + 0.55 * smooth(k)
 }
 
-/// Each formula's first and last stroke, and when it starts to crumble.
-pub fn times(seed: u32) -> [(f64, f64, f64); FORMULAS] {
+/// Each formula's first and last stroke, and when it starts to crumble and is gone.
+/// The readout's name goes as its lap ends, before the climax.
+pub fn times(seed: u32) -> [(f64, f64, f64, f64); FORMULAS] {
     // The brace, x(t), y(t), Euler, Gauss, the cardioid's, the golden ratio's, the limit, t =.
     let mut out =
         [(0.3, 0.5), (0.42, 0.95), (0.82, 1.6), (1.0, 1.55), (1.6, 2.25), (0.85, 1.4), (1.8, 2.35), (2.35, 3.0), (0.45, 0.72)];
@@ -53,9 +54,10 @@ pub fn times(seed: u32) -> [(f64, f64, f64); FORMULAS] {
     let mut at = 0;
     out.map(|(start, end)| {
         let nudge = (roll(seed, at, 2) - 0.5) * 0.14;
-        let leaves = if at == NAME { LAP.1 } else { 4.12 + 0.25 * roll(seed, at, 3) };
+        let leaves = if at == NAME { LAP.1 - 0.14 } else { 4.12 + 0.25 * roll(seed, at, 3) };
+        let gone = leaves + if at == NAME { 0.42 } else { CRUMBLE };
         at += 1;
-        (start + nudge, end + nudge, leaves)
+        (start + nudge, end + nudge, leaves, gone)
     })
 }
 
