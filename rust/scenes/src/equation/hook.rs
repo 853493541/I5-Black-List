@@ -1,6 +1,7 @@
 //! 数学公式's own 嘉宾 marks for the overlay: the button drawn to scale in chalk (extension lines, a ruler with a
 //! pink cursor, dimension lines with arrowheads and a pulse along them), an enamel dial with ∞ and a light running
-//! round it, blueprint paper with { 嘉宾 } on its top edge, a plotted point before each name.
+//! round it, blueprint paper with { 嘉宾 } on its top edge, a plotted point before each name;
+//! now and then a light passes over them (`sheen`).
 
 use std::f64::consts::PI;
 use std::sync::{Arc, OnceLock};
@@ -15,6 +16,10 @@ use super::text::{Fonts, Shape};
 use super::{CHALK, GOLD, INK, PINK, ROSE};
 use crate::draw::ease_in_out;
 use crate::marks_kit::{self as kit, adjusted, col, Ink, Made};
+use sheen::{Passes, Sheen};
+
+#[path = "sheen.rs"]
+pub(crate) mod sheen;
 
 const MARKS_ANIMATED: bool = true;
 /// Room above the card's paper for its { 嘉宾 } heading, which sits on the paper's top edge.
@@ -24,8 +29,19 @@ const PAPER: (&str, &str) = ("#14335c", "#0a1c38");
 
 #[derive(Default)]
 pub struct EquationMarks {
-    made: Made<Vec<Pixmap>>,
+    made: Made<(Vec<Pixmap>, Sheen)>,
     headings: Made<Heading>,
+    /// When the light passes; never without.
+    passes: Option<Passes>,
+}
+
+impl EquationMarks {
+    /// The light over a picture laid at (x, y), when one passes.
+    fn shine(&self, c: &mut Canvas, light: &Sheen, x: f32, y: f32, t: f64) {
+        if let Some(pass) = self.passes.as_ref().and_then(|passes| passes.at(t)) {
+            light.draw(c, f64::from(x), f64::from(y), pass);
+        }
+    }
 }
 
 /// The overlay's look for 方程式; its marks drawn by `EquationMarks`.
@@ -43,7 +59,7 @@ pub fn look() -> Look {
         heart: (PINK, ROSE),
         deep: ROSE,
         deep_glow: (255, 110, 160),
-        marks: Some(Arc::new(EquationMarks::default())),
+        marks: Some(Arc::new(EquationMarks { passes: Some(sheen::PASSES), ..EquationMarks::default() })),
     }
 }
 
@@ -354,9 +370,17 @@ impl MarkHook for EquationMarks {
         let ratio = ratio(c);
         let window = adjusted(cover, -9.0, -9.0, 9.0, 9.0);
         let key = format!("ring {} {} {ratio}", window.w, window.h);
-        let Some(still) = self.made.get(key, || ring_still(window, cover, ratio)) else { return false };
+        let Some(made) = self.made.get(key, || {
+            let still = ring_still(window, cover, ratio)?;
+            let light = sheen::ring(&still[0], cover, ratio);
+            Some((still, light))
+        }) else {
+            return false;
+        };
+        let (still, light) = &*made;
         let s = &still[0];
         kit::lay(c, rect_f(f64::from(window.x), f64::from(window.y), f64::from(s.width()) / ratio, f64::from(s.height()) / ratio), s, 1.0);
+        self.shine(c, light, window.x, window.y, t);
         let (left, top, right, bottom) = (f64::from(cover.x) + 0.5, f64::from(cover.y) + 0.5, f64::from(cover.right()) - 0.5, f64::from(cover.bottom()) - 0.5);
         for (tip, toward) in [
             ((left - 4.5, top + 0.6), (0.0, -1.0)),
@@ -402,9 +426,17 @@ impl MarkHook for EquationMarks {
         let side = f64::from(b.w);
         let window = adjusted(b, -9.0, -9.0, 9.0, 9.0);
         let key = format!("badge {side} {ratio}");
-        let Some(still) = self.made.get(key, || badge_still(window, b, ratio)) else { return false };
+        let Some(made) = self.made.get(key, || {
+            let still = badge_still(window, b, ratio)?;
+            let light = sheen::badge(&still[0], side, ratio);
+            Some((still, light))
+        }) else {
+            return false;
+        };
+        let (still, light) = &*made;
         let s = &still[0];
         kit::lay(c, rect_f(f64::from(window.x), f64::from(window.y), f64::from(s.width()) / ratio, f64::from(s.height()) / ratio), s, 1.0);
+        self.shine(c, light, window.x, window.y, t);
         let curve = lemniscate((f64::from(b.x) + side / 2.0, f64::from(b.y + b.h / 2.0)), side * 0.36, 160);
         if let Some(path) = kit::polyline(&curve, false) {
             for (width, color, alpha) in [(side * 0.06, PINK, 0.85), (side * 0.024, "#ffe3ee", 0.9)] {
@@ -437,15 +469,18 @@ impl MarkHook for EquationMarks {
         let Some(head) = self.headings.get(format!("heading {}", (px * 4.0).round()), || heading(px)) else { return false };
         let gap = head.boxed[2] + 8.0;
         let key = format!("card {} {} {ratio}", rect.w, rect.h);
-        let Some(still) = self.made.get(key, || {
+        let Some(made) = self.made.get(key, || {
             let mut out = card_still(rect, ratio, gap)?;
             out.push(letters(&head, ratio)?);
-            Some(out)
+            let light = sheen::card(&out[0], rect, ratio);
+            Some((out, light))
         }) else {
             return false;
         };
+        let (still, light) = &*made;
         let s = &still[0];
         kit::lay(c, rect_f(f64::from(rect.x), f64::from(rect.y), f64::from(s.width()) / ratio, f64::from(s.height()) / ratio), s, 1.0);
+        self.shine(c, light, rect.x, rect.y, t);
         let [bx, by, bw, bh] = head.boxed;
         let (ox, oy) = (f64::from(rect.x + rect.w / 2.0) - bw / 2.0 - bx, f64::from(rect.y) + CARD_TOP - (by + bh / 2.0));
         let breathe = 0.75 + 0.25 * (t * 2.0 * PI / 3.6).sin();

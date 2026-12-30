@@ -55,4 +55,8 @@ How the overlay should hand the seats over: per frame, in screen points, the but
 the badge box, and each seat's name rect (card behind it, lead icon of the name height before it, index
 0, 1, ... for feather / maple in turn), with the scene's time t; the scene answers with items in the
 same `paint::Item` form (pictures with transforms, soft dots), drawn after the scene's own frame.
+`../src/lyre/sheen.rs` is the light that passes over the ribbon, the glass card's bevel and the badge's jade and
+gold: from the tune's strong notes (0.90, 2.24 and 4.02 s, 1.3 s each), then every 6 s from 10.02 s on. It is made as
+数学公式's is (`../equation/README.md`, Marks); the still pictures are as before.
+
 Pictures are keyed on (rect size, sharpness), made once, as lyre.py's `_mark` keeps them.

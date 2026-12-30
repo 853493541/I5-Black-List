@@ -1,8 +1,8 @@
 //! 竖琴清风's own marks (ring, badge, card, lead) for the overlay: `marks`'s pictures, made once per size and
-//! sharpness, laid into the overlay's canvas with the soft dots of the ring's shimmer.
+//! sharpness, laid into the overlay's canvas with the soft dots of the ring's shimmer, and the light that passes over
+//! them (`sheen`).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use overlay::canvas::Canvas;
 use overlay::paint::RectF;
@@ -12,13 +12,27 @@ use tiny_skia::{Color, FilterQuality, GradientStop, IntSize, PathBuilder, Pixmap
 use super::img::Pic;
 use super::marks::{badge_art, card_art, lead, ring_art, ring_shimmer};
 use super::{ANEMO, CARD_TOP, LOOK, MARKS_ANIMATED};
+use crate::marks_kit::Made;
+use sheen::{Passes, Sheen};
 
-/// A cached picture: where it goes (points; the ring's reaches past its cover) and its pixels.
-type Art = ([f64; 4], Arc<Pixmap>, Vec<[f64; 2]>, Vec<f64>);
+#[path = "sheen.rs"]
+mod sheen;
+
+/// A cached picture: where it goes (points; the ring's reaches past its cover), its pixels, the ring's run, and the
+/// light over it.
+struct Art {
+    area: [f64; 4],
+    pm: Pixmap,
+    pts: Vec<[f64; 2]>,
+    s: Vec<f64>,
+    sheen: Sheen,
+}
 
 #[derive(Default)]
 pub struct LyreMarks {
-    made: Mutex<HashMap<String, Art>>,
+    made: Made<Art>,
+    /// When the light passes; never without.
+    passes: Option<Passes>,
 }
 
 /// The overlay's look for 竖琴清风; its marks drawn by `LyreMarks`.
@@ -36,7 +50,7 @@ pub fn look() -> Look {
         heart: LOOK.heart,
         deep: LOOK.deep,
         deep_glow: LOOK.deep_glow,
-        marks: Some(Arc::new(LyreMarks::default())),
+        marks: Some(Arc::new(LyreMarks { passes: Some(sheen::PASSES), ..LyreMarks::default() })),
     }
 }
 
@@ -79,13 +93,11 @@ pub fn soft_dot(c: &mut Canvas, x: f64, y: f64, r: f64, color: &str, alpha: f64)
 }
 
 impl LyreMarks {
-    fn art(&self, key: String, make: impl FnOnce() -> ([f64; 4], Pic, Vec<[f64; 2]>, Vec<f64>)) -> Option<Art> {
-        let mut made = self.made.lock().ok()?;
-        if !made.contains_key(&key) {
-            let (area, pic, pts, s) = make();
-            made.insert(key.clone(), (area, Arc::new(pixmap(&pic)?), pts, s));
+    /// The light over a picture laid at (x, y), when one passes.
+    fn shine(&self, c: &mut Canvas, art: &Art, x: f64, y: f64, t: f32) {
+        if let Some(pass) = self.passes.as_ref().and_then(|passes| passes.at(f64::from(t))) {
+            art.sheen.draw(c, x, y, pass);
         }
-        made.get(&key).cloned()
     }
 }
 
@@ -94,9 +106,17 @@ impl MarkHook for LyreMarks {
         let scale = sharpness(c);
         let rect = [f64::from(cover.x), f64::from(cover.y), f64::from(cover.w), f64::from(cover.h)];
         let key = format!("ring {} {} {} {} {scale}", r1(cover.x), r1(cover.y), r1(cover.w), r1(cover.h));
-        let Some((area, pm, pts, s)) = self.art(key, || ring_art(rect, scale)) else { return false };
-        let (opacity, dots) = ring_shimmer(&pts, &s, f64::from(t));
-        lay(c, area, &pm, opacity as f32);
+        let Some(art) = self.made.get(key, || {
+            let (area, pic, pts, s) = ring_art(rect, scale);
+            let pm = pixmap(&pic)?;
+            let sheen = sheen::ring(&pm, area, &pts, &s, scale);
+            Some(Art { area, pm, pts, s, sheen })
+        }) else {
+            return false;
+        };
+        let (opacity, dots) = ring_shimmer(&art.pts, &art.s, f64::from(t));
+        lay(c, art.area, &art.pm, opacity as f32);
+        self.shine(c, &art, art.area[0], art.area[1], t);
         for (x, y, r, color, alpha) in dots {
             soft_dot(c, x, y, r, color, alpha);
         }
@@ -107,21 +127,35 @@ impl MarkHook for LyreMarks {
         let scale = sharpness(c);
         let (w, h) = (f64::from(b.w), f64::from(b.h));
         let key = format!("badge {} {} {scale}", r1(b.w), r1(b.h));
-        let Some((_, pm, _, _)) = self.art(key, || ([0.0; 4], badge_art(w, h, scale), Vec::new(), Vec::new())) else { return false };
+        let Some(art) = self.made.get(key, || {
+            let pm = pixmap(&badge_art(w, h, scale))?;
+            let sheen = sheen::badge(&pm, w, h, scale);
+            Some(Art { area: [0.0; 4], pm, pts: Vec::new(), s: Vec::new(), sheen })
+        }) else {
+            return false;
+        };
         let since = f64::from(t).rem_euclid(3.2);
         let swell = (1.0 - (-since / 0.05).exp()) * (-since * 2.2).exp();
         let (cx, cy) = (f64::from(b.x) + w / 2.0, f64::from(b.y) + h / 2.0);
         soft_dot(c, cx, cy, w.min(h) * 0.375 * 1.35, ANEMO, 0.18 + 0.3 * swell);
-        lay(c, [f64::from(b.x), f64::from(b.y), w, h], &pm, 1.0);
+        lay(c, [f64::from(b.x), f64::from(b.y), w, h], &art.pm, 1.0);
+        self.shine(c, &art, f64::from(b.x), f64::from(b.y), t);
         true
     }
 
-    fn card(&self, c: &mut Canvas, r: RectF, _t: f32) -> bool {
+    fn card(&self, c: &mut Canvas, r: RectF, t: f32) -> bool {
         let scale = sharpness(c);
         let rect = [f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h)];
         let key = format!("card {} {} {scale}", r1(r.w), r1(r.h));
-        let Some((_, pm, _, _)) = self.art(key, || ([0.0; 4], card_art(rect, scale), Vec::new(), Vec::new())) else { return false };
-        lay(c, rect, &pm, 1.0);
+        let Some(art) = self.made.get(key, || {
+            let pm = pixmap(&card_art(rect, scale))?;
+            let sheen = sheen::card(&pm, rect[2], rect[3], scale);
+            Some(Art { area: [0.0; 4], pm, pts: Vec::new(), s: Vec::new(), sheen })
+        }) else {
+            return false;
+        };
+        lay(c, rect, &art.pm, 1.0);
+        self.shine(c, &art, rect[0], rect[1], t);
         true
     }
 

@@ -6,7 +6,18 @@ Python painter's order. What the Python scene works out once with numpy (the equ
 heart's fill and bloom, the drifting symbols' light) is worked out once on the CPU with the same box
 blurs and glow curve (`light.rs`), packed into one atlas (`atlas.rs`) and laid on every frame, smoothed
 as SmoothPixmapTransform does. Python's random is `pyrand.rs` with seed 23; the heart's Fourier series
-is a plain 64-point DFT. The scene's marks (ring, badge, card) are not ported here.
+is a plain 64-point DFT. The scene's marks are in the section
+below.
+
+## Marks
+
+`hook.rs` draws the ring, badge, card and leads for the overlay; the still parts are made once per size and
+sharpness. `sheen.rs` is the light that passes over them: from the climax (3.9 s, 1.7 s long), then every 6 s from
+9.9 s on (2.2 s long, a little weaker). Each picture's lit pixels are listed once, with how far along the light's way they are
+and how much they catch (the dial's dome, the chalk's brightness, the paper's grain), so a redraw touches only the
+pixels under the light; between passes nothing is added. Under the names it is held to 3 % of their contrast.
+`sheen_checks.rs` holds both this scene's light and 竖琴清风's to that, to the times, to today's area and to no
+jumps; `cost_of_a_redraw` and `shots` in it are ignored tests, for the numbers and the pictures (BLACKLIST_SHOTS).
 
 ## Letters
 
