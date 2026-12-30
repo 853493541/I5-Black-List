@@ -13,6 +13,7 @@ pub mod fluffy;
 pub mod lyre;
 pub mod gpu;
 pub mod ice;
+pub mod play;
 pub mod prim;
 pub mod render;
 pub mod pyrand;

@@ -14,7 +14,7 @@ use crate::geom::Stage;
 /// once per stage.
 ///
 /// Randomness is the scene's own: each seeds `scenes::pyrand::PyRandom` with fixed seeds, so stars and dust sit
-/// in the same places in every play; no seed is passed in.
+/// in the same places in every play. 数学公式 and 竖琴清风 differ a little from play to play (`scenes::play`).
 pub trait Scene {
     /// Its length in seconds.
     fn duration(&self) -> f64;

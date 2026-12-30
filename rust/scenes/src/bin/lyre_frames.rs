@@ -13,6 +13,7 @@ use scenes::lyre::art::Art;
 use scenes::lyre::gpu::Renderer;
 use scenes::lyre::paint::paint;
 use scenes::lyre::{Geo, DURATION};
+use scenes::play::STILL;
 
 const W: u32 = 1920;
 const H: u32 = 1080;
@@ -28,7 +29,7 @@ fn main() -> Result<(), String> {
     let gpu = Renderer::new(W, H, lobby.as_raw(), &art)?;
     println!("adapter: {}", gpu.adapter);
     for t in TIMES {
-        gpu.render(&paint(&art, t));
+        gpu.render(&paint(&art, t, STILL));
         let ours = RgbaImage::from_raw(W, H, gpu.read()).ok_or("short read")?;
         ours.save(dir.join(format!("rust_t{t:.1}.png"))).map_err(|e| e.to_string())?;
         let Ok(theirs) = image::open(dir.join(format!("py_t{t:.1}.png"))) else { continue };
@@ -42,7 +43,7 @@ fn main() -> Result<(), String> {
     let mut t = 0.0;
     while t <= DURATION {
         let start = Instant::now();
-        let frame = paint(&art, t);
+        let frame = paint(&art, t, STILL);
         built.push(start.elapsed().as_secs_f64() * 1000.0);
         gpu.render(&frame);
         spent.push(start.elapsed().as_secs_f64() * 1000.0);

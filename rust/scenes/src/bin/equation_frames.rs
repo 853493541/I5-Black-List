@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use image::RgbaImage;
 use scenes::equation::gpu::Renderer;
+use scenes::play::STILL;
 use scenes::equation::text::Fonts;
 use scenes::equation::{Equation, DURATION};
 
@@ -25,7 +26,7 @@ fn main() -> Result<(), String> {
     println!("adapter: {}", gpu.adapter);
     gpu.set_paper(&scene.paper());
     for t in [0.5, 1.5, 3.0, 4.4] {
-        gpu.render(&scene.paint(t));
+        gpu.render(&scene.paint(t, STILL));
         let ours = RgbaImage::from_raw(W, H, gpu.read()).ok_or("short read")?;
         ours.save(dir.join(format!("rust_t{t:.1}.png"))).map_err(|e| e.to_string())?;
         let theirs = image::open(dir.join(format!("py_t{t:.1}.png"))).map_err(|e| e.to_string())?.to_rgba8();
@@ -38,7 +39,7 @@ fn main() -> Result<(), String> {
     let mut t = 0.0;
     while t <= DURATION {
         let start = Instant::now();
-        let frame = scene.paint(t);
+        let frame = scene.paint(t, STILL);
         built.push(start.elapsed().as_secs_f64() * 1000.0);
         gpu.render(&frame);
         spent.push(start.elapsed().as_secs_f64() * 1000.0);

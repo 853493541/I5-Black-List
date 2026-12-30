@@ -4,7 +4,9 @@
 //! still picture (`Scene::pixels`, `Painter::set_still_pixels`).
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
+use scenes::play::{Turn, STILL};
 use scenes::prim::Frame;
 use scenes::render::{deliver, Chip, Out};
 
@@ -74,23 +76,26 @@ pub fn assets_from(exe: Option<&Path>) -> Option<PathBuf> {
 /// The scene with this key (not stars), its renderer made and its pictures baked; Err when the key is
 /// unknown, or there is no graphics chip, or a font or picture it needs is missing.
 pub fn make_own(key: &str, stage: &Stage) -> Result<Own, String> {
-    build(key, stage, None, scenes::render::open()?, false)
+    build(key, stage, None, scenes::render::open()?, false, Turn::fixed(STILL))
 }
 
 /// The same on the stage's device: `Scene::draw_into` then copies each frame into the window's still
 /// texture on the chip, with no read back.
 pub fn make_own_on(key: &str, stage: &Stage, gpu: &Gpu) -> Result<Own, String> {
     let chip = Chip { device: gpu.device.clone(), queue: gpu.queue.clone(), info: gpu.adapter.get_info() };
-    build(key, stage, None, chip, true)
+    // Smaller than a game's screen is a preview: how it runs says nothing about the next play.
+    let turn = Turn::new(chip.info.device_type == wgpu::DeviceType::Cpu, stage.width * stage.height >= 1e6);
+    build(key, stage, None, chip, true, turn)
 }
 
 /// The same over a lobby picture (RGBA, opaque, the stage's size): a preview, as the 场景管理 tiles and
 /// the parity checks draw it.
 pub fn preview(key: &str, stage: &Stage, lobby: &[u8]) -> Result<Own, String> {
-    build(key, stage, Some(lobby), scenes::render::open()?, false)
+    build(key, stage, Some(lobby), scenes::render::open()?, false, Turn::fixed(STILL))
 }
 
-fn build(key: &str, stage: &Stage, lobby: Option<&[u8]>, chip: Chip, shared: bool) -> Result<Own, String> {
+fn build(key: &str, stage: &Stage, lobby: Option<&[u8]>, chip: Chip, shared: bool, mut turn: Turn) -> Result<Own, String> {
+    let opened = Instant::now();
     let (w, h, gap) = (stage.width, stage.height, stage.gap);
     let (pw, ph) = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
     let empty = vec![0u8; pw as usize * ph as usize * 4];
@@ -146,7 +151,7 @@ fn build(key: &str, stage: &Stage, lobby: Option<&[u8]>, chip: Chip, shared: boo
             let gpu = scenes::equation::gpu::Renderer::on(&chip, pw, ph, clear, &scene.atlas)?;
             gpu.set_paper(&scene.paper());
             Box::new(move |t, out| {
-                gpu.render(&scene.paint(t));
+                gpu.render(&scene.paint(t, turn.at(t, opened.elapsed().as_secs_f64())));
                 let (device, queue, target) = gpu.drawn();
                 deliver(device, queue, target, out);
             })
@@ -185,7 +190,7 @@ fn build(key: &str, stage: &Stage, lobby: Option<&[u8]>, chip: Chip, shared: boo
             let art = Art::new(Geo::new(w, h, gap), 1.0)?;
             let gpu = scenes::lyre::gpu::Renderer::on(&chip, pw, ph, clear, &art)?;
             Box::new(move |t, out| {
-                gpu.render(&scenes::lyre::paint::paint(&art, t));
+                gpu.render(&scenes::lyre::paint::paint(&art, t, turn.at(t, opened.elapsed().as_secs_f64())));
                 let (device, queue, target) = gpu.drawn();
                 deliver(device, queue, target, out);
             })

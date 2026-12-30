@@ -1,3 +1,4 @@
+use crate::play::STILL;
 use super::text::{Fonts, Shape};
 use super::*;
 
@@ -51,9 +52,9 @@ fn lays_out_the_same_every_time() {
     let a = Equation::sample(1920.0, 1080.0, &fonts);
     let b = Equation::sample(1920.0, 1080.0, &fonts);
     assert_eq!(a.atlas.rgba, b.atlas.rgba);
-    assert_eq!(a.paint(2.0).prims.len(), b.paint(2.0).prims.len());
+    assert_eq!(a.paint(2.0, STILL).prims.len(), b.paint(2.0, STILL).prims.len());
     // Before anything: the lobby and the paper at nothing.
-    assert!(a.paint(0.0).prims.len() <= 3);
+    assert!(a.paint(0.0, STILL).prims.len() <= 3);
 }
 
 #[test]
@@ -92,7 +93,7 @@ fn frames_stay_close_to_python() {
     let Ok(gpu) = gpu::Renderer::new(1920, 1080, lobby.to_rgba8().as_raw(), &scene.atlas) else { return };
     gpu.set_paper(&scene.paper());
     for (t, floor) in [(0.5, 44.0), (3.0, 38.5)] {
-        gpu.render(&scene.paint(t));
+        gpu.render(&scene.paint(t, STILL));
         let ours = gpu.read();
         let theirs = image::open(dir.join(format!("py_t{t:.1}.png"))).expect("python frame").to_rgba8();
         let sq: f64 = ours.chunks(4).zip(theirs.as_raw().chunks(4)).map(|(a, b)| (0..3).map(|c| (f64::from(a[c]) - f64::from(b[c])).powi(2)).sum::<f64>()).sum();

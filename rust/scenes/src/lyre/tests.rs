@@ -1,5 +1,6 @@
 //! 竖琴清风's own checks: the timing curves, a sprite, and the whole frame against Python's on the chip.
 
+use crate::play::STILL;
 use super::art::Art;
 use super::gpu::Renderer;
 use super::paint::paint;
@@ -35,7 +36,7 @@ fn frames_match_python() {
     let art = Art::new(Geo::sample(f64::from(w), f64::from(h)), 1.0).expect("pictures");
     let gpu = Renderer::new(w, h, lobby.to_rgba8().as_raw(), &art).expect("renderer");
     for (t, floor) in [(0.5, 42.0), (1.5, 50.0), (3.0, 50.0)] {
-        gpu.render(&paint(&art, t));
+        gpu.render(&paint(&art, t, STILL));
         let ours = gpu.read();
         // Python's frames are not in git: py_frames.py writes them; without them there is nothing to compare.
         let Ok(theirs) = image::open(root.join(format!("lyre/py_t{t:.1}.png"))) else { return };

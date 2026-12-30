@@ -25,6 +25,7 @@ use prim::{stops, Frame, Paint, Place, HOLE};
 use text::{Fonts, Shape};
 
 use crate::draw::{clamp, ease_in, ease_in_out, ease_out, win, Pt};
+use crate::play::Play;
 use crate::pyrand::PyRandom;
 
 pub const DURATION: f64 = 5.0;
@@ -171,7 +172,7 @@ impl Equation {
     }
 
     /// Everything drawn at t seconds, over the lobby (layer 0) and with the paper (layer 1).
-    pub fn paint(&self, t: f64) -> Frame {
+    pub fn paint(&self, t: f64, _play: Play) -> Frame {
         let (width, height, u) = (self.width, self.height, self.u);
         let mut f = Frame::new();
         f.picture(0, [width, height], self.gap, 1.0);

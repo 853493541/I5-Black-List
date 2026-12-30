@@ -2,6 +2,7 @@
 //! transform, its opacity and the clip it is drawn through) and soft dots. Clips (the current and the
 //! strands drawing themselves in) are worked out on the CPU per frame.
 
+use crate::play::Play;
 use super::art::{Art, Laid, FEATHERS, RELEASED, SEEDS, SPRIG, BUDS};
 use super::img::Map;
 use super::raster::{coverage, stroke, Cap, Shape};
@@ -172,7 +173,7 @@ fn tile_clip(art: &Art, n: usize, w: usize, h: usize) -> Map {
     out
 }
 
-pub fn paint(art: &Art, t: f64) -> Frame {
+pub fn paint(art: &Art, t: f64, _play: Play) -> Frame {
     let mut p = P { art, f: Frame::default() };
     let g = art.g;
     let u = g.u;
