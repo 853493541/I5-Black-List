@@ -26,7 +26,7 @@ pub fn shown_share(before: &[u8], after: &[u8], frame: &[u8]) -> Option<f64> {
             changed += 1;
         }
     }
-    (solid >= MIN_SOLID).then(|| changed as f64 / solid as f64)
+    (solid >= MIN_SOLID).then_some(changed as f64 / solid as f64)
 }
 
 /// RGBA and BGRA swapped in place (a swap chain in Rgba8Unorm against GDI's BGRA).

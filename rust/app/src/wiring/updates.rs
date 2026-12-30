@@ -89,6 +89,56 @@ impl UpdateCheck for NetUpdate {
     }
 }
 
+/// What the download of an update says as it goes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Install {
+    /// Bytes got of the whole.
+    Progress(i64, i64),
+    /// Downloaded and laid out in the install folder's update.new: restart into it.
+    Staged,
+    Failed(UpdateError),
+}
+
+/// Downloads `release` into `<data>/updates` and stages it in the release folder, on a thread of its own.
+pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, connect: Connect) -> Receiver<Install> {
+    let (sender, events) = channel();
+    // Already downloaded and not yet restarted into: restart now, with nothing fetched again.
+    if data::update::stage::staged_version(Some(&install_root)) == release.version {
+        let _ = sender.send(Install::Staged);
+        return events;
+    }
+    let _ = std::thread::Builder::new().name("UpdateDownload".into()).spawn(move || {
+        let mut http = connect();
+        let progress_to = sender.clone();
+        let mut progress = move |got: i64, total: i64| {
+            let _ = progress_to.send(Install::Progress(got, total));
+        };
+        let folder = data_root.join("updates");
+        let done = data::update::fetch::download(&release, &folder, Some(&mut progress), http.as_mut(), &data_root).and_then(|zip| {
+            let staged = data::update::stage::stage(&zip, &install_root, &release.version)?;
+            // update.new holds it all now: the zip (up to 100 MB) goes.
+            let _ = std::fs::remove_file(&zip);
+            Ok(staged)
+        });
+        let _ = sender.send(match done {
+            Ok(_) => Install::Staged,
+            Err(error) => Install::Failed(error),
+        });
+    });
+    events
+}
+
+/// Starts the launcher, which waits for this app to end, lays the update over and opens it (restart_into_update).
+pub fn restart_into_update(install_root: &std::path::Path, background: bool) -> bool {
+    let Some(launcher) = common::names::launcher_in(install_root) else { return false };
+    let mut command = std::process::Command::new(launcher);
+    command.args(["--wait-pid", &std::process::id().to_string()]).current_dir(install_root);
+    if background {
+        command.arg("--background");
+    }
+    command.env_clear().envs(common::paths::child_env()).spawn().is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,54 +251,4 @@ mod tests {
         assert!(update.check(), "done: the next look may start");
         assert_eq!(wait(&mut update), Ok(None));
     }
-}
-
-/// What the download of an update says as it goes.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Install {
-    /// Bytes got of the whole.
-    Progress(i64, i64),
-    /// Downloaded and laid out in the install folder's update.new: restart into it.
-    Staged,
-    Failed(UpdateError),
-}
-
-/// Downloads `release` into `<data>/updates` and stages it in the release folder, on a thread of its own.
-pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, connect: Connect) -> Receiver<Install> {
-    let (sender, events) = channel();
-    // Already downloaded and not yet restarted into: restart now, with nothing fetched again.
-    if data::update::stage::staged_version(Some(&install_root)) == release.version {
-        let _ = sender.send(Install::Staged);
-        return events;
-    }
-    let _ = std::thread::Builder::new().name("UpdateDownload".into()).spawn(move || {
-        let mut http = connect();
-        let progress_to = sender.clone();
-        let mut progress = move |got: i64, total: i64| {
-            let _ = progress_to.send(Install::Progress(got, total));
-        };
-        let folder = data_root.join("updates");
-        let done = data::update::fetch::download(&release, &folder, Some(&mut progress), http.as_mut(), &data_root).and_then(|zip| {
-            let staged = data::update::stage::stage(&zip, &install_root, &release.version)?;
-            // update.new holds it all now: the zip (up to 100 MB) goes.
-            let _ = std::fs::remove_file(&zip);
-            Ok(staged)
-        });
-        let _ = sender.send(match done {
-            Ok(_) => Install::Staged,
-            Err(error) => Install::Failed(error),
-        });
-    });
-    events
-}
-
-/// Starts the launcher, which waits for this app to end, lays the update over and opens it (restart_into_update).
-pub fn restart_into_update(install_root: &std::path::Path, background: bool) -> bool {
-    let Some(launcher) = common::names::launcher_in(install_root) else { return false };
-    let mut command = std::process::Command::new(launcher);
-    command.args(["--wait-pid", &std::process::id().to_string()]).current_dir(install_root);
-    if background {
-        command.arg("--background");
-    }
-    command.env_clear().envs(common::paths::child_env()).spawn().is_ok()
 }
