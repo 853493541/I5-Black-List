@@ -11,7 +11,7 @@ ASKS.md beside it: that list is what "done" means; report against it.
 - c58d659 (批量导入 and the marks' light): Windows 840 passed, 0 failed (run 52677287030). Two reds, see section 6.
 - Test copy for the user: `12月 2.0 测试2`, built from 9b59062 (artifact 18195458817 of run 52639043157, gone on 2027-01-13).
   It has none of this session's work. The next one is `测试3` (`build_label!` in `rust/app/src/preview.rs`).
-- Agents running: seven fixers and the strange-input tester, told at 05:00 UTC to commit and hand back (section 3).
+- Agents running: seven fixers, told at 05:00 UTC to commit and hand back (section 3).
 
 ## 2. Asks
 
@@ -32,9 +32,10 @@ See ASKS.md. 10 asks: 6 done, 2 standing rules (B5, B7), 2 open (B8, B9).
 | Layout and contrast | B9 | building | local `fix/looks` |
 | List keys and dragging, right-click menus, column widths | B9 | building | local `fix/lists-keys-menus` |
 | Failed saves, 清空数据's result, update and rollback | B9 | building | local `fix/data-safety` |
-| Strange input thrown at the app | B9 | building | read-only, report only |
+| Strange input thrown at the app | B9 | done, 11 findings, none fixed | `refs/bugs_strange_input.md` |
 
-"Local" branches exist only in this session's container and are lost with it.
+"Local" branches exist only in this session's container and are lost with it. `refs/unfinished/<name>.patch` is each one
+as it stood at 05:20 UTC, against 675c2bb, not all of it built or tested; delete that folder once they are merged.
 
 ## 4. Waiting on
 
@@ -43,13 +44,16 @@ See ASKS.md. 10 asks: 6 done, 2 standing rules (B5, B7), 2 open (B8, B9).
 
 ## 5. Next steps
 
-1. Merge the fixers' branches by cherry-pick. They overlap in `ui_app.rs`, `ui_wiring.rs`, `main.rs`, `list/page.slint`,
+1. Fix the strange-input findings, the two that close the app first: a cut-short webm and an 8-bit WAV from a pipe
+   (`rust/sound/src/decode.rs:20`, `wav.rs:43`). Finding 3 (a stranger whose name starts the same is marked) is on purpose
+   since v1.0.1: leave it.
+2. Merge the fixers' branches by cherry-pick. They overlap in `ui_app.rs`, `ui_wiring.rs`, `main.rs`, `list/page.slint`,
    `guests/page.slint` and `batch.slint`. Fix again from `refs/bugs_*.md` whatever did not make it.
-2. Look at every changed picture; show the user the old and new wording, 使用声明 first.
-3. Run the whole suite once on the merged code, plus clippy (Linux, and the Windows target with 1.101).
-4. Redraw the posters `blacklist_detect/assets/posters/{equation,lyre}.jpg`: they still show the old scenes, and
+3. Look at every changed picture; show the user the old and new wording, 使用声明 first.
+4. Run the whole suite once on the merged code, plus clippy (Linux, and the Windows target with 1.101).
+5. Redraw the posters `blacklist_detect/assets/posters/{equation,lyre}.jpg`: they still show the old scenes, and
    `build/theme_posters.py` draws the Python ones.
-5. Label 测试3, push, then dispatch `rust-preview` and `rust-input`, `upgrade-check` with the `rust` run's id, and
+6. Label 测试3, push, then dispatch `rust-preview` and `rust-input`, `upgrade-check` with the `rust` run's id, and
    `win10-check` with both of theirs. Send the user the link and the ten steps.
 
 ## 6. New facts not yet in a doc

@@ -1,0 +1,1750 @@
+diff --git a/rust/app/src/corner_port.rs b/rust/app/src/corner_port.rs
+index 4214d67..5a530bb 100644
+--- a/rust/app/src/corner_port.rs
++++ b/rust/app/src/corner_port.rs
+@@ -6,8 +6,9 @@ use crate::notices::queue::{CornerNotice, Measure};
+ use crate::notices::view::fill_notice;
+ use crate::NoticeWindow;
+ use app::wiring::stubs::{CheckResult, Notice, NoticeKind, SeatMark};
++use slint::winit_030::winit::window::WindowAttributes;
+ use slint::ComponentHandle;
+-use std::cell::RefCell;
++use std::cell::{Cell, RefCell};
+ use std::rc::Rc;
+ use std::time::Instant;
+ 
+@@ -67,6 +68,8 @@ fn point_for(kind: &NoticeKind, press: Option<(i32, i32)>, button: Option<(i32,
+ pub struct CornerPort {
+     queue: CornerNotice,
+     windows: Vec<NoticeWindow>,
++    /// Which of them float since they were shown: a window shown the first time has no handle until the next turn.
++    floating: Vec<bool>,
+     measurer: Option<Measurer>,
+     started: Instant,
+     /// The 黑名单 players (name, tags) and 嘉宾 of the result about to be shown.
+@@ -81,10 +84,14 @@ pub struct CornerPort {
+ }
+ 
+ impl CornerPort {
++    /// Made before the app's first window: the cards' windows need Slint set up for them.
+     pub fn new() -> CornerPort {
++        // Set up already (tests, screenshots): those have no real windows to keep from the focus.
++        let _ = slint::BackendSelector::new().with_winit_window_attributes_hook(attributes).select();
+         CornerPort {
+             queue: CornerNotice::new(),
+             windows: Vec::new(),
++            floating: Vec::new(),
+             measurer: None,
+             started: Instant::now(),
+             people: Default::default(),
+@@ -121,18 +128,19 @@ impl CornerPort {
+     fn draw(&mut self) {
+         let cards = self.queue.cards().to_vec();
+         while self.windows.len() < cards.len() {
+-            match NoticeWindow::new() {
++            match quiet_window() {
+                 Ok(window) => {
+                     let clicks = self.pointer.clone();
+                     window.on_clicked(move || clicks.borrow_mut().push(Pointer::Click));
+                     let hovers = self.pointer.clone();
+                     window.on_hovered(move |inside| hovers.borrow_mut().push(Pointer::Hover(inside)));
+                     self.windows.push(window);
++                    self.floating.push(false);
+                 }
+                 Err(_) => return,
+             }
+         }
+-        for (index, window) in self.windows.iter().enumerate() {
++        for ((index, window), floating) in self.windows.iter().enumerate().zip(&mut self.floating) {
+             match cards.get(index).filter(|card| card.visible) {
+                 Some(card) => {
+                     fill_notice(window, &card.message, card.left, card.spin);
+@@ -141,14 +149,15 @@ impl CornerPort {
+                         Some(screen) => window.window().set_position(screen.place(card.pos)),
+                         None => window.window().set_position(slint::LogicalPosition::new(card.pos.0 as f32, card.pos.1 as f32)),
+                     }
+-                    let fresh = !window.window().is_visible();
+                     let _ = window.show();
+-                    if fresh {
+-                        float(window);
++                    if !*floating {
++                        *floating = float(window);
+                     }
+                 }
+                 None => {
+                     let _ = window.hide();
++                    // winit writes the window's style anew each time it is shown or hidden.
++                    *floating = false;
+                 }
+             }
+         }
+@@ -171,7 +180,7 @@ impl Notice for CornerPort {
+ 
+     fn show(&mut self, kind: NoticeKind) {
+         if self.measurer.is_none() {
+-            self.measurer = NoticeWindow::new().ok().map(Measurer);
++            self.measurer = quiet_window().ok().map(Measurer);
+         }
+         let Some(measure) = self.measurer.take() else { return };
+         let now = self.now();
+@@ -205,19 +214,47 @@ impl Notice for CornerPort {
+     }
+ }
+ 
+-/// Topmost, never taking the focus, out of the taskbar.
++thread_local! {
++    /// The window being made is a card's.
++    static QUIET: Cell<bool> = const { Cell::new(false) };
++}
++
++/// A card's window, which never takes the focus from the game as it is shown.
++fn quiet_window() -> Result<NoticeWindow, slint::PlatformError> {
++    QUIET.set(true);
++    let made = NoticeWindow::new();
++    if let Ok(window) = &made {
++        // Its real window is asked for here at the latest.
++        let _ = window.window();
++    }
++    QUIET.set(false);
++    made
++}
++
++/// What winit makes a window with: a card's not active, so winit shows it with SW_SHOWNOACTIVATE, the first time and
++/// each later one (0.30.13, WindowFlags::apply_diff: a plain window is shown with SW_SHOW, which takes the front).
++fn attributes(made: WindowAttributes) -> WindowAttributes {
++    if !QUIET.get() {
++        return made;
++    }
++    #[cfg(windows)]
++    let made = slint::winit_030::winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(made, true);
++    made.with_active(false)
++}
++
++/// Topmost, never taking the focus when clicked either, out of the taskbar. False: its real window is not made yet.
+ #[cfg(windows)]
+-fn float(window: &NoticeWindow) {
++fn float(window: &NoticeWindow) -> bool {
+     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+-    if let Ok(handle) = window.window().window_handle().window_handle() {
+-        if let RawWindowHandle::Win32(handle) = handle.as_raw() {
+-            win::float::float_window(handle.hwnd.get());
+-        }
+-    }
++    let handle = window.window().window_handle();
++    let Ok(RawWindowHandle::Win32(handle)) = handle.window_handle().map(|handle| handle.as_raw()) else { return false };
++    win::float::float_window(handle.hwnd.get())
+ }
+ 
+ #[cfg(not(windows))]
+-fn float(_window: &NoticeWindow) {}
++fn float(_window: &NoticeWindow) -> bool {
++    true
++}
+ 
+ /// The screen at a point of the desktop, or the main one when there is no point.
+ #[cfg(windows)]
+@@ -248,6 +285,16 @@ mod tests {
+         assert_eq!(point_for(&NoticeKind::Failed("x".into()), press, None), press);
+     }
+ 
++    #[test]
++    fn only_the_cards_windows_are_made_without_taking_the_focus() {
++        crate::shots::init();
++        assert!(attributes(WindowAttributes::default()).active, "the main window and the dialogs come to the front");
++        QUIET.set(true);
++        assert!(!attributes(WindowAttributes::default()).active);
++        let _ = quiet_window();
++        assert!(!QUIET.get(), "the next window is a plain one again");
++    }
++
+     /// A second screen at 150 % right of a 1920 one: the cards stack in its logical pixels and land on it.
+     #[test]
+     fn the_cards_stand_in_the_corner_of_their_own_screen_at_its_scale() {
+diff --git a/rust/app/src/stream_marks.rs b/rust/app/src/stream_marks.rs
+index 6232f7e..a41c2e1 100644
+--- a/rust/app/src/stream_marks.rs
++++ b/rust/app/src/stream_marks.rs
+@@ -584,8 +584,8 @@ impl Overlay for WithStream {
+         self.screen.checking(button, target);
+         self.checking_mirror();
+     }
+-    fn follow(&mut self) {
+-        self.screen.follow();
++    fn follow(&mut self) -> app::wiring::stubs::Followed {
++        self.screen.follow()
+     }
+     fn show(&mut self, game_rect: Rect, result: &CheckResult, look: Look, target: Target) {
+         if target == Target::Screen {
+diff --git a/rust/app/src/ui_app_scene_music.rs b/rust/app/src/ui_app_scene_music.rs
+index 6577fbd..394fd64 100644
+--- a/rust/app/src/ui_app_scene_music.rs
++++ b/rust/app/src/ui_app_scene_music.rs
+@@ -3,7 +3,8 @@
+ //! (wiring::scene_music). A child of ui_app, so it reaches MainUi's own parts.
+ 
+ use std::cell::{Cell, RefCell};
+-use std::path::{Path, PathBuf};
++use std::path::PathBuf;
++use std::sync::mpsc::{channel, Receiver, TryRecvError};
+ use std::time::Instant;
+ 
+ use app::wiring::scene_music::{self, with_music, MusicPort, Preview, ScenePlay, Trimming};
+@@ -26,6 +27,14 @@ struct TrimOpen {
+     trim: Trimming,
+ }
+ 
++/// A file 上传 picked, being read on a thread of its own (a video can take seconds): the 场景 it is for, its name, and
++/// where its sound comes. Let go of (场景管理 closed, another file picked), what comes is dropped.
++struct Reading {
++    key: String,
++    file_name: String,
++    sound: Receiver<Result<sound::Decoded, sound::ImportError>>,
++}
++
+ /// What 场景管理's sound keeps between the player's clicks.
+ pub(super) struct SceneSound {
+     /// The app's music, lent by the runner (main.rs); None in tests that give none and in a build without sound.
+@@ -51,8 +60,7 @@ pub(super) struct SceneSound {
+     /// and not by ⏸; `sight` says whether the dialog is in sight (tests give their own).
+     rested: Cell<bool>,
+     pub sight: RefCell<SightFn>,
+-    /// The file 上传 picked, read at the next tick so 正在读取… is on screen while it is read.
+-    reading: RefCell<Option<(String, PathBuf)>>,
++    reading: RefCell<Option<Reading>>,
+ }
+ 
+ /// What says whether a window is in sight.
+@@ -165,8 +173,8 @@ impl MainUi {
+         }
+     }
+ 
+-    fn tell(&self, text: &str, warn: bool) {
+-        *self.sound.note.borrow_mut() = (text.to_string(), warn, self.shown_scene());
++    fn tell(&self, key: &str, text: &str, warn: bool) {
++        *self.sound.note.borrow_mut() = (text.to_string(), warn, key.to_string());
+     }
+ 
+     fn preview_does(&self, todo: Vec<Preview>) {
+@@ -190,6 +198,7 @@ impl MainUi {
+         let todo = self.with_music(|music| self.sound.play.borrow_mut().settle(true, music));
+         drop(todo);
+         self.close_trim(now);
++        *self.sound.reading.borrow_mut() = None;
+         self.sound.key_waiting.set(false);
+     }
+ 
+@@ -381,29 +390,46 @@ impl MainUi {
+         self.read_soon(key, source);
+     }
+ 
+-    /// 正在读取… under the 配乐 now, and the file read at the next tick, once that is drawn: a video can take seconds.
++    /// 正在读取… under the 配乐 while the file is read, the window as alive as ever; `scenes_tick` takes what came.
+     pub(super) fn read_soon(&self, key: &str, source: PathBuf) {
+-        self.tell("正在读取…", false);
+-        *self.sound.reading.borrow_mut() = Some((key.to_string(), source));
++        self.tell(key, "正在读取…", false);
++        let file_name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
++        let (done, sound) = channel();
++        // No thread: the sender goes with it, and the file could not be read.
++        let _ = std::thread::Builder::new().name("upload".into()).spawn(move || {
++            let _ = done.send(sound::decode(&source));
++        });
++        *self.sound.reading.borrow_mut() = Some(Reading { key: key.to_string(), file_name, sound });
+     }
+ 
+-    /// The file chosen for 上传 read: kept at once when short, else 选择片段 opened on it.
+-    pub(super) fn upload_from(&self, now: f64, key: &str, source: &Path) {
+-        let file_name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+-        let decoded = match sound::decode(source) {
++    /// The file being read, if its sound came since: taken in. True when it did.
++    fn take_reading(&self, now: f64) -> bool {
++        let came = match self.sound.reading.borrow().as_ref().map(|reading| reading.sound.try_recv()) {
++            None | Some(Err(TryRecvError::Empty)) => return false,
++            Some(Ok(came)) => came,
++            Some(Err(TryRecvError::Disconnected)) => Err(sound::ImportError::Player("这个文件放不了")),
++        };
++        let Some(Reading { key, file_name, .. }) = self.sound.reading.borrow_mut().take() else { return false };
++        self.uploaded(now, &key, &file_name, came);
++        true
++    }
++
++    /// The file chosen for 上传 is read: kept at once when short, else 选择片段 opened on it.
++    fn uploaded(&self, now: f64, key: &str, file_name: &str, decoded: Result<sound::Decoded, sound::ImportError>) {
++        let decoded = match decoded {
+             Ok(decoded) => decoded,
+             Err(error) => {
+-                self.tell(error.message(), true);
++                self.tell(key, error.message(), true);
+                 return;
+             }
+         };
+-        self.tell("", false);
++        self.tell(key, "", false);
+         if decoded.seconds <= sound::level::CLIP_S {
+-            self.keep(key, &file_name, &decoded, 0.0, sound::level::CLIP_S);
++            self.keep(key, file_name, &decoded, 0.0, sound::level::CLIP_S);
+             return;
+         }
+         let muted = self.with_music(|music| music.is_none_or(|music| music.muted || music.level(key) <= 0));
+-        let trim = Trimming::new(key, &file_name, decoded, scene_music::trial_folder(), muted);
++        let trim = Trimming::new(key, file_name, decoded, scene_music::trial_folder(), muted);
+         match SoundTrimDialog::new() {
+             Ok(ui) => {
+                 self.wire_trim(&ui, &trim);
+@@ -520,7 +546,7 @@ impl MainUi {
+         let kept = match sound::save_clip(decoded, &sound::song_name(key, &folder), &folder, start, length) {
+             Ok(kept) => kept,
+             Err(error) => {
+-                self.tell(error.message(), true);
++                self.tell(key, error.message(), true);
+                 self.refill_scenes();
+                 return;
+             }
+@@ -546,9 +572,7 @@ impl MainUi {
+         }
+         self.rest_out_of_sight();
+         let now = self.sound.now();
+-        let reading = self.sound.reading.borrow_mut().take();
+-        if let Some((key, source)) = reading {
+-            self.upload_from(now, &key, &source);
++        if self.take_reading(now) {
+             self.refill_scenes();
+         }
+         let key = self.shown_scene();
+diff --git a/rust/app/src/ui_app_scene_music_tests.rs b/rust/app/src/ui_app_scene_music_tests.rs
+index 55dc027..6952f9a 100644
+--- a/rust/app/src/ui_app_scene_music_tests.rs
++++ b/rust/app/src/ui_app_scene_music_tests.rs
+@@ -3,6 +3,7 @@
+ 
+ use super::*;
+ use crate::guests::GuestAction;
++use std::path::Path;
+ use std::rc::Rc;
+ 
+ fn opened() -> (MainUi, crate::ui_app::Shared) {
+@@ -28,6 +29,24 @@ fn upload_file(dir: &Path, seconds: f64) -> PathBuf {
+     path
+ }
+ 
++/// 上传 with the file read by now.
++fn upload(ui: &MainUi, key: &str, source: &Path) {
++    let name = source.file_name().unwrap().to_string_lossy();
++    ui.uploaded(0.0, key, &name, sound::decode(source));
++}
++
++/// The window's turns until the file being read is in, a few seconds at most.
++fn wait_read(ui: &MainUi) {
++    for _ in 0..500 {
++        ui.scenes_tick();
++        if ui.sound.reading.borrow().is_none() {
++            return;
++        }
++        std::thread::sleep(std::time::Duration::from_millis(10));
++    }
++    panic!("still reading");
++}
++
+ fn rows(ui: &MainUi) -> Vec<String> {
+     let current = ui.current.borrow();
+     let dialog = current.as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).expect("场景管理");
+@@ -46,7 +65,7 @@ fn songs_are_uploaded_chosen_deleted_and_the_hotkey_and_volume_saved() {
+     assert_eq!(store.borrow().scene_sound("ice").1, 40);
+ 
+     // A short sound is kept whole at once: the 场景's song, the one it plays.
+-    ui.upload_from(0.0, "ice", &upload_file(files.path(), 3.0));
++    upload(&ui, "ice", &upload_file(files.path(), 3.0));
+     let songs = store.borrow().scene_songs("ice");
+     assert_eq!(songs.len(), 1);
+     assert_eq!(songs[0].name, "心动音乐-3.wav");
+@@ -64,7 +83,7 @@ fn songs_are_uploaded_chosen_deleted_and_the_hotkey_and_volume_saved() {
+     assert!(step(&ui, UiEvent::Scenes(S::Play)).is_empty());
+ 
+     // ✕: the song and its file gone; a second ✕ at once (a double-click) deletes nothing more.
+-    ui.upload_from(0.0, "ice", &upload_file(files.path(), 2.0));
++    upload(&ui, "ice", &upload_file(files.path(), 2.0));
+     assert_eq!(store.borrow().scene_songs("ice").len(), 2);
+     step(&ui, UiEvent::Scenes(S::RemoveSong(1)));
+     step(&ui, UiEvent::Scenes(S::RemoveSong(1)));
+@@ -75,7 +94,7 @@ fn songs_are_uploaded_chosen_deleted_and_the_hotkey_and_volume_saved() {
+     // A sound that cannot be read says why, in red, under the rows of the 场景 it was for.
+     let broken = files.path().join("坏的.mp3");
+     std::fs::write(&broken, b"not a sound").unwrap();
+-    ui.upload_from(0.0, "ice", &broken);
++    upload(&ui, "ice", &broken);
+     assert!(!ui.sound.note.borrow().0.is_empty() && ui.sound.note.borrow().1);
+     assert!(ui.manager_state().note_warn);
+     step(&ui, UiEvent::Scenes(S::Show("stars".into())));
+@@ -92,7 +111,7 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
+     let (ui, store) = opened();
+     let files = tempfile::tempdir().unwrap();
+     let long = upload_file(files.path(), 12.0);
+-    ui.upload_from(0.0, "ice", &long);
++    upload(&ui, "ice", &long);
+     assert!(ui.sound.trim.borrow().is_some(), "选择片段 opens on a sound longer than 5 s");
+     assert!(store.borrow().scene_songs("ice").is_empty(), "nothing kept yet");
+     // × keeps nothing and leaves no folder behind.
+@@ -103,7 +122,7 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
+     assert_eq!(ui.about(), Some(About::Scenes), "场景管理 stays");
+ 
+     // 微调 on by a second, then 确定: those 5 s are the 场景's song.
+-    ui.upload_from(0.0, "ice", &long);
++    upload(&ui, "ice", &long);
+     step(&ui, UiEvent::Scenes(S::Trim(T::Nudge(10))));
+     step(&ui, UiEvent::Scenes(S::Trim(T::Ok)));
+     assert!(ui.sound.trim.borrow().is_none(), "确定 closes it");
+@@ -113,7 +132,7 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
+     assert!(store.borrow().sound_dir().join(&songs[0].file).is_file());
+ 
+     // 选择片段 open when 场景管理 closes goes with it.
+-    ui.upload_from(0.0, "ice", &long);
++    upload(&ui, "ice", &long);
+     step(&ui, UiEvent::Scenes(S::Close));
+     assert!(ui.sound.trim.borrow().is_none());
+     let root = store.borrow().root.clone();
+@@ -265,11 +284,63 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
+     };
+     assert_eq!(note(&ui), "正在读取…", "said before the file is read");
+     assert!(store.borrow().scene_songs("ice").is_empty());
+-    ui.scenes_tick();
+-    assert_eq!(store.borrow().scene_songs("ice").len(), 1, "read at the next tick");
++    wait_read(&ui);
++    assert_eq!(store.borrow().scene_songs("ice").len(), 1, "in once it is read");
+     assert_eq!(note(&ui), "");
+ }
+ 
++/// A long video takes seconds to read: the window goes on meanwhile, whatever the player does.
++#[test]
++fn the_window_goes_on_while_a_file_is_read() {
++    let (ui, store) = opened();
++    let files = tempfile::tempdir().unwrap();
++    step(&ui, UiEvent::Scenes(S::Show("ice".into())));
++    // A file whose sound comes when the test says so.
++    let slow = |name: &str| {
++        let (done, sound) = channel();
++        *ui.sound.reading.borrow_mut() = Some(Reading { key: "ice".into(), file_name: name.into(), sound });
++        done
++    };
++    let decoded = || sound::decode(&upload_file(files.path(), 3.0));
++    let done = slow("甲.wav");
++    ui.tell("ice", "正在读取…", false);
++    ui.scenes_tick();
++    ui.refill_scenes();
++    assert_eq!(scene_note(&ui), "正在读取…", "still said, a turn later");
++    // Another 场景 looked at meanwhile: the song is still for the one it was uploaded to.
++    step(&ui, UiEvent::Scenes(S::Show("stars".into())));
++    assert_eq!(scene_note(&ui), "");
++    done.send(decoded()).unwrap();
++    ui.scenes_tick();
++    assert_eq!((store.borrow().scene_songs("ice").len(), store.borrow().scene_songs("stars").len()), (1, 0));
++
++    // Another file picked meanwhile: only that one comes in.
++    let first = slow("乙.wav");
++    let second = slow("丙.wav");
++    assert!(first.send(decoded()).is_err(), "nobody waits for the first any more");
++    second.send(decoded()).unwrap();
++    ui.scenes_tick();
++    assert_eq!(store.borrow().scene_songs("ice").iter().map(|song| song.name.clone()).collect::<Vec<_>>(), ["甲.wav", "丙.wav"]);
++
++    // A reader that died says so, for the 场景 it was for.
++    drop(slow("丁.wav"));
++    ui.scenes_tick();
++    assert_eq!(*ui.sound.note.borrow(), ("这个文件放不了".to_string(), true, "ice".to_string()));
++
++    // 场景管理 closed meanwhile: nothing comes in, now or as it opens again.
++    let done = slow("戊.wav");
++    step(&ui, UiEvent::Scenes(S::Close));
++    assert!(done.send(decoded()).is_err());
++    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
++    ui.scenes_tick();
++    assert_eq!(store.borrow().scene_songs("ice").len(), 2);
++}
++
++fn scene_note(ui: &MainUi) -> String {
++    let current = ui.current.borrow();
++    current.as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).map(|d| d.get_sound_note().to_string()).unwrap()
++}
++
+ /// A key another program holds is said under its own box: 检查's in the
+ /// panel, 场景's in 场景管理, each in v1.0.1's words.
+ #[test]
+diff --git a/rust/app/src/wiring/debug.rs b/rust/app/src/wiring/debug.rs
+index f6c0fe6..5faebeb 100644
+--- a/rust/app/src/wiring/debug.rs
++++ b/rust/app/src/wiring/debug.rs
+@@ -58,6 +58,12 @@ impl<S: Screen> Screen for DebugCapture<S> {
+     fn top_band(&mut self) -> Result<Frame, CheckError> {
+         self.inner.top_band()
+     }
++    fn game_band(&mut self, game: super::stubs::Rect) -> Result<Frame, CheckError> {
++        self.inner.game_band(game)
++    }
++    fn black(&mut self, picture: &Frame, band: bool) -> bool {
++        self.inner.black(picture, band)
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/rust/app/src/wiring/flow.rs b/rust/app/src/wiring/flow.rs
+index f4d2ea4..ace0ec1 100644
+--- a/rust/app/src/wiring/flow.rs
++++ b/rust/app/src/wiring/flow.rs
+@@ -2,7 +2,7 @@
+ //! marks, the corner message, the 嘉宾 scene and its music. A state machine with time passed in, so it is tested
+ //! with fakes; the runner does the jobs it asks for on a worker thread and hands back what they found.
+ 
+-use super::stubs::{CheckError, CheckResult, Look, Rect, Notice, NoticeKind, Overlay, Player, ScenePlayer, Stage, Target};
++use super::stubs::{CheckError, CheckResult, Followed, Look, Rect, Notice, NoticeKind, Overlay, Player, ScenePlayer, Stage, Target};
+ use super::watch::LobbyWatch;
+ use data::store::scans::Recorded;
+ 
+@@ -13,13 +13,22 @@ pub enum Job {
+     Check,
+     /// Copy the top band and look for 推演成功.
+     Glance,
++    /// The same on the screen of this game only, whose marks are up.
++    GlanceOn(Rect),
+ }
+ 
++/// What a player can do when Windows gives only a black picture of the game (exclusive full screen).
++pub const BLACK: &str = "截到的画面是黑的，把游戏改成窗口或无边框模式再试";
++/// How long 自动检查 sees black before it says so: a game's loading screen is black for a moment too.
++const BLACK_S: f64 = 5.0;
++
+ /// What a job brought back.
+ #[derive(Debug, Clone, PartialEq)]
+ pub enum Done {
+     Checked(Result<CheckResult, CheckError>),
+     Glanced(Result<bool, CheckError>),
++    /// No 推演成功, and the screen in use is black in the copy.
++    GlancedBlack,
+ }
+ 
+ /// The 设置 the flow reads: 方式, 显示, 直播模式, and whether 使用声明 was agreed to.
+@@ -159,6 +168,11 @@ pub struct Flow {
+     pub(super) quick_until: Option<f64>,
+     /// Whether a Direct3D game holds the screen in exclusive full screen.
+     pub exclusive_fullscreen: fn() -> bool,
++    /// The program in front, by its process number.
++    pub front_program: fn() -> u32,
++    /// Since when every glance was black, and the programs in front as 自动检查 said so: once per start of the game.
++    black_since: Option<f64>,
++    black_told: Vec<u32>,
+     /// The music of a scene still being made, started once it shows.
+     tune_waiting: Option<String>,
+     /// The music's turn as that music was asked for: moved on, ▶ on 场景管理 took the music meanwhile.
+@@ -201,6 +215,9 @@ impl Flow {
+             last_frame: None,
+             quick_until: None,
+             exclusive_fullscreen: pipeline::game_area::exclusive_fullscreen,
++            front_program: pipeline::game_area::front_program,
++            black_since: None,
++            black_told: Vec::new(),
+             tune_waiting: None,
+             tune_turn: None,
+             tune_greets: false,
+@@ -336,13 +353,51 @@ impl Flow {
+             self.quick_over(now);
+         }
+         if self.panel_shown {
+-            self.ports.overlay.follow();
++            self.follow(now);
+         }
+         if !self.watching() || now < self.glance_pause_until || self.ports.scenes.covers_screen() || self.busy {
+             return None;
+         }
+         self.busy = true;
+-        Some(Job::Glance)
++        Some(match self.last_game.filter(|_| self.panel_shown) {
++            Some((game, _)) => Job::GlanceOn(game),
++            None => Job::Glance,
++        })
++    }
++
++    /// The marks and the glance go with the game's window. Resized, the old places are wrong: the marks are away until
++    /// the next check, which 自动检查 makes once the window had a moment.
++    fn follow(&mut self, now: f64) {
++        match self.ports.overlay.follow() {
++            Followed::Stayed => {}
++            Followed::Moved(dx, dy) => {
++                let moved = |rect: Rect| Rect { x: rect.x + dx, y: rect.y + dy, ..rect };
++                self.last_game = self.last_game.map(|(game, button)| (moved(game), moved(button)));
++                self.last_frame = self.last_frame.map(moved);
++            }
++            Followed::Resized => {
++                self.say("The game's window was resized: its marks are away until the next check.");
++                self.ports.overlay.hide();
++                if self.mode.auto {
++                    self.watch.retry_after(now);
++                }
++            }
++        }
++    }
++
++    /// 自动检查 cannot see the game: said once the copy stayed black, and once per start of the game.
++    fn glanced_black(&mut self, now: f64) {
++        let since = *self.black_since.get_or_insert(now);
++        if !self.mode.auto || self.panel_shown || now - since < BLACK_S {
++            return;
++        }
++        let program = (self.front_program)();
++        if !self.black_told.contains(&program) {
++            self.black_told.push(program);
++            self.say("Auto check: the copy of the screen is black.");
++            self.ports.notice.pressed();
++            self.show_notice(NoticeKind::Failed(BLACK.into()));
++        }
+     }
+ 
+     /// A check may start: not before 使用声明, nor while a check or a glance runs.
+@@ -375,7 +430,14 @@ impl Flow {
+     pub fn done(&mut self, done: Done, now: f64) -> Option<Job> {
+         self.busy = false;
+         match done {
+-            Done::Glanced(seen) => self.glanced(seen, now),
++            Done::Glanced(seen) => {
++                self.black_since = None;
++                self.glanced(seen, now)
++            }
++            Done::GlancedBlack => {
++                self.glanced_black(now);
++                self.glanced(Ok(false), now)
++            }
+             Done::Checked(found) => self.checked(found, now),
+         }
+     }
+@@ -480,7 +542,9 @@ impl Flow {
+                 self.watch.retry_after(now);
+             }
+             self.hide_marks();
+-            if manual {
++            if manual && (result.message == BLACK || (self.exclusive_fullscreen)()) {
++                self.show_notice(NoticeKind::Failed(BLACK.into()));
++            } else if manual {
+                 self.show_notice(NoticeKind::Missing);
+             } else if self.notice_checking {
+                 self.hide_notice();
+diff --git a/rust/app/src/wiring/flow_tests.rs b/rust/app/src/wiring/flow_tests.rs
+index 6511882..dc472c8 100644
+--- a/rust/app/src/wiring/flow_tests.rs
++++ b/rust/app/src/wiring/flow_tests.rs
+@@ -23,6 +23,8 @@ struct Fake(Calls, Rc<Cell<u64>>, Rc<Heard>);
+ struct Heard {
+     last: RefCell<Option<Vec<String>>>,
+     ungreeted: Cell<usize>,
++    /// Where the game's window went before the next look (the overlay's).
++    went: Cell<Option<Followed>>,
+ }
+ 
+ impl Fake {
+@@ -38,6 +40,9 @@ impl Overlay for Fake {
+     fn hide(&mut self) {
+         self.note("overlay hide".into());
+     }
++    fn follow(&mut self) -> Followed {
++        self.2.went.take().unwrap_or(Followed::Stayed)
++    }
+     fn checking(&mut self, _button: Rect, target: Target) {
+         self.note(if target == Target::Screen { "overlay checking".into() } else { format!("overlay checking {target:?}") });
+     }
+@@ -253,6 +258,9 @@ impl Rig {
+     }
+ }
+ 
++/// Where `lobby` has the game.
++const GAME: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
++
+ fn full() -> Mode {
+     Mode { auto: false, safe: false, stream: false, disclaimer: true }
+ }
+@@ -452,7 +460,7 @@ fn manual_mode_does_not_glance_without_marks() {
+     let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0]))]);
+     assert_eq!(rig.flow.tick(0.0), None);
+     rig.press(0.0);
+-    assert_eq!(rig.flow.tick(0.4), Some(Job::Glance), "marks are up: glance to take them down");
++    assert_eq!(rig.flow.tick(0.4), Some(Job::GlanceOn(GAME)), "marks are up: glance to take them down");
+ }
+ 
+ #[test]
+@@ -911,12 +919,89 @@ fn marks_stay_until_the_title_goes_and_the_log_says_how_long_they_were_up() {
+     rig.press(0.0);
+     assert!(rig.flow.marks_shown());
+     for at in [0.4, 0.8, 30.0] {
+-        assert_eq!(rig.flow.tick(at), Some(Job::Glance), "a glance at {at} s");
++        assert_eq!(rig.flow.tick(at), Some(Job::GlanceOn(GAME)), "a glance at {at} s");
+         rig.flow.done(Done::Glanced(Ok(true)), at);
+         assert!(rig.flow.marks_shown(), "still up at {at} s");
+     }
+-    assert_eq!(rig.flow.tick(30.4), Some(Job::Glance));
++    assert_eq!(rig.flow.tick(30.4), Some(Job::GlanceOn(GAME)));
+     rig.flow.done(Done::Glanced(Ok(false)), 30.4);
+     assert!(!rig.flow.marks_shown());
+     assert!(rig.flow.log.iter().any(|line| line == "Marks down 30.4 s after they showed: 推演成功 is no longer seen."), "{:?}", rig.flow.log);
+ }
++
++#[test]
++fn the_glance_goes_with_the_games_window_as_it_is_dragged() {
++    let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0]))]);
++    rig.press(0.0);
++    rig.calls();
++    rig.heard.went.set(Some(Followed::Moved(-1920, 300)));
++    let moved = Rect { x: -1920, y: 300, ..GAME };
++    assert_eq!(rig.flow.tick(0.4), Some(Job::GlanceOn(moved)));
++    assert_eq!(rig.flow.last_game, Some((moved, Rect { x: -1820, y: 400, w: 800, h: 450 })), "the 场景 hotkey plays there");
++    assert!(rig.calls().is_empty() && rig.flow.marks_shown());
++}
++
++#[test]
++fn a_resized_game_loses_its_marks_until_the_next_check() {
++    // 手动: away until the hotkey is pressed again; the lobby is still watched, so its end is noticed.
++    let found = || Ok(lobby(&["示例坏人"], &[0]));
++    let mut rig = Rig::new(full(), vec![found(), found()]);
++    rig.press(0.0);
++    rig.calls();
++    rig.heard.went.set(Some(Followed::Resized));
++    let job = rig.flow.tick(0.4);
++    assert_eq!(rig.calls(), ["overlay hide"]);
++    assert!(job.is_some() && rig.flow.done(Done::Glanced(Ok(true)), 0.4).is_none(), "no check nobody asked for");
++    rig.press(2.0);
++    assert!(rig.calls().contains(&"overlay Hit Screen 1".to_string()));
++
++    // 自动: checked again by itself once the window had a moment.
++    let mut rig = Rig::new(Mode { auto: true, ..full() }, vec![found(), found()]);
++    rig.press(0.0);
++    rig.calls();
++    rig.heard.went.set(Some(Followed::Resized));
++    rig.flow.tick(0.4);
++    assert_eq!(rig.flow.done(Done::Glanced(Ok(true)), 0.4), None);
++    rig.flow.tick(1.6);
++    let job = rig.flow.done(Done::Glanced(Ok(true)), 1.6);
++    assert_eq!(job, Some(Job::Check));
++    rig.drive(job, 1.6);
++    assert_eq!(rig.calls(), ["overlay hide", "overlay checking", "overlay Hit Screen 1", "alert"]);
++}
++
++#[test]
++fn a_black_picture_says_what_to_change() {
++    let said = format!("notice Failed(\"{}\")", super::flow::BLACK);
++    let black = || Ok(CheckResult { message: super::flow::BLACK.into(), ..CheckResult::default() });
++    let mut rig = Rig::new(full(), vec![black(), black(), Ok(no_lobby()), Ok(no_lobby())]);
++    rig.press(0.0);
++    assert_eq!(rig.calls(), ["overlay hide", said.as_str()]);
++    // Exclusive full screen, though the copy was not black.
++    rig.flow.exclusive_fullscreen = || true;
++    rig.press(5.0);
++    assert_eq!(rig.calls().last(), Some(&said));
++}
++
++#[test]
++fn auto_says_a_black_picture_once_per_start_of_the_game() {
++    let said = format!("notice Failed(\"{}\")", super::flow::BLACK);
++    let mut rig = Rig::new(Mode { auto: true, ..full() }, Vec::new());
++    rig.flow.front_program = || 7;
++    let glance = |rig: &mut Rig, done: Done, now: f64| {
++        assert_eq!(rig.flow.tick(now), Some(Job::Glance));
++        assert_eq!(rig.flow.done(done, now), None);
++    };
++    glance(&mut rig, Done::GlancedBlack, 0.0);
++    glance(&mut rig, Done::GlancedBlack, 4.0);
++    glance(&mut rig, Done::Glanced(Ok(false)), 4.4);
++    glance(&mut rig, Done::GlancedBlack, 4.8);
++    glance(&mut rig, Done::GlancedBlack, 9.0);
++    assert!(rig.calls().is_empty(), "a loading screen is black for a moment too");
++    glance(&mut rig, Done::GlancedBlack, 10.0);
++    assert_eq!(rig.calls(), [said.clone()]);
++    glance(&mut rig, Done::GlancedBlack, 60.0);
++    assert!(rig.calls().is_empty(), "once");
++    rig.flow.front_program = || 8;
++    glance(&mut rig, Done::GlancedBlack, 90.0);
++    assert_eq!(rig.calls(), [said], "the game started again");
++}
+diff --git a/rust/app/src/wiring/marks.rs b/rust/app/src/wiring/marks.rs
+index fc5e7c5..2688fba 100644
+--- a/rust/app/src/wiring/marks.rs
++++ b/rust/app/src/wiring/marks.rs
+@@ -1,7 +1,7 @@
+ //! The marks over the game (drawn by the overlay crate): the check's seats as the overlay draws them,
+ //! dressed in the look of the scene that greets the lobby.
+ 
+-use super::stubs::{CheckResult, MarkKind, Rect};
++use super::stubs::{CheckResult, Followed, MarkKind, Rect};
+ 
+ /// (left, top, right, bottom), as the overlay crate takes boxes.
+ pub fn ltrb(rect: Rect) -> [i32; 4] {
+@@ -62,17 +62,16 @@ impl OnceEach {
+     }
+ }
+ 
+-/// How far the game's window moved, from the window found under a point of the game before and now; None when it did
+-/// not move, or when what is there now is another window (one brought over the game, or the desktop when the game is
+-/// minimised): the game's window keeps its size as it is dragged, so a window of another size is not it, and the marks
+-/// stay where the game is instead of jumping onto that window.
+-pub fn moved_by(before: [i64; 4], now: [i64; 4]) -> Option<(i32, i32)> {
++/// Where the game's window went, from its place as the marks were laid out and now: the same window, asked by its
++/// handle, so one brought over the game is never taken for it. None now: closed, hidden or minimised.
++pub fn followed(before: [i64; 4], now: Option<[i64; 4]>) -> Followed {
+     let size = |rect: [i64; 4]| (rect[2] - rect[0], rect[3] - rect[1]);
+-    if size(before) != size(now) {
+-        return None;
++    match now {
++        None => Followed::Stayed,
++        Some(now) if now == before => Followed::Stayed,
++        Some(now) if size(now) != size(before) => Followed::Resized,
++        Some(now) => Followed::Moved((now[0] - before[0]) as i32, (now[1] - before[1]) as i32),
+     }
+-    let (dx, dy) = ((now[0] - before[0]) as i32, (now[1] - before[1]) as i32);
+-    ((dx, dy) != (0, 0)).then_some((dx, dy))
+ }
+ 
+ #[cfg(windows)]
+@@ -80,7 +79,7 @@ pub use self::windows::ScreenMarks;
+ 
+ #[cfg(windows)]
+ mod windows {
+-    use super::super::stubs::{CheckResult, Look, Overlay, Rect, Target};
++    use super::super::stubs::{CheckResult, Followed, Look, Overlay, Rect, Target};
+     use super::super::startup::AppLog;
+     use super::{fade_opacity, glows, look_of, ltrb, overlay_result, OnceEach};
+     use std::time::Instant;
+@@ -92,18 +91,18 @@ mod windows {
+         glow: Option<overlay::window::Glow>,
+         look: overlay::Look,
+         fading: Option<Instant>,
+-        /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
+         tracked: Option<Tracked>,
+         log: AppLog,
+         said: OnceEach,
+     }
+ 
+-    /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
+-    type Tracked = ([i32; 4], (i32, i32), [i64; 4]);
++    /// The game's rect the marks were laid out for, the window the game is drawn in, and where that was then.
++    type Tracked = ([i32; 4], isize, [i64; 4]);
+ 
+-    /// The game's window at a point (the innermost one).
+-    fn window_at((x, y): (i32, i32)) -> Option<[i64; 4]> {
+-        pipeline::game_area::window_rect_at(x, y, &pipeline::game_area::window_order(), true)
++    /// The marks laid out for `game` go with the window at a point inside it (the innermost one).
++    fn track(game: [i32; 4], (x, y): (i32, i32)) -> Option<Tracked> {
++        let window = pipeline::game_area::window_at(x, y)?;
++        Some((game, window, pipeline::game_area::window_rect(window)?))
+     }
+ 
+     impl ScreenMarks {
+@@ -162,7 +161,7 @@ mod windows {
+             let game = ltrb(result.game_area.or(result.game_box).unwrap_or(game_rect));
+             let button = result.button_box.unwrap_or(game_rect);
+             let inside = (button.x + button.w / 2, button.y + button.h / 2);
+-            self.tracked = window_at(inside).map(|found| (game, inside, found));
++            self.tracked = track(game, inside);
+             // The glow first: the marks shown after it stay over it.
+             self.glow(game, glows(result));
+             let dress = self.look.clone();
+@@ -188,20 +187,22 @@ mod windows {
+             self.fading = None;
+             // The glint is laid out for the button: the game moving moves it from there, not from the last lobby's game.
+             let inside = (button.x + button.w / 2, button.y + button.h / 2);
+-            self.tracked = window_at(inside).map(|found| (at, inside, found));
++            self.tracked = track(at, inside);
+         }
+ 
+-        fn follow(&mut self) {
+-            let Some((game, inside, before)) = self.tracked else { return };
+-            let Some(now) = window_at(inside) else { return };
+-            let Some((dx, dy)) = super::moved_by(before, now) else { return };
++        fn follow(&mut self) -> Followed {
++            let Some((game, window, before)) = self.tracked else { return Followed::Stayed };
++            let now = pipeline::game_area::window_rect(window);
++            let went = super::followed(before, now);
++            let (Followed::Moved(dx, dy), Some(now)) = (went, now) else { return went };
+             let moved = [game[0] + dx, game[1] + dy, game[2] + dx, game[3] + dy];
+-            self.tracked = Some((moved, (inside.0 + dx, inside.1 + dy), now));
++            self.tracked = Some((moved, window, now));
+             let glow = self.glow.as_mut().map(|glow| glow.follow(moved));
+             let moved = self.window.as_mut().map(|window| window.follow(moved));
+             for error in [glow, moved].into_iter().flatten().filter_map(Result::err) {
+                 self.failed(format!("Overlay: not moved: {error}"));
+             }
++            went
+         }
+ 
+         fn tick(&mut self) {
+@@ -240,12 +241,13 @@ mod tests {
+     use super::*;
+ 
+     #[test]
+-    fn the_marks_follow_the_game_and_not_a_window_brought_over_it() {
++    fn the_marks_follow_the_games_window_and_know_when_it_was_resized() {
+         let game = [200, 100, 1738, 1014];
+-        assert_eq!(moved_by(game, [260, 140, 1798, 1054]), Some((60, 40)), "the game was dragged");
+-        assert_eq!(moved_by(game, game), None, "it stayed");
+-        assert_eq!(moved_by(game, [0, 0, 1920, 1040]), None, "a browser brought over the game");
+-        assert_eq!(moved_by(game, [0, 0, 1920, 1080]), None, "the desktop, the game minimised");
++        assert_eq!(followed(game, Some([260, 140, 1798, 1054])), Followed::Moved(60, 40), "the game was dragged");
++        assert_eq!(followed(game, Some([-1720, -900, -182, 14])), Followed::Moved(-1920, -1000), "far, within one look");
++        assert_eq!(followed(game, Some(game)), Followed::Stayed);
++        assert_eq!(followed(game, Some([200, 100, 1800, 1014])), Followed::Resized);
++        assert_eq!(followed(game, None), Followed::Stayed, "minimised: the next glance no longer sees the lobby");
+     }
+ 
+     #[test]
+diff --git a/rust/app/src/wiring/stubs.rs b/rust/app/src/wiring/stubs.rs
+index 7d0926b..fd14abe 100644
+--- a/rust/app/src/wiring/stubs.rs
++++ b/rust/app/src/wiring/stubs.rs
+@@ -128,6 +128,16 @@ pub enum Target {
+     Stream,
+ }
+ 
++/// Where the game's window went since the marks were laid out over it.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Followed {
++    /// Where it was, or closed or minimised: the next glance no longer sees the lobby then.
++    Stayed,
++    Moved(i32, i32),
++    /// Another size: the marks laid out for the old one fit nowhere.
++    Resized,
++}
++
+ /// The marks over the game (the overlay crate, in `marks`).
+ pub trait Overlay {
+     /// The scene that greets the lobby about to be shown ("" for none): its look dresses the 嘉宾 marks.
+@@ -137,8 +147,10 @@ pub trait Overlay {
+     /// The gold 检查中 block on 准备案件还原 while a check reads the names, on the screen (`target` Screen) or only for
+     /// 直播画面, which shows none of the lobby's marks meanwhile.
+     fn checking(&mut self, _button: Rect, _target: Target) {}
+-    /// The 400 ms glance: the marks move with the game's window.
+-    fn follow(&mut self) {}
++    /// The 400 ms glance: the marks move with the game's window. Says where that went.
++    fn follow(&mut self) -> Followed {
++        Followed::Stayed
++    }
+     fn show(&mut self, game_rect: Rect, result: &CheckResult, look: Look, target: Target);
+     fn hide(&mut self);
+ }
+diff --git a/rust/app/src/wiring/worker.rs b/rust/app/src/wiring/worker.rs
+index 3e161d3..ae333d1 100644
+--- a/rust/app/src/wiring/worker.rs
++++ b/rust/app/src/wiring/worker.rs
+@@ -1,13 +1,13 @@
+ //! The worker thread: one job at a time, the screen copied and read off the window's thread.
+ 
+-use super::flow::{Done, Job};
+-use super::stubs::{CheckError, CheckResult, Checker};
++use super::flow::{Done, Job, BLACK};
++use super::stubs::{CheckError, CheckResult, Checker, Rect};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::mpsc::{channel, Receiver, Sender};
+ use std::sync::{Arc, Mutex, PoisonError};
+ use std::thread::JoinHandle;
+ use std::time::{Duration, Instant};
+-use win::frame::Frame;
++use win::frame::{Frame, VirtualScreen};
+ 
+ /// Where the pictures come from: the real screens, or a fixed frame in tests.
+ pub trait Screen: Send {
+@@ -15,6 +15,15 @@ pub trait Screen: Send {
+     fn displays(&mut self) -> Result<Vec<Frame>, CheckError>;
+     /// The top band of the screens, where 推演成功 shows.
+     fn top_band(&mut self) -> Result<Frame, CheckError>;
++    /// The same of the one screen `game` is on, while its marks are up.
++    fn game_band(&mut self, _game: Rect) -> Result<Frame, CheckError> {
++        self.top_band()
++    }
++    /// Whether the screen in use is black all over in a copy (`band`: the top band's): a game in exclusive full
++    /// screen, or one Windows keeps out of every copy.
++    fn black(&mut self, picture: &Frame, _band: bool) -> bool {
++        picture.black(VirtualScreen { left: 0, top: 0, width: picture.width as i32, height: picture.height as i32 })
++    }
+     /// The windows front to back, noted just before the copy; none in tests.
+     fn window_order(&mut self) -> Vec<isize> {
+         Vec::new()
+@@ -39,7 +48,15 @@ impl Screen for RealScreen {
+         win::capture::capture_displays().map_err(capture_failed)
+     }
+     fn top_band(&mut self) -> Result<Frame, CheckError> {
+-        win::capture::capture_top_band().map_err(capture_failed)
++        win::capture::capture_top_band(None).map_err(capture_failed)
++    }
++    fn game_band(&mut self, game: Rect) -> Result<Frame, CheckError> {
++        let game = VirtualScreen { left: game.x, top: game.y, width: game.w, height: game.h };
++        win::capture::capture_top_band(Some(game)).map_err(capture_failed)
++    }
++    fn black(&mut self, picture: &Frame, band: bool) -> bool {
++        let part = pipeline::game_area::cursor_pos().and_then(|at| win::frame::part_under(at, &win::capture::screens(), band));
++        part.is_some_and(|part| picture.black(part))
+     }
+     fn window_order(&mut self) -> Vec<isize> {
+         pipeline::game_area::window_order()
+@@ -82,7 +99,7 @@ pub fn run(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done
+     ran.unwrap_or_else(|panic| {
+         let error = CheckError { message: "检查失败".into(), detail: format!("panic: {}", panic_text(&*panic)), step: "crash", ..CheckError::default() };
+         match job {
+-            Job::Glance => Done::Glanced(Err(error)),
++            Job::Glance | Job::GlanceOn(_) => Done::Glanced(Err(error)),
+             Job::Check => Done::Checked(Err(error)),
+         }
+     })
+@@ -99,10 +116,24 @@ pub fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+ 
+ fn run_job(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done {
+     match job {
+-        Job::Glance => Done::Glanced(screen.top_band().and_then(|band| checker.glance(&band))),
++        Job::Glance => {
++            let band = screen.top_band();
++            let seen = band.as_ref().map_err(CheckError::clone).and_then(|band| checker.glance(band));
++            match (&seen, &band) {
++                (Ok(false), Ok(band)) if screen.black(band, true) => Done::GlancedBlack,
++                _ => Done::Glanced(seen),
++            }
++        }
++        Job::GlanceOn(game) => Done::Glanced(screen.game_band(game).and_then(|band| checker.glance(&band))),
+         Job::Check => {
+             let order = screen.window_order();
+-            let checked = screen.displays().and_then(|frames| check_frames(&frames, checker));
++            let checked = screen.displays().and_then(|frames| {
++                let mut found = check_frames(&frames, checker)?;
++                if !found.header_found && frames.iter().any(|frame| screen.black(frame, false)) {
++                    found.message = BLACK.into();
++                }
++                Ok(found)
++            });
+             Done::Checked(checked.map(|mut result| {
+                 result.game_area = screen.game_area(&result, &order).or(result.game_area);
+                 result.window_frame = screen.window_frame(&result, &order).or(result.window_frame);
+@@ -177,7 +208,7 @@ impl Worker {
+         let error = || CheckError { message: "检查失败".into(), detail: "the check thread did not start".into(), step: "worker", ..CheckError::default() };
+         if let Some(outbox) = &self.no_thread {
+             let _ = outbox.send(match job {
+-                Job::Glance => Done::Glanced(Err(error())),
++                Job::Glance | Job::GlanceOn(_) => Done::Glanced(Err(error())),
+                 Job::Check => Done::Checked(Err(error())),
+             });
+             return;
+@@ -265,6 +296,30 @@ mod tests {
+         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+     }
+ 
++    /// A game in exclusive full screen: every copy black.
++    struct Dark(u8);
++
++    impl Screen for Dark {
++        fn displays(&mut self) -> Result<Vec<Frame>, CheckError> {
++            self.top_band().map(|frame| vec![frame])
++        }
++        fn top_band(&mut self) -> Result<Frame, CheckError> {
++            Ok(Frame { width: 4, height: 2, rgb: vec![self.0; 24] })
++        }
++    }
++
++    #[test]
++    fn a_black_copy_is_told_from_a_screen_without_a_lobby() {
++        let message = |screen: &mut Dark| match run(Job::Check, screen, &mut Nothing) {
++            Done::Checked(Ok(result)) => result.message,
++            other => panic!("{other:?}"),
++        };
++        assert_eq!(message(&mut Dark(0)), BLACK);
++        assert_eq!(message(&mut Dark(9)), "");
++        assert_eq!(run(Job::Glance, &mut Dark(0), &mut Nothing), Done::GlancedBlack);
++        assert_eq!(run(Job::Glance, &mut Dark(9), &mut Nothing), Done::Glanced(Ok(false)));
++    }
++
+     /// Models that take a while to load, and then will not.
+     struct SlowModels;
+ 
+diff --git a/rust/pipeline/src/game_area.rs b/rust/pipeline/src/game_area.rs
+index 1d47c76..a068410 100644
+--- a/rust/pipeline/src/game_area.rs
++++ b/rust/pipeline/src/game_area.rs
+@@ -37,7 +37,9 @@ pub fn game_rect(window: Option<ScreenRect>, estimate: Option<[f64; 4]>) -> Opti
+ #[path = "win32.rs"]
+ mod win32;
+ #[cfg(windows)]
+-pub use win32::{cursor_pos, exclusive_fullscreen, inner_rect_of, monitor_at, window_order, window_rect_at};
++pub use win32::{
++    cursor_pos, exclusive_fullscreen, front_program, inner_rect_of, monitor_at, window_at, window_order, window_rect, window_rect_at,
++};
+ 
+ /// The top-level windows, front to back (none off Windows).
+ #[cfg(not(windows))]
+@@ -69,6 +71,12 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
+     None
+ }
+ 
++/// The program in front, by its process number (0, none, off Windows).
++#[cfg(not(windows))]
++pub fn front_program() -> u32 {
++    0
++}
++
+ /// Whether a Direct3D program holds the screen (never off Windows).
+ #[cfg(not(windows))]
+ pub fn exclusive_fullscreen() -> bool {
+diff --git a/rust/pipeline/src/win32.rs b/rust/pipeline/src/win32.rs
+index 062cdc6..57b8362 100644
+--- a/rust/pipeline/src/win32.rs
++++ b/rust/pipeline/src/win32.rs
+@@ -9,9 +9,9 @@ use windows::Win32::Graphics::Gdi::{
+ use windows::Win32::System::Threading::GetCurrentProcessId;
+ use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+ use windows::Win32::UI::WindowsAndMessaging::{
+-    ChildWindowFromPointEx, GetClientRect, GetCursorPos, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
++    ChildWindowFromPointEx, GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
+     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT,
+-    GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_LAYERED, WS_EX_TRANSPARENT,
++    GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+ };
+ 
+ use super::ScreenRect;
+@@ -35,18 +35,26 @@ pub fn window_order() -> Vec<isize> {
+     order
+ }
+ 
+-fn inner_rect(mut hwnd: HWND, x: i32, y: i32, innermost: bool) -> Option<ScreenRect> {
+-    // SAFETY: each call gets a live handle and pointers to locals.
+-    unsafe {
+-        for _ in 0..if innermost { 16 } else { 0 } {
+-            let mut point = POINT { x, y };
++/// The innermost window of hwnd's own at (x, y), or hwnd itself.
++fn innermost_at(mut hwnd: HWND, x: i32, y: i32) -> HWND {
++    for _ in 0..16 {
++        let mut point = POINT { x, y };
++        // SAFETY: each call gets a live handle and pointers to locals.
++        let child = unsafe {
+             let _ = ScreenToClient(hwnd, &mut point);
+-            let child = ChildWindowFromPointEx(hwnd, point, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
+-            if child.is_invalid() || child == hwnd {
+-                break;
+-            }
+-            hwnd = child;
++            ChildWindowFromPointEx(hwnd, point, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT)
++        };
++        if child.is_invalid() || child == hwnd {
++            break;
+         }
++        hwnd = child;
++    }
++    hwnd
++}
++
++fn client_rect(hwnd: HWND) -> Option<ScreenRect> {
++    // SAFETY: each call gets a window handle and pointers to locals.
++    unsafe {
+         let mut client = RECT::default();
+         GetClientRect(hwnd, &mut client).ok()?;
+         let mut corner = POINT { x: 0, y: 0 };
+@@ -93,9 +101,35 @@ fn takes(hwnd: HWND, x: i32, y: i32, own: u32) -> bool {
+ /// windows front to back at the screenshot (window_order); empty, as they are now. `innermost` false stops at the
+ /// top-level window.
+ pub fn window_rect_at(x: i32, y: i32, order: &[isize], innermost: bool) -> Option<ScreenRect> {
++    let hwnd = top_at(x, y, order)?;
++    client_rect(if innermost { innermost_at(hwnd, x, y) } else { hwnd })
++}
++
++/// The innermost window that draws at (x, y) now, this app's passed over, to ask `window_rect` about later.
++pub fn window_at(x: i32, y: i32) -> Option<isize> {
++    top_at(x, y, &[]).map(|hwnd| innermost_at(hwnd, x, y).0 as isize)
++}
++
++/// Where a window from `window_at` draws now, wherever it went; None once it is closed, hidden or minimised.
++pub fn window_rect(hwnd: isize) -> Option<ScreenRect> {
++    let window = handle(hwnd);
++    // SAFETY: queries on a handle that may be stale; Windows answers false for those.
++    let shown = unsafe { IsWindowVisible(window).as_bool() && !IsIconic(GetAncestor(window, GA_ROOT)).as_bool() };
++    if shown { client_rect(window) } else { None }
++}
++
++/// The program in front, by its process number: another one each time the game starts. 0 for none.
++pub fn front_program() -> u32 {
++    let mut pid = 0u32;
++    // SAFETY: asks for the window in front and writes its process into a local.
++    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
++    pid
++}
++
++fn top_at(x: i32, y: i32, order: &[isize]) -> Option<HWND> {
+     // SAFETY: as window_order.
+     let own = unsafe { GetCurrentProcessId() };
+-    let hwnd = if order.is_empty() {
++    if order.is_empty() {
+         let mut hwnd = unsafe { GetTopWindow(None) }.ok();
+         while let Some(h) = hwnd.filter(|h| !h.is_invalid()) {
+             if takes(h, x, y, own) {
+@@ -106,8 +140,7 @@ pub fn window_rect_at(x: i32, y: i32, order: &[isize], innermost: bool) -> Optio
+         hwnd.filter(|h| !h.is_invalid())
+     } else {
+         order.iter().map(|&h| handle(h)).find(|&h| unsafe { IsWindow(Some(h)) }.as_bool() && takes(h, x, y, own))
+-    }?;
+-    inner_rect(hwnd, x, y, innermost)
++    }
+ }
+ 
+ /// The innermost window of hwnd's own that draws at (x, y), or hwnd itself; None when hwnd is not a shown window.
+@@ -119,7 +152,7 @@ pub fn inner_rect_of(hwnd: isize, x: i32, y: i32) -> Option<ScreenRect> {
+     if !shown {
+         return None;
+     }
+-    inner_rect(window, x, y, true)
++    client_rect(innermost_at(window, x, y))
+ }
+ 
+ /// Whether a Direct3D program holds the screen in exclusive full screen, as Windows tells it.
+diff --git a/rust/sound/src/device.rs b/rust/sound/src/device.rs
+index 69a127b..81d1c8d 100644
+--- a/rust/sound/src/device.rs
++++ b/rust/sound/src/device.rs
+@@ -1,101 +1,193 @@
+-//! Windows' speakers through rodio. The stream lives on a thread of its own (rodio's stream cannot move between
+-//! threads); it is opened on the first sound heard, never at start, and never in tests (the Gate holds it back).
+-//! Each sound goes to the device Windows plays on now, as winsound's PlaySound does: headphones plugged in after
+-//! the first sound get the next one.
++//! Windows' speakers through rodio. A stream is opened for each sound, on the device Windows plays on then (as
++//! winsound's PlaySound does), and closed once the sound has played: a stream kept open goes silent for good when its
++//! headphones are unplugged and come back, and keeps the PC from going to sleep by itself. It lives on a thread of its
++//! own (rodio's stream cannot move between threads), and never opens in tests (the Gate holds it back).
++#![cfg_attr(not(windows), allow(dead_code))]
+ 
+-#[cfg(windows)]
+-use std::sync::mpsc::{channel, Sender};
++use std::sync::mpsc::{Receiver, RecvTimeoutError};
++use std::time::{Duration, Instant};
+ 
+-#[cfg(windows)]
+-use crate::music::Output;
+-#[cfg(windows)]
+ use crate::tunes::Clip;
+ 
+-/// Whether the next sound needs the stream opened again: none is open, or Windows' default device is another one
+-/// than the open stream's (`None`: no default device, so nothing plays and the old stream is let go).
+-#[cfg_attr(not(windows), allow(dead_code))]
+-pub fn reopen(open: Option<&str>, default: Option<&str>) -> bool {
+-    match (open, default) {
+-        (Some(open), Some(default)) => open != default,
+-        (None, None) => false,
+-        _ => true,
+-    }
+-}
++/// How long the stream stays open after the sound's last sample was due: what Windows still holds is heard to its end.
++const TAIL: Duration = Duration::from_millis(500);
+ 
+-#[cfg(windows)]
+-#[derive(Default)]
+-pub struct Speakers {
+-    tx: Option<Sender<Option<Clip>>>,
++/// Where a sound is played: a stream opened for it, silent as soon as it is dropped. None: no speakers, nothing plays.
++trait Line {
++    type Playing;
++    fn open(&mut self, clip: Clip) -> Option<Self::Playing>;
+ }
+ 
+-/// Windows' default output device and its name.
+-#[cfg(windows)]
+-fn default_device() -> Option<(rodio::Device, String)> {
+-    use rodio::cpal::traits::HostTrait as _;
+-    use rodio::DeviceTrait as _;
+-    let device = rodio::cpal::default_host().default_output_device()?;
+-    let name = device.name().ok()?;
+-    Some((device, name))
++/// The sound thread: a clip plays, None stops the one playing, until the sender is gone.
++fn serve<L: Line>(asked: &Receiver<Option<Clip>>, line: &mut L, tail: Duration) {
++    let mut playing: Option<(L::Playing, Instant)> = None;
++    loop {
++        let mut next = match &playing {
++            Some((_, until)) => asked.recv_timeout(until.saturating_duration_since(Instant::now())),
++            None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
++        };
++        // Asked again meanwhile: only the newest is heard, so only it is opened.
++        while let Ok(newer) = asked.try_recv() {
++            next = Ok(newer);
++        }
++        // A new sound stops the one playing, as winsound's SND_ASYNC does; one that has played is closed.
++        drop(playing.take());
++        match next {
++            Ok(Some(clip)) => {
++                let length = Duration::try_from_secs_f64(clip.seconds()).unwrap_or_default();
++                playing = line.open(clip).map(|stream| (stream, Instant::now() + length + tail));
++            }
++            Ok(None) | Err(RecvTimeoutError::Timeout) => {}
++            Err(RecvTimeoutError::Disconnected) => return,
++        }
++    }
+ }
+ 
+-/// A stream on that device, or on any that opens when it will not (rodio's try_default).
+ #[cfg(windows)]
+-fn open_on(device: &rodio::Device) -> Option<(rodio::OutputStream, rodio::OutputStreamHandle)> {
+-    rodio::OutputStream::try_from_device(device).or_else(|_| rodio::OutputStream::try_default()).ok()
+-}
++pub use self::speakers::Speakers;
+ 
+ #[cfg(windows)]
+-impl Output for Speakers {
+-    fn play(&mut self, clip: Option<Clip>) {
+-        if self.tx.is_none() {
+-            let (tx, rx) = channel::<Option<Clip>>();
+-            let spawned = std::thread::Builder::new().name("sound".into()).spawn(move || {
+-                // The stream and the default device's name it was opened for. No speakers: the sound is dropped, as
+-                // winsound plays nothing there, and the next one looks again.
+-                let mut open: Option<(String, rodio::OutputStream, rodio::OutputStreamHandle)> = None;
+-                let mut current: Option<rodio::Sink> = None;
+-                while let Ok(next) = rx.recv() {
+-                    // A new sound stops the one playing, as winsound's SND_ASYNC does.
+-                    drop(current.take());
+-                    let Some(clip) = next else { continue };
+-                    let default = default_device();
+-                    if reopen(open.as_ref().map(|(name, ..)| name.as_str()), default.as_ref().map(|(_, name)| name.as_str())) {
+-                        // The old stream is closed before the new one opens.
+-                        drop(open.take());
+-                        open = default.and_then(|(device, name)| open_on(&device).map(|(stream, handle)| (name, stream, handle)));
+-                    }
+-                    if let Some((_, _, handle)) = &open {
+-                        if let Ok(sink) = rodio::Sink::try_new(handle) {
+-                            sink.append(rodio::buffer::SamplesBuffer::new(clip.channels, clip.rate, clip.samples));
+-                            current = Some(sink);
+-                        }
+-                    }
++mod speakers {
++    use super::{serve, Clip, Line, TAIL};
++    use crate::music::Output;
++    use std::sync::mpsc::{channel, Sender};
++
++    #[derive(Default)]
++    pub struct Speakers {
++        tx: Option<Sender<Option<Clip>>>,
++    }
++
++    /// Windows' default output device now, or any that opens when it will not.
++    struct Windows;
++
++    impl Line for Windows {
++        /// The sink first: dropped before its stream, it stops at once.
++        type Playing = (rodio::Sink, rodio::OutputStream);
++
++        fn open(&mut self, clip: Clip) -> Option<Self::Playing> {
++            let (stream, handle) = rodio::OutputStream::try_default().ok()?;
++            let sink = rodio::Sink::try_new(&handle).ok()?;
++            sink.append(rodio::buffer::SamplesBuffer::new(clip.channels, clip.rate, clip.samples));
++            Some((sink, stream))
++        }
++    }
++
++    impl Output for Speakers {
++        fn play(&mut self, clip: Option<Clip>) {
++            if self.tx.is_none() {
++                let (tx, rx) = channel::<Option<Clip>>();
++                let spawned = std::thread::Builder::new().name("sound".into()).spawn(move || serve(&rx, &mut Windows, TAIL));
++                if spawned.is_err() {
++                    return;
+                 }
+-            });
+-            if spawned.is_err() {
+-                return;
++                self.tx = Some(tx);
++            }
++            if let Some(tx) = &self.tx {
++                let _ = tx.send(clip);
+             }
+-            self.tx = Some(tx);
+-        }
+-        if let Some(tx) = &self.tx {
+-            let _ = tx.send(clip);
+         }
+     }
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::reopen;
++    use super::*;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    use std::sync::mpsc::{channel, Sender};
++    use std::sync::Arc;
++
++    /// Speakers that note each stream opened and closed, by the clip's first sample.
++    struct Fake(Sender<(&'static str, i16)>, Arc<AtomicBool>);
++
++    struct Open(Sender<(&'static str, i16)>, i16);
++
++    impl Drop for Open {
++        fn drop(&mut self) {
++            let _ = self.0.send(("closed", self.1));
++        }
++    }
++
++    impl Line for Fake {
++        type Playing = Open;
++        fn open(&mut self, clip: Clip) -> Option<Open> {
++            if !self.1.load(Ordering::SeqCst) {
++                return None;
++            }
++            let _ = self.0.send(("open", clip.samples[0]));
++            Some(Open(self.0.clone(), clip.samples[0]))
++        }
++    }
++
++    /// A clip `ms` long whose samples say `which`.
++    fn clip(which: i16, ms: usize) -> Option<Clip> {
++        Some(Clip { channels: 1, rate: 1000, samples: vec![which; ms] })
++    }
++
++    struct Rig {
++        ask: Sender<Option<Clip>>,
++        said: Receiver<(&'static str, i16)>,
++        plugged: Arc<AtomicBool>,
++    }
++
++    fn rig(tail: u64) -> Rig {
++        let ((ask, asked), (note, said)) = (channel(), channel());
++        let plugged = Arc::new(AtomicBool::new(true));
++        let mut line = Fake(note, plugged.clone());
++        std::thread::spawn(move || serve(&asked, &mut line, Duration::from_millis(tail)));
++        Rig { ask, said, plugged }
++    }
++
++    impl Rig {
++        fn next(&self) -> (&'static str, i16) {
++            self.said.recv_timeout(Duration::from_secs(5)).expect("the sound thread did something")
++        }
++    }
++
++    #[test]
++    fn a_stream_closes_once_its_sound_has_played_and_not_before() {
++        let rig = rig(100);
++        let started = Instant::now();
++        rig.ask.send(clip(1, 200)).unwrap();
++        assert_eq!(rig.next(), ("open", 1));
++        assert_eq!(rig.next(), ("closed", 1), "nothing keeps the PC awake after it");
++        assert!(started.elapsed() >= Duration::from_millis(300), "to its last sample and the tail: {:?}", started.elapsed());
++    }
++
++    /// The headphones were unplugged and are back, the same name as before: a sound never goes into the old stream.
++    #[test]
++    fn each_sound_gets_a_stream_of_its_own() {
++        let rig = rig(0);
++        rig.ask.send(clip(1, 20)).unwrap();
++        assert_eq!((rig.next(), rig.next()), (("open", 1), ("closed", 1)));
++        rig.plugged.store(false, Ordering::SeqCst);
++        rig.ask.send(clip(2, 20)).unwrap();
++        std::thread::sleep(Duration::from_millis(100));
++        rig.plugged.store(true, Ordering::SeqCst);
++        rig.ask.send(clip(3, 20)).unwrap();
++        assert_eq!(rig.next(), ("open", 3), "none plays with nothing plugged in, and the next one does");
++    }
++
++    #[test]
++    fn a_second_sound_takes_over_and_plays_to_its_own_end() {
++        let rig = rig(0);
++        rig.ask.send(clip(1, 400)).unwrap();
++        assert_eq!(rig.next(), ("open", 1));
++        std::thread::sleep(Duration::from_millis(200));
++        let second = Instant::now();
++        rig.ask.send(clip(2, 400)).unwrap();
++        assert_eq!((rig.next(), rig.next()), (("closed", 1), ("open", 2)));
++        assert_eq!(rig.next(), ("closed", 2));
++        assert!(second.elapsed() >= Duration::from_millis(400), "not cut when the first would have ended: {:?}", second.elapsed());
++    }
+ 
+     #[test]
+-    fn the_stream_follows_the_default_device() {
+-        // The first sound opens one; the same speakers keep it.
+-        assert!(reopen(None, Some("Speakers")));
+-        assert!(!reopen(Some("Speakers"), Some("Speakers")));
+-        // Headphones plugged in later become the default: the next sound plays there.
+-        assert!(reopen(Some("Speakers"), Some("Headphones")));
+-        // Every device unplugged: the old stream is let go; with none open and none there, nothing is tried.
+-        assert!(reopen(Some("Headphones"), None));
+-        assert!(!reopen(None, None));
++    fn a_stop_closes_it_at_once() {
++        let rig = rig(500);
++        rig.ask.send(clip(1, 60_000)).unwrap();
++        assert_eq!(rig.next(), ("open", 1));
++        let stopped = Instant::now();
++        rig.ask.send(None).unwrap();
++        assert_eq!(rig.next(), ("closed", 1));
++        assert!(stopped.elapsed() < Duration::from_secs(1), "{:?}", stopped.elapsed());
+     }
+ }
+diff --git a/rust/win/src/capture.rs b/rust/win/src/capture.rs
+index 0ae130e..04b6767 100644
+--- a/rust/win/src/capture.rs
++++ b/rust/win/src/capture.rs
+@@ -1,12 +1,13 @@
+ //! Copy the desktop once: one GDI BitBlt of the whole virtual screen. No capture window, no
+ //! display-mode change, no game window looked up, no input sent. Plus the foreground helpers it carries.
+ 
+-use crate::frame::{Frame, VirtualScreen, TITLE_BAND_FRACTION};
++use crate::frame::{glance_pieces, Frame, Piece, VirtualScreen};
+ use std::ffi::c_void;
+-use windows::Win32::Foundation::HWND;
++use windows::core::BOOL;
++use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+ use windows::Win32::Graphics::Gdi::{
+-    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject, BITMAPINFO,
+-    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
++    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, ReleaseDC, SelectObject,
++    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, HMONITOR, SRCCOPY,
+ };
+ use windows::Win32::System::Threading::GetCurrentThreadId;
+ use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+@@ -47,14 +48,33 @@ pub fn virtual_origin() -> (i32, i32) {
+     (screen.left, screen.top)
+ }
+ 
++/// Each screen by itself; the whole desktop as one when Windows lists none.
++pub fn screens() -> Vec<VirtualScreen> {
++    unsafe extern "system" fn add(_: HMONITOR, _: HDC, rect: *mut RECT, list: LPARAM) -> BOOL {
++        // SAFETY: Windows passes the monitor's rect, and the list given below, alive for the whole enumeration.
++        let (rect, list) = unsafe { (*rect, &mut *(list.0 as *mut Vec<VirtualScreen>)) };
++        list.push(VirtualScreen { left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
++        true.into()
++    }
++    let mut list: Vec<VirtualScreen> = Vec::new();
++    // SAFETY: calls `add` for each monitor before it returns, with the pointer to the local list.
++    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut list as isize)) };
++    if list.is_empty() {
++        list.push(virtual_screen());
++    }
++    list
++}
++
+ /// One RGB frame of the whole desktop.
+ pub fn capture_displays() -> Result<Vec<Frame>, CaptureError> {
+-    grab(1.0).map(|frame| vec![frame])
++    let all = virtual_screen();
++    grab(all.width, all.height, &[Piece { from: all, x: 0 }]).map(|frame| vec![frame])
+ }
+ 
+-/// The top of the desktop, where the match-found title is.
+-pub fn capture_top_band() -> Result<Frame, CaptureError> {
+-    grab(TITLE_BAND_FRACTION)
++/// The top of each screen, where the match-found title is, side by side (`glance_pieces`); with `game`, of its screen.
++pub fn capture_top_band(game: Option<VirtualScreen>) -> Result<Frame, CaptureError> {
++    let (width, height, pieces) = glance_pieces(&screens(), game).ok_or(CaptureError::Failed)?;
++    grab(width, height, &pieces)
+ }
+ 
+ /// The screen's device context, released on drop.
+@@ -120,19 +140,22 @@ impl DibCopy {
+     }
+ }
+ 
+-fn grab(fraction: f64) -> Result<Frame, CaptureError> {
+-    let screen_rect = virtual_screen();
+-    let height = screen_rect.band_height(fraction).ok_or(CaptureError::Failed)?;
+-    let width = screen_rect.width;
++/// Copies each piece of the desktop into one picture (what no piece covers stays black).
++fn grab(width: i32, height: i32, pieces: &[Piece]) -> Result<Frame, CaptureError> {
++    if width <= 0 || height <= 0 {
++        return Err(CaptureError::Failed);
++    }
+     // SAFETY: GetDC(None) is the whole screen's DC; ScreenDc releases it.
+     let screen = ScreenDc(unsafe { GetDC(None) });
+     if screen.0.is_invalid() {
+         return Err(CaptureError::Failed);
+     }
+     let copy = DibCopy::new(screen.0, width, height).ok_or(CaptureError::Failed)?;
+-    // SAFETY: both DCs are live; the blit stays inside the DIB's width x height.
+-    unsafe { BitBlt(copy.memory, 0, 0, width, height, Some(screen.0), screen_rect.left, screen_rect.top, SRCCOPY) }
+-        .map_err(|_| CaptureError::Failed)?;
++    for Piece { from, x, .. } in pieces {
++        // SAFETY: both DCs are live; GDI cuts the blit to the DIB's width x height.
++        unsafe { BitBlt(copy.memory, *x, 0, from.width, from.height, Some(screen.0), from.left, from.top, SRCCOPY) }
++            .map_err(|_| CaptureError::Failed)?;
++    }
+     let length = width as usize * height as usize * 4;
+     // SAFETY: the DIB section is width x height x 4 bytes, top-down, alive until `copy` drops below.
+     let bgra = unsafe { std::slice::from_raw_parts(copy.bits as *const u8, length) };
+@@ -191,9 +214,9 @@ mod tests {
+         let full = &frames[0];
+         assert_eq!((full.width, full.height), (screen.width as usize, screen.height as usize));
+         assert_eq!(full.rgb.len(), full.width * full.height * 3);
+-        let band = capture_top_band().unwrap();
+-        assert_eq!(band.width, full.width);
+-        assert_eq!(band.height as i32, screen.band_height(TITLE_BAND_FRACTION).unwrap());
++        let (width, height, _) = glance_pieces(&screens(), None).unwrap();
++        let band = capture_top_band(None).unwrap();
++        assert_eq!((band.width as i32, band.height as i32), (width, height));
+         assert_eq!(virtual_origin(), (screen.left, screen.top));
+     }
+ }
+diff --git a/rust/win/src/frame.rs b/rust/win/src/frame.rs
+index b685526..ef0b5e6 100644
+--- a/rust/win/src/frame.rs
++++ b/rust/win/src/frame.rs
+@@ -1,9 +1,9 @@
+ //! Frame geometry and pixels for the desktop copy, pure so it is tested everywhere.
+ 
+-/// The match-found title sits in the upper part of the lobby; the watch copies only that band.
++/// The match-found title sits in the upper part of the lobby; the watch copies only that band of each screen.
+ pub const TITLE_BAND_FRACTION: f64 = 0.40;
+ 
+-/// The virtual screen: every monitor's union, in screen pixels (GetSystemMetrics 76-79).
++/// The virtual screen (every monitor's union, GetSystemMetrics 76-79) or one monitor, in screen pixels.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct VirtualScreen {
+     pub left: i32,
+@@ -23,12 +23,57 @@ impl VirtualScreen {
+         Some(rows.max(1).min(self.height))
+     }
+ 
++    /// Whether a screen point is on it.
++    pub fn holds(&self, (x, y): (i32, i32)) -> bool {
++        (self.left..self.left + self.width).contains(&x) && (self.top..self.top + self.height).contains(&y)
++    }
++
+     /// A screen point in the frame's own pixels (the frame starts at the virtual screen's top-left).
+     pub fn to_frame(&self, x: i32, y: i32) -> (i32, i32) {
+         (x - self.left, y - self.top)
+     }
+ }
+ 
++/// One screen's part of a glance: the rows copied off the desktop, and how far right they go in the picture.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Piece {
++    pub from: VirtualScreen,
++    pub x: i32,
++}
++
++/// What a glance copies, side by side in one picture (black under the shorter pieces): the top of each screen, since
++/// 推演成功 is near the top of the game and the game on any of them, one under another too. While marks are up, only
++/// the screen `game` is on, and as far down as the title of a game in a low window. None with no screen.
++pub fn glance_pieces(screens: &[VirtualScreen], game: Option<VirtualScreen>) -> Option<(i32, i32, Vec<Piece>)> {
++    let middle = |rect: VirtualScreen| (rect.left + rect.width / 2, rect.top + rect.height / 2);
++    let on = game.and_then(|game| screens.iter().position(|screen| screen.holds(middle(game))));
++    let (mut width, mut height, mut pieces) = (0, 0, Vec::new());
++    // A game whose middle is on the screen has its title there too, however low: the rows stay on it.
++    for (_, &screen) in screens.iter().enumerate().filter(|&(index, _)| on.is_none_or(|on| on == index)) {
++        let Some(mut rows) = screen.band_height(TITLE_BAND_FRACTION) else { continue };
++        if let Some(low) = game.filter(|_| on.is_some()).and_then(|game| Some(game.top + game.band_height(TITLE_BAND_FRACTION)?)) {
++            rows = rows.max(low - screen.top);
++        }
++        pieces.push(Piece { from: VirtualScreen { height: rows, ..screen }, x: width });
++        width += screen.width;
++        height = height.max(rows);
++    }
++    (!pieces.is_empty()).then_some((width, height, pieces))
++}
++
++/// Where the screen the pointer is on lies in a copy of the desktop (`band` false) or of every screen's top (`band`
++/// true, `glance_pieces`), in the copy's own pixels.
++pub fn part_under(pointer: (i32, i32), screens: &[VirtualScreen], band: bool) -> Option<VirtualScreen> {
++    let used = *screens.iter().find(|screen| screen.holds(pointer))?;
++    if band {
++        let (_, _, pieces) = glance_pieces(screens, None)?;
++        let piece = pieces.into_iter().find(|piece| piece.from.holds((used.left, used.top)))?;
++        return Some(VirtualScreen { left: piece.x, top: 0, ..piece.from });
++    }
++    let (left, top) = (screens.iter().map(|s| s.left).min()?, screens.iter().map(|s| s.top).min()?);
++    Some(VirtualScreen { left: used.left - left, top: used.top - top, ..used })
++}
++
+ /// Rounds to a whole number; halves go to the even neighbour.
+ pub fn round_half_even(value: f64) -> f64 {
+     let rounded = value.round();
+@@ -54,6 +99,18 @@ impl Frame {
+         Frame { width, height, rgb }
+     }
+ 
++    /// Whether `part` (in the frame's own pixels) is black all over; false when it is not all in the frame.
++    pub fn black(&self, part: VirtualScreen) -> bool {
++        let VirtualScreen { left, top, width, height } = part;
++        if left < 0 || top < 0 || width <= 0 || height <= 0 {
++            return false;
++        }
++        let [left, top, width, height] = [left, top, width, height].map(|v| v as usize);
++        left + width <= self.width
++            && top + height <= self.height
++            && (top..top + height).all(|y| self.rgb[(y * self.width + left) * 3..][..width * 3].iter().all(|&v| v == 0))
++    }
++
+     pub fn pixel(&self, x: usize, y: usize) -> [u8; 3] {
+         let at = (y * self.width + x) * 3;
+         [self.rgb[at], self.rgb[at + 1], self.rgb[at + 2]]
+@@ -76,6 +133,87 @@ mod tests {
+         assert_eq!(screen.to_frame(-1920, 5), (0, 5));
+     }
+ 
++    const fn at(left: i32, top: i32, width: i32, height: i32) -> VirtualScreen {
++        VirtualScreen { left, top, width, height }
++    }
++
++    /// Whether the glance copies 推演成功 (7.4 to 18.7 % of the game's height) of `game`, all of it.
++    fn sees(screens: &[VirtualScreen], marks_up: bool, game: VirtualScreen) -> bool {
++        let (_, _, pieces) = glance_pieces(screens, marks_up.then_some(game)).unwrap();
++        let row = |part: f64| game.top + (f64::from(game.height) * part) as i32;
++        let x = game.left + game.width / 2;
++        pieces.iter().any(|piece| piece.from.holds((x, row(0.074))) && piece.from.holds((x, row(0.187))))
++    }
++
++    #[test]
++    fn a_glance_sees_the_title_on_every_screen_however_they_stand() {
++        let full = at(0, 0, 1920, 1080);
++        let layouts = [
++            ("one screen", vec![full]),
++            ("one under another", vec![full, at(0, 1080, 1920, 1080)]),
++            ("a laptop under a 1440p", vec![at(0, 0, 2560, 1440), at(320, 1440, 1920, 1080)]),
++            ("bottom-aligned beside a 4K", vec![at(0, 0, 3840, 2160), at(3840, 1080, 1920, 1080)]),
++            ("bottom-aligned beside a portrait one", vec![at(0, 0, 1080, 1920), at(1080, 840, 1920, 1080)]),
++            ("bottom-aligned beside a 1440p", vec![at(0, 0, 2560, 1440), at(2560, 360, 1920, 1080)]),
++            ("left of and above the main one", vec![full, at(-2560, -1440, 2560, 1440), at(0, -1080, 1920, 1080)]),
++        ];
++        for (name, screens) in layouts {
++            for &game in &screens {
++                assert!(sees(&screens, false, game), "{name}: a game on {game:?}, no marks up");
++                assert!(sees(&screens, true, game), "{name}: a game on {game:?}, its marks up");
++                assert_eq!(glance_pieces(&screens, Some(game)).unwrap().2.len(), 1, "{name}: only its own screen then");
++            }
++        }
++    }
++
++    #[test]
++    fn a_game_in_a_window_is_seen_and_a_low_one_while_its_marks_are_up() {
++        let screens = [at(0, 0, 1920, 1080), at(-1920, 200, 1920, 1080)];
++        assert!(sees(&screens, false, at(-1800, 260, 1280, 720)));
++        // Low on its screen: its title is under the screen's top 40 %, and still in the glance once a check found it.
++        let low = at(-1800, 540, 1280, 720);
++        assert!(sees(&screens, true, low));
++        let (_, height, pieces) = glance_pieces(&screens, Some(low)).unwrap();
++        assert_eq!((pieces[0].from.left, height), (-1920, 628));
++        // Partly off its screen: its rows stay on the screen. Off them all (a screen unplugged): every screen.
++        assert_eq!(glance_pieces(&screens, Some(at(100, 700, 1280, 720))).unwrap().1, 988);
++        assert_eq!(glance_pieces(&screens, Some(at(9000, 0, 1920, 1080))).unwrap().2.len(), 2);
++    }
++
++    /// One screen costs what it did; two of a size the same pixels, however they stand.
++    #[test]
++    fn a_glance_copies_no_more_than_the_top_of_each_screen() {
++        let pixels = |screens: &[VirtualScreen]| glance_pieces(screens, None).map(|(width, height, _)| width * height);
++        let one = at(0, 0, 1920, 1080);
++        assert_eq!(pixels(&[one]), Some(1920 * 432));
++        assert_eq!(glance_pieces(&[one], None).unwrap().2, [Piece { from: at(0, 0, 1920, 432), x: 0 }]);
++        assert_eq!(pixels(&[one, at(1920, 0, 1920, 1080)]), Some(3840 * 432));
++        assert_eq!(pixels(&[one, at(0, 1080, 1920, 1080)]), Some(3840 * 432));
++        assert_eq!(pixels(&[at(0, 0, 3840, 2160), at(3840, 1080, 1920, 1080)]), Some(5760 * 864));
++        assert_eq!(glance_pieces(&[], None), None);
++        assert_eq!(glance_pieces(&[at(0, 0, 0, 0)], None), None);
++    }
++
++    #[test]
++    fn the_pointers_screen_is_found_in_either_copy() {
++        let screens = [at(0, 0, 1920, 1080), at(-2560, -360, 2560, 1440)];
++        assert_eq!(part_under((5, 5), &screens, false), Some(at(2560, 360, 1920, 1080)));
++        assert_eq!(part_under((-5, -5), &screens, false), Some(at(0, 0, 2560, 1440)));
++        assert_eq!(part_under((5, 5), &screens, true), Some(at(0, 0, 1920, 432)));
++        assert_eq!(part_under((-5, -5), &screens, true), Some(at(1920, 0, 2560, 576)));
++        assert_eq!(part_under((9000, 0), &screens, true), None);
++    }
++
++    #[test]
++    fn a_part_is_black_only_when_all_of_it_is() {
++        let mut frame = Frame { width: 4, height: 2, rgb: vec![0; 24] };
++        assert!(frame.black(at(0, 0, 4, 2)));
++        frame.rgb[3 * 5] = 1;
++        assert!(!frame.black(at(0, 0, 4, 2)));
++        assert!(frame.black(at(2, 0, 2, 2)), "the other screen's part");
++        assert!(!frame.black(at(2, 0, 3, 2)) && !frame.black(at(-1, 0, 2, 2)) && !frame.black(at(0, 0, 0, 2)), "not in the frame");
++    }
++
+     #[test]
+     fn rounding_matches_python() {
+         // round(2.5) == 2, round(3.5) == 4, round(0.5) == 0.

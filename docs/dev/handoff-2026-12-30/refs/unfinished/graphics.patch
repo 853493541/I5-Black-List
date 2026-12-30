@@ -1,0 +1,1566 @@
+diff --git a/rust/app/src/main.rs b/rust/app/src/main.rs
+index 504410f..8a3c63a 100644
+--- a/rust/app/src/main.rs
++++ b/rust/app/src/main.rs
+@@ -417,6 +417,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
+         }
+     });
+     let timer = slint::Timer::default();
++    let scene_timer = app::wiring::scene_timer::SceneTimer::default();
+     let (pumped, shown) = (runner.clone(), window.as_weak());
+     let pages = ui.clone();
+     let mut updates = update_port::UpdatePort::default();
+@@ -478,6 +479,11 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
+             }
+         }
+         let mut asks = pumped.borrow_mut().pump();
++        if pumped.borrow().scene_running() {
++            let drawn = pumped.clone();
++            // The runner in use (a scene's turn come inside another's work): this frame is left out.
++            scene_timer.run(move || drawn.try_borrow_mut().map_or(true, |mut runner| runner.scene_turn()));
++        }
+         let checks_recorded = pumped.borrow().flow.recorded;
+         if checks_recorded != recorded {
+             recorded = checks_recorded;
+diff --git a/rust/app/src/wiring/mod.rs b/rust/app/src/wiring/mod.rs
+index 5fe248d..0d8950f 100644
+--- a/rust/app/src/wiring/mod.rs
++++ b/rust/app/src/wiring/mod.rs
+@@ -19,6 +19,7 @@ pub mod records;
+ pub mod runner;
+ pub mod scene_feed;
+ pub mod scene_music;
++pub mod scene_timer;
+ pub mod scenes;
+ pub mod startup;
+ pub mod stubs;
+diff --git a/rust/app/src/wiring/preview_play.rs b/rust/app/src/wiring/preview_play.rs
+index 3b47515..75d7fa6 100644
+--- a/rust/app/src/wiring/preview_play.rs
++++ b/rust/app/src/wiring/preview_play.rs
+@@ -1,6 +1,7 @@
+ //! A scene in a dialog's preview (添加嘉宾 / 编辑嘉宾, 组合, 场景管理): drawn offscreen over the sample lobby, silent,
+ //! read back as RGBA for the dialog's `frame`.
+ 
++use std::panic::AssertUnwindSafe;
+ use std::path::Path;
+ use std::sync::mpsc::{channel, Receiver, TryRecvError};
+ use std::time::Instant;
+@@ -9,6 +10,9 @@ use stage::geom::sample_stage;
+ use stage::paint::{Adapter, Gpu, Offscreen, Painter};
+ use stage::scene::{make_on, shoot_into, Scene};
+ 
++use super::uncaught::catching;
++use super::worker::panic_text;
++
+ /// The preview's pixels: twice the 448 px the dialogs show it at, less 192 for the GPU's sake, in the shape of the
+ /// dialogs' box and the sample lobby (1635 x 848). At 16:9 the box cut the top and bottom off
+ /// (image-fit cover) and the scene's border went outside the preview.
+@@ -36,13 +40,15 @@ struct Warming {
+     since: Instant,
+ }
+ 
+-/// One scene at a time; the GPU opened at the first.
++/// One scene at a time; the GPU opened at the first, and again after it failed.
+ pub struct ScenePreview {
+     gpu: Option<Gpu>,
+     off: Option<Offscreen>,
+     lobby: Vec<u8>,
+     playing: Option<Playing>,
+     warming: Option<Warming>,
++    /// The scene that stopped as the GPU failed, for 重播.
++    lost: Option<String>,
+     /// What happened after `start` returned (a warmed scene ready or not made), for the log.
+     pub notes: Vec<String>,
+ }
+@@ -66,14 +72,37 @@ fn not_made(key: &str) -> String {
+ 
+ impl ScenePreview {
+     pub fn new(lobby: Vec<u8>) -> Self {
+-        Self { gpu: None, off: None, lobby, playing: None, warming: None, notes: Vec::new() }
++        Self { gpu: None, off: None, lobby, playing: None, warming: None, lost: None, notes: Vec::new() }
+     }
+ 
+     /// Plays `key` from its start. Ok says how (for the log); Err why nothing plays.
+     pub fn start(&mut self, key: &str) -> Result<String, String> {
+-        self.playing = None;
+-        self.warming = None;
++        self.stop();
++        let began = self.safely(|preview| preview.begin(key)).and_then(|began| began);
+         if self.gpu.is_none() {
++            self.lost = Some(key.into());
++        }
++        began
++    }
++
++    /// Runs what uses the GPU. A device that failed or was lost (a driver update or reset), or a panic of wgpu's over it,
++    /// ends the scene, never the app: Err says why, and the next scene opens the GPU again.
++    fn safely<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> Result<R, String> {
++        let key = self.key().map(str::to_string);
++        let why = match catching(AssertUnwindSafe(|| run(self))) {
++            Ok(done) => match self.gpu.as_ref().map_or(Ok(()), Gpu::check) {
++                Ok(()) => return Ok(done),
++                Err(why) => why,
++            },
++            Err(panic) => panic_text(&*panic),
++        };
++        self.stop();
++        (self.off, self.gpu, self.lost) = (None, None, key);
++        Err(format!("the graphics chip failed: {why}"))
++    }
++
++    fn begin(&mut self, key: &str) -> Result<String, String> {
++        if !self.gpu.as_ref().is_some_and(Gpu::works) {
+             let gpu = Gpu::new(Adapter::Default).or_else(|first| Gpu::new(Adapter::Software).map_err(|e| format!("{first}; WARP: {e}")))?;
+             self.off = Some(Offscreen::new(&gpu, WIDTH, HEIGHT, FORMAT));
+             self.gpu = Some(gpu);
+@@ -81,13 +110,13 @@ impl ScenePreview {
+         let Some(gpu) = self.gpu.as_ref() else { return Err("no GPU".into()) };
+         let stage = sample_stage(f64::from(WIDTH), f64::from(HEIGHT));
+         if stage::clock::WARMED.contains(&key) {
+-            let gpu = Gpu { instance: gpu.instance.clone(), adapter: gpu.adapter.clone(), device: gpu.device.clone(), queue: gpu.queue.clone() };
++            let gpu = gpu.clone();
+             let (sender, made) = channel();
+             let made_key = key.to_string();
+             std::thread::Builder::new()
+                 .name("PreviewWarm".into())
+                 .spawn(move || {
+-                    let _ = sender.send(make_on(&made_key, &stage, &gpu));
++                    let _ = catching(AssertUnwindSafe(|| sender.send(make_on(&made_key, &stage, &gpu))));
+                 })
+                 .map_err(|error| error.to_string())?;
+             self.warming = Some(Warming { key: key.into(), made, since: Instant::now() });
+@@ -117,8 +146,11 @@ impl ScenePreview {
+         match got {
+             Err(TryRecvError::Empty) => return,
+             Ok(Some(scene)) => {
+-                self.notes.push(format!("Preview {key}: playing, made on a thread in {took:.0} ms"));
+-                self.install(&key, scene);
++                let note = match self.safely(|preview| preview.install(&key, scene)) {
++                    Ok(()) => format!("Preview {key}: playing, made on a thread in {took:.0} ms"),
++                    Err(why) => format!("Preview {key}: not played: {why}"),
++                };
++                self.notes.push(note);
+             }
+             Ok(None) => self.notes.push(format!("Preview {key}: not played: {}", not_made(&key))),
+             Err(TryRecvError::Disconnected) => self.notes.push(format!("Preview {key}: not played: its pictures were not made")),
+@@ -134,13 +166,14 @@ impl ScenePreview {
+ 
+     /// The scene showing, from its start again.
+     pub fn restart(&mut self) -> Result<String, String> {
+-        let key = self.playing.as_ref().map(|p| p.key.clone()).ok_or("nothing to play again")?;
++        let key = self.playing.as_ref().map(|p| p.key.clone()).or(self.lost.clone()).ok_or("nothing to play again")?;
+         self.start(&key)
+     }
+ 
+     pub fn stop(&mut self) {
+         self.playing = None;
+         self.warming = None;
++        self.lost = None;
+     }
+ 
+     /// How long the scene playing lasts, in seconds; None while nothing plays (or it is still being made).
+@@ -176,6 +209,17 @@ impl ScenePreview {
+     /// The next frame, RGBA WIDTH x HEIGHT; None when nothing plays or the scene has ended (its last frame stays).
+     pub fn frame(&mut self) -> Option<Vec<u8>> {
+         self.poll();
++        let key = self.key()?.to_string();
++        match self.safely(Self::next_frame) {
++            Ok(frame) => frame,
++            Err(why) => {
++                self.notes.push(format!("Preview {key}: stopped: {why}"));
++                None
++            }
++        }
++    }
++
++    fn next_frame(&mut self) -> Option<Vec<u8>> {
+         let (Some(gpu), Some(off), Some(playing)) = (self.gpu.as_ref(), self.off.as_ref(), self.playing.as_mut()) else { return None };
+         if playing.ended || playing.held.is_some() {
+             return None;
+@@ -186,22 +230,22 @@ impl ScenePreview {
+             playing.ended = true;
+             t = (duration - 0.05).max(0.0);
+         }
+-        Some(Self::draw(gpu, off, playing, t))
++        Self::draw(gpu, off, playing, t)
+     }
+ 
+     /// The frame at t (tests).
+     pub fn frame_at(&mut self, t: f64) -> Option<Vec<u8>> {
+         let (Some(gpu), Some(off), Some(playing)) = (self.gpu.as_ref(), self.off.as_ref(), self.playing.as_mut()) else { return None };
+-        Some(Self::draw(gpu, off, playing, t))
++        Self::draw(gpu, off, playing, t)
+     }
+ 
+-    fn draw(gpu: &Gpu, off: &Offscreen, playing: &mut Playing, t: f64) -> Vec<u8> {
++    fn draw(gpu: &Gpu, off: &Offscreen, playing: &mut Playing, t: f64) -> Option<Vec<u8>> {
+         let (frame, pixels) = shoot_into(playing.scene.as_mut(), t, playing.painter.still_texture());
+         if let Some(pixels) = pixels {
+             playing.painter.set_still_pixels(gpu, &pixels);
+         }
+         playing.painter.render(gpu, &frame, &off.view);
+-        off.read(gpu)
++        off.read(gpu).ok()
+     }
+ }
+ 
+@@ -269,6 +313,39 @@ mod tests {
+         assert!(preview.restart().is_err());
+     }
+ 
++    /// A driver update or reset: the preview stops where it is, and the next click plays on a GPU opened again.
++    #[test]
++    fn a_lost_gpu_stops_the_preview_and_the_next_click_opens_it_again() {
++        let Some(mut preview) = preview() else { return };
++        let lose = |preview: &ScenePreview| preview.gpu.as_ref().expect("a gpu").device.destroy();
++        for round in 0..2 {
++            assert!(preview.frame().is_some(), "{round}");
++            lose(&preview);
++            assert!(preview.frame().is_none() && preview.frame().is_none(), "{round}: no frame, no panic");
++            assert!(preview.key().is_none() && preview.gpu.is_none(), "{round}: let go of");
++            assert_eq!(preview.notes.drain(..).filter(|note| note.contains("stars: stopped")).count(), 1, "said once");
++            assert!(preview.restart().is_ok(), "{round}: 重播 plays it again");
++        }
++        // Lost while nothing was drawn, and while a scene was being made.
++        lose(&preview);
++        assert!(preview.start("ice").is_ok());
++        assert!(preview.frame().is_some());
++        assert!(preview.start("claw").is_ok());
++        lose(&preview);
++        wait_until_none(&mut preview);
++        assert!(preview.start("stars").is_ok() && preview.frame().is_some());
++    }
++
++    /// Asks for frames, as the dialog's timer does, until nothing plays or is being made.
++    fn wait_until_none(preview: &mut ScenePreview) {
++        let since = Instant::now();
++        while preview.key().is_some() && since.elapsed().as_secs() < 120 {
++            assert!(preview.frame().is_none(), "nothing drawn on a lost GPU");
++            std::thread::sleep(std::time::Duration::from_millis(20));
++        }
++        assert_eq!(preview.key(), None);
++    }
++
+     #[test]
+     fn every_scene_plays_in_the_preview() {
+         let Some(mut preview) = preview() else { return };
+diff --git a/rust/app/src/wiring/runner.rs b/rust/app/src/wiring/runner.rs
+index 90f89f2..46027f6 100644
+--- a/rust/app/src/wiring/runner.rs
++++ b/rust/app/src/wiring/runner.rs
+@@ -252,8 +252,10 @@ impl Runner {
+         if let Some(look) = self.updates.tick(now) {
+             self.look_for_update(look);
+         }
+-        self.flow.ports.scenes.tick();
+-        self.flow.scenes_ticked();
++        // One that plays has its own faster timer (main.rs), so no frame is drawn twice.
++        if !self.scene_running() {
++            self.scene_turn();
++        }
+         {
+             let stream = self.store.borrow().settings.stream_mode;
+             self.flow.warm_ahead_when_due(seconds, || quick_place(stream).0);
+@@ -308,6 +310,18 @@ impl Runner {
+         asks
+     }
+ 
++    /// A 嘉宾 scene plays or is being made: `scene_turn` runs every 33 ms until it has ended.
++    pub fn scene_running(&self) -> bool {
++        self.flow.ports.scenes.running()
++    }
++
++    /// The scene's next frame, then the music that waited for it. True while there is more to draw.
++    pub fn scene_turn(&mut self) -> bool {
++        self.flow.ports.scenes.tick();
++        self.flow.scenes_ticked();
++        self.scene_running()
++    }
++
+     fn look_for_update(&mut self, look: UpdateLook) {
+         if self.update_check.check() {
+             self.update_talk.looking(look, false);
+diff --git a/rust/app/src/wiring/runner_update_tests.rs b/rust/app/src/wiring/runner_update_tests.rs
+index c4db37b..0b6e4d4 100644
+--- a/rust/app/src/wiring/runner_update_tests.rs
++++ b/rust/app/src/wiring/runner_update_tests.rs
+@@ -182,3 +182,35 @@ fn no_look_for_a_new_version_while_one_downloads() {
+     runner.window_returned();
+     assert_eq!(looks.get(), 2, "once it is done, the window coming back looks again");
+ }
++
++/// A scene that plays for a few frames, and how often it was drawn.
++struct Counted(Rc<std::cell::Cell<u32>>, u32);
++
++impl super::super::stubs::ScenePlayer for Counted {
++    fn play(&mut self, _scene_key: &str, _stage: super::super::stubs::Stage) {}
++    fn stop(&mut self) {
++        self.1 = 0;
++    }
++    fn tick(&mut self) {
++        self.0.set(self.0.get() + 1);
++        self.1 = self.1.saturating_sub(1);
++    }
++    fn running(&self) -> bool {
++        self.1 > 0
++    }
++}
++
++#[test]
++fn a_scene_that_plays_is_drawn_on_its_own_timer_and_not_with_the_window() {
++    let (mut runner, _dir) = runner(Rc::default());
++    let drawn = Rc::new(std::cell::Cell::new(0));
++    runner.flow.ports.scenes = Box::new(Counted(drawn.clone(), 3));
++    runner.pump();
++    assert!(runner.scene_running());
++    assert_eq!(drawn.get(), 0, "the window's timer leaves it to the scene's");
++    assert!(runner.scene_turn() && runner.scene_turn());
++    assert!(!runner.scene_turn(), "ended: its timer stops");
++    assert_eq!(drawn.get(), 3);
++    runner.pump();
++    assert_eq!(drawn.get(), 4, "idle: with the window's timer, for a scene being made ahead");
++}
+diff --git a/rust/app/src/wiring/scene_feed.rs b/rust/app/src/wiring/scene_feed.rs
+index cbcfd81..9f35743 100644
+--- a/rust/app/src/wiring/scene_feed.rs
++++ b/rust/app/src/wiring/scene_feed.rs
+@@ -5,6 +5,7 @@
+ 
+ use std::cell::RefCell;
+ use std::rc::Rc;
++use std::time::{Duration, Instant};
+ 
+ use stage::paint::{Gpu, Offscreen, Painter};
+ use stage::scene::{shoot_into, Scene};
+@@ -12,6 +13,26 @@ use stage::scene::{shoot_into, Scene};
+ /// How often 直播画面 takes a new frame.
+ pub const EVERY_MS: u128 = 45;
+ 
++/// When 直播画面 takes its next frame: `EVERY_MS` apart taken together, as the scene draws every 33 ms. Counted from the
++/// last frame taken it would be every second one, 15 a second.
++#[derive(Default)]
++pub struct Pace {
++    next: Option<Instant>,
++}
++
++impl Pace {
++    pub fn due(&self, now: Instant) -> bool {
++        self.next.is_none_or(|next| now >= next)
++    }
++
++    pub fn took(&mut self, now: Instant) {
++        let every = Duration::from_millis(EVERY_MS as u64);
++        // A frame that came late is not made up for by two at once.
++        let from = self.next.filter(|&next| now < next + every).unwrap_or(now);
++        self.next = Some(from + every);
++    }
++}
++
+ /// One frame of the scene: where it plays on the screen (x, y, width, height in screen pixels) and its premultiplied
+ /// RGBA pixels, `width` by `height`.
+ #[derive(Clone, Debug, PartialEq)]
+@@ -86,15 +107,17 @@ impl Headless {
+         self.scene.duration()
+     }
+ 
+-    /// The scene at t, as 直播画面 shows it.
+-    pub fn shot(&mut self, gpu: &Gpu, t: f64) -> SceneShot {
++    /// The scene at t, as 直播画面 shows it; Err when the device failed.
++    pub fn shot(&mut self, gpu: &Gpu, t: f64) -> Result<SceneShot, String> {
+         let (frame, pixels) = shoot_into(self.scene.as_mut(), t, self.painter.still_texture());
+         if let Some(pixels) = pixels {
+             self.painter.set_still_pixels(gpu, &pixels);
+         }
+         self.painter.render(gpu, &frame, &self.off.view);
+         let (width, height) = (self.area[2].max(1) as u32, self.area[3].max(1) as u32);
+-        SceneShot { area: self.area, width, height, rgba: self.off.read(gpu) }
++        let rgba = self.off.read(gpu)?;
++        gpu.check()?;
++        Ok(SceneShot { area: self.area, width, height, rgba })
+     }
+ }
+ 
+@@ -131,12 +154,45 @@ mod tests {
+         let scene = stage::scene::make_on("stars", &stage, &gpu).expect("stars is made on any chip");
+         let mut headless = Headless::new(&gpu, scene, area);
+         assert!(headless.duration() > 2.0);
+-        let early = headless.shot(&gpu, 1.0);
+-        let late = headless.shot(&gpu, 2.0);
++        let early = headless.shot(&gpu, 1.0).expect("a frame");
++        let late = headless.shot(&gpu, 2.0).expect("a frame");
+         assert_eq!((early.area, early.width, early.height), (area, 320, 180));
+         assert_eq!(early.rgba.len(), 320 * 180 * 4);
+         let seen = |shot: &SceneShot| shot.rgba.chunks(4).filter(|p| p[3] > 0).count();
+         assert!(seen(&early) > 320 * 180 / 50, "the scene draws nothing");
+         assert_ne!(early.rgba, late.rgba, "the scene does not move");
++        gpu.device.destroy();
++        assert!(headless.shot(&gpu, 2.1).is_err(), "a lost device: said, not a panic");
++    }
++
++    /// 直播画面's frames when a scene ticks every `tick` ms for 5 s, `work` ms going into each: the seconds they come at.
++    fn taken(tick: u64, work: u64) -> Vec<f64> {
++        let start = Instant::now();
++        let (mut pace, mut at, mut frames) = (Pace::default(), 0, Vec::new());
++        while at < 5000 {
++            let now = start + Duration::from_millis(at);
++            let due = pace.due(now);
++            if due {
++                pace.took(now);
++                frames.push(at as f64 / 1000.0);
++            }
++            at += tick + if due { work } else { 0 };
++        }
++        frames
++    }
++
++    #[test]
++    fn the_stream_gets_its_frames_from_a_scene_that_ticks_every_33_ms() {
++        use scenes::play::{Level, Turn};
++        let level = |frames: &[f64]| {
++            let mut turn = Turn::new(false, false);
++            frames.iter().fold(Level::Full, |_, &t| turn.at(t, t).level)
++        };
++        for tick in [33, 34, 35, 47] {
++            let frames = taken(tick, 0);
++            assert!((100..=115).contains(&frames.len()), "{} frames in 5 s at {tick} ms", frames.len());
++            assert_eq!(level(&frames), Level::Full, "a PC that keeps up, at {tick} ms");
++        }
++        assert_eq!(level(&taken(33, 60)), Level::Light, "a frame every 93 ms: slow");
+     }
+ }
+diff --git a/rust/app/src/wiring/scene_timer.rs b/rust/app/src/wiring/scene_timer.rs
+new file mode 100644
+index 0000000..7292e82
+--- /dev/null
++++ b/rust/app/src/wiring/scene_timer.rs
+@@ -0,0 +1,77 @@
++//! The timer a 嘉宾 scene is drawn on: 33 ms, about 30 pictures a second, and only while one plays or is being made. On the
++//! window's 50 ms timer a scene had 16 to 20. winit waits on a high-resolution timer (Windows 10 1803 and later), so the
++//! 33 ms are kept without raising the system's timer resolution; an older Windows gives 47.
++
++use std::rc::{Rc, Weak};
++use std::time::Duration;
++
++#[derive(Default)]
++pub struct SceneTimer {
++    timer: Rc<slint::Timer>,
++}
++
++impl SceneTimer {
++    /// Runs `turn` every tick until it says there is nothing more to draw; nothing when it runs already.
++    pub fn run(&self, mut turn: impl FnMut() -> bool + 'static) {
++        if self.timer.running() {
++            return;
++        }
++        let timer: Weak<slint::Timer> = Rc::downgrade(&self.timer);
++        self.timer.start(slint::TimerMode::Repeated, Duration::from_millis(stage::clock::TICK_MS), move || {
++            if !turn() {
++                if let Some(timer) = timer.upgrade() {
++                    timer.stop();
++                }
++            }
++        });
++    }
++
++    pub fn running(&self) -> bool {
++        self.timer.running()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::cell::Cell;
++
++    struct Clock(Rc<Cell<u64>>);
++
++    impl slint::platform::Platform for Clock {
++        fn create_window_adapter(&self) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
++            Err(slint::PlatformError::NoPlatform)
++        }
++        fn duration_since_start(&self) -> Duration {
++            Duration::from_millis(self.0.get())
++        }
++    }
++
++    #[test]
++    fn a_scene_gets_30_turns_a_second_while_it_runs_and_none_after() {
++        let clock = Rc::new(Cell::new(0));
++        slint::platform::set_platform(Box::new(Clock(clock.clone()))).expect("a thread of its own");
++        let (timer, turns) = (SceneTimer::default(), Rc::new(Cell::new(0)));
++        assert!(!timer.running(), "nothing while no scene plays");
++        for second in 1..=2 {
++            // Played for a second, asked to run again on every turn of the window's 50 ms timer.
++            let (counted, end) = (turns.clone(), clock.get() + 1000);
++            let turn = {
++                let clock = clock.clone();
++                move || {
++                    counted.set(counted.get() + 1);
++                    clock.get() < end
++                }
++            };
++            for _ in 0..1500 {
++                if clock.get() < end && clock.get().is_multiple_of(50) {
++                    timer.run(turn.clone());
++                }
++                clock.set(clock.get() + 1);
++                slint::platform::update_timers_and_animations();
++            }
++            assert!((29..=32).contains(&(turns.get() / second)), "{} turns", turns.get());
++            assert!(!timer.running(), "the scene ended: the timer rests");
++        }
++    }
++}
+diff --git a/rust/app/src/wiring/scenes.rs b/rust/app/src/wiring/scenes.rs
+index 87587fd..0b479b3 100644
+--- a/rust/app/src/wiring/scenes.rs
++++ b/rust/app/src/wiring/scenes.rs
+@@ -27,15 +27,29 @@ pub fn fits(ahead: &Stage, wanted: &Stage) -> bool {
+ }
+ 
+ #[cfg(windows)]
+-pub use self::windows::StageScenes;
++pub use self::player::StageScenes;
+ 
+-#[cfg(windows)]
+-mod windows {
+-    use super::super::scene_feed::{Feed, Headless, SceneShot, EVERY_MS};
++// Off Windows only the tests play here, into a stand-in for the window.
++#[cfg(any(windows, test))]
++mod player {
++    use super::super::scene_feed::{Feed, Headless, Pace, SceneShot};
+     use super::super::stubs::{ScenePlayer, Stage, Target};
++    use super::super::uncaught::catching;
++    use super::super::worker::panic_text;
+     use stage::paint::{Adapter, Gpu};
+     use stage::scene::{shoot_into, Scene};
+-    use stage::window::{Overlay, Path};
++    #[cfg(windows)]
++    use stage::window;
++    use std::panic::AssertUnwindSafe;
++    use window::{Overlay, Path};
++
++    #[cfg(not(windows))]
++    #[path = "scenes_window_tests.rs"]
++    mod window;
++    #[cfg(test)]
++    #[path = "scenes_tests.rs"]
++    mod tests;
++
+     use std::sync::mpsc::{channel, Receiver};
+     use std::time::Instant;
+ 
+@@ -69,11 +83,23 @@ mod windows {
+         before: Option<Vec<u8>>,
+     }
+ 
+-    /// The GPU, opened at the first scene, and the scene that plays. Every step is said in `notes` for the log; a
++    /// Whether scenes play on WARP because the hardware chip showed no first frame.
++    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++    enum Warp {
++        #[default]
++        No,
++        /// The chip failed or was lost under the scene: the next one opens it again.
++        ThisScene,
++        /// The chip works but shows nothing in either window.
++        Session,
++    }
++
++    /// The GPU, opened at the first scene and again after it failed, and the scene that plays. Every step is said in `notes` for the log; a
+     /// failure falls back (another adapter, the layered window, WARP) and says why, never silently.
+     #[derive(Default)]
+     pub struct StageScenes {
+         gpu: Option<Gpu>,
++        warp: Warp,
+         playing: Option<Playing>,
+         /// A scene whose pictures take long to make (clock::WARMED), made on a thread, and where it will play.
+         warming: Option<(Receiver<Made>, Stage, String)>,
+@@ -84,9 +110,9 @@ mod windows {
+         notes: Vec<String>,
+         /// 基础模式 with 直播模式: the scene drawn offscreen only, for 直播画面.
+         streamed: Option<Streamed>,
+-        /// 直播画面's copy of the scene, and when it last took a frame.
++        /// 直播画面's copy of the scene, and when it takes the next frame.
+         feed: Feed,
+-        fed_at: Option<Instant>,
++        pace: Pace,
+     }
+ 
+     struct Streamed {
+@@ -95,7 +121,8 @@ mod windows {
+         since: Instant,
+     }
+ 
+-    /// Draws the scene at t: its shapes, and the picture a scene that paints itself hands over.
++    /// Draws the scene at t: its shapes, and the picture a scene that paints itself hands over. Err once the device
++    /// failed: wgpu draws on as if nothing were wrong.
+     fn draw(gpu: &Gpu, window: &mut Overlay, scene: &mut dyn Scene, t: f64) -> Result<scenes::prim::Frame, String> {
+         // A scene with its own renderer draws straight into the window's still picture; nothing is read back.
+         let (frame, pixels) = shoot_into(scene, t, window.still_texture());
+@@ -103,6 +130,7 @@ mod windows {
+             window.set_still_pixels(gpu, &pixels);
+         }
+         window.present(gpu, &frame)?;
++        gpu.check()?;
+         Ok(frame)
+     }
+ 
+@@ -111,13 +139,39 @@ mod windows {
+             self.notes.push(line);
+         }
+ 
++        /// Runs what uses the GPU. A device that failed or was lost (a driver update or reset, a chip switched off), or a
++        /// panic of wgpu's over it, ends the scene, never the app.
++        fn safely(&mut self, run: impl FnOnce(&mut Self)) {
++            let why = match catching(AssertUnwindSafe(|| run(self))) {
++                Ok(()) => self.gpu.as_ref().and_then(|gpu| gpu.check().err()),
++                Err(panic) => Some(panic_text(&*panic)),
++            };
++            let Some(why) = why else { return };
++            let playing = self.playing.as_ref().map(|playing| &playing.key).or(self.streamed.as_ref().map(|streamed| &streamed.key));
++            let ended = playing.or(self.warming.as_ref().map(|(_, _, key)| key)).map(|key| format!(" under {key}, which ends"));
++            self.note(format!("Scene: the GPU failed{}: {why}; opened again for the next", ended.unwrap_or_default()));
++            self.drop_gpu();
++        }
++
++        /// The GPU let go of, with everything made on it: what plays, and the scenes made ahead.
++        fn drop_gpu(&mut self) {
++            self.stop();
++            self.ahead.clear();
++            self.gpu = None;
++            self.warp = Warp::No;
++        }
++
+         /// The GPU: the chip the desktop is on first (a hybrid laptop's other chip may present nothing), then the
+         /// system's choice, then WARP.
+         fn open_gpu(&mut self) -> Result<(), String> {
+-            if self.gpu.is_some() {
++            if self.gpu.as_ref().is_some_and(Gpu::works) {
+                 return Ok(());
+             }
+-            self.note(format!("Scene: adapters {:?}; monitors on {:04x?}", stage::paint::adapters(), stage::window::display_ids()));
++            if let Some(why) = self.gpu.as_ref().and_then(|gpu| gpu.check().err()) {
++                self.note(format!("Scene: the GPU failed since the last scene: {why}; opened again"));
++                self.drop_gpu();
++            }
++            self.note(format!("Scene: adapters {:?}; monitors on {:04x?}", stage::paint::adapters(), window::display_ids()));
+             let mut why = Vec::new();
+             for which in [Adapter::Display, Adapter::Default, Adapter::Software] {
+                 match Gpu::new(which) {
+@@ -136,13 +190,13 @@ mod windows {
+         fn make_off_thread(&self, key: &str, stage: &Stage) -> Result<Receiver<Made>, String> {
+             let Some(gpu) = self.gpu.as_ref() else { return Err("no GPU".into()) };
+             let inner = super::placement(stage).stage();
+-            let gpu = Gpu { instance: gpu.instance.clone(), adapter: gpu.adapter.clone(), device: gpu.device.clone(), queue: gpu.queue.clone() };
++            let gpu = gpu.clone();
+             let (sender, made) = channel();
+             let made_key = key.to_string();
+             std::thread::Builder::new()
+                 .name("SceneWarm".into())
+                 .spawn(move || {
+-                    let _ = sender.send(stage::scene::make_on(&made_key, &inner, &gpu));
++                    let _ = catching(AssertUnwindSafe(|| sender.send(stage::scene::make_on(&made_key, &inner, &gpu))));
+                 })
+                 .map_err(|error| error.to_string())?;
+             Ok(made)
+@@ -166,10 +220,10 @@ mod windows {
+         }
+ 
+         fn start(&mut self, key: &str, stage: Stage) -> Result<(), String> {
+-            self.open_gpu()?;
+-            if self.gpu.is_none() {
+-                return Ok(());
++            if self.warp == Warp::ThisScene {
++                self.drop_gpu();
+             }
++            self.open_gpu()?;
+             if stage::clock::WARMED.contains(&key) {
+                 self.tick_ahead();
+                 if let Some(at) = self.ahead.iter().position(|ahead| ahead.key == key && super::fits(&ahead.stage, &stage)) {
+@@ -186,6 +240,13 @@ mod windows {
+                         }
+                     }
+                 }
++            }
++            self.make(key, stage)
++        }
++
++        /// The scene made on the GPU open now, and shown: at once, or once its thread has made it.
++        fn make(&mut self, key: &str, stage: Stage) -> Result<(), String> {
++            if stage::clock::WARMED.contains(&key) {
+                 let made = self.make_off_thread(key, &stage)?;
+                 self.warming = Some((made, stage, key.to_string()));
+                 return Ok(());
+@@ -208,18 +269,17 @@ mod windows {
+             let headless = Headless::new(gpu, scene, area);
+             self.note(format!("Scene {key}: playing only into 直播画面 (基础模式) at {area:?} on {}", gpu.name()));
+             self.streamed = Some(Streamed { key: key.into(), headless, since: Instant::now() });
+-            self.fed_at = None;
++            self.pace = Pace::default();
+             Ok(())
+         }
+ 
+-        /// Whether 直播画面 wants a new frame now (EVERY_MS apart).
+-        fn feed_due(&self) -> bool {
+-            self.feed.borrow().wanted && self.fed_at.is_none_or(|at| at.elapsed().as_millis() >= EVERY_MS)
+-        }
+-
+-        fn fed(&mut self, shot: SceneShot) {
+-            self.feed.borrow_mut().put(shot);
+-            self.fed_at = Some(Instant::now());
++        /// 直播画面's new frame; one that could not be read back is said, and the next one tried.
++        fn fed(&mut self, shot: Result<SceneShot, String>, now: Instant) {
++            self.pace.took(now);
++            match shot {
++                Ok(shot) => self.feed.borrow_mut().put(shot),
++                Err(error) => self.note(format!("Scene: no frame for 直播画面: {error}")),
++            }
+         }
+ 
+         /// The scene 直播画面 alone shows: its next frame, or stopped once it has run its length.
+@@ -231,30 +291,38 @@ mod windows {
+                 self.note(format!("Scene {key}: ended in 直播画面"));
+                 return self.stop();
+             }
+-            if self.fed_at.is_some_and(|at| at.elapsed().as_millis() < EVERY_MS) {
++            let now = Instant::now();
++            if !self.pace.due(now) {
+                 return;
+             }
+             let shot = streamed.headless.shot(gpu, t);
+-            self.fed(shot);
++            self.fed(shot, now);
+         }
+ 
+         /// The window for the scene, shown with its first frame: the forced or learned path, else Composition then
+-        /// Layered; on a hardware chip that fails both, WARP's layered window.
++        /// Layered; on a chip that fails both, or fails altogether, WARP's layered window, tried once.
+         fn show(&mut self, key: &str, mut scene: Box<dyn Scene + Send>, stage: Stage) -> Result<(), String> {
+             let area = super::xywh(stage.game);
+-            let prefer = stage::window::forced_path().or(self.path);
+-            match self.open_window(key, scene.as_mut(), area, prefer) {
++            let prefer = if self.warp == Warp::No { window::forced_path().or(self.path) } else { Some(Path::Layered) };
++            let mut panicked = false;
++            let opened = catching(AssertUnwindSafe(|| self.open_window(key, scene.as_mut(), area, prefer))).unwrap_or_else(|panic| {
++                panicked = true;
++                Err(panic_text(&*panic))
++            });
++            match opened {
+                 Ok((window, before)) => {
+                     self.playing = Some(Playing { key: key.into(), scene, window, since: Instant::now(), times: Vec::new(), before });
+                     Ok(())
+                 }
+-                Err(error) if !self.gpu.as_ref().is_some_and(Gpu::is_software) => {
++                Err(error) if self.warp == Warp::No => {
+                     self.note(format!("Scene {key}: {error}; trying WARP"));
++                    let failed = panicked || self.gpu.as_ref().is_some_and(|gpu| gpu.check().is_err());
++                    self.drop_gpu();
+                     self.gpu = Some(Gpu::new(Adapter::Software)?);
++                    self.warp = if failed { Warp::ThisScene } else { Warp::Session };
+                     self.note(format!("Scene: GPU Software: {}", self.gpu.as_ref().map(Gpu::name).unwrap_or_default()));
+-                    let (window, before) = self.open_window(key, scene.as_mut(), area, Some(Path::Layered))?;
+-                    self.playing = Some(Playing { key: key.into(), scene, window, since: Instant::now(), times: Vec::new(), before });
+-                    Ok(())
++                    // The scene's pictures are the old device's: made again on this one.
++                    self.make(key, stage)
+                 }
+                 Err(error) => Err(error),
+             }
+@@ -269,23 +337,23 @@ mod windows {
+         ) -> Result<(Overlay, Option<Vec<u8>>), String> {
+             let Some(gpu) = self.gpu.as_ref() else { return Err("no GPU".into()) };
+             let started = Instant::now();
+-            let mut window = Overlay::open(gpu, area, prefer).map_err(|e| format!("no window: {e}"))?;
++            let mut over = Overlay::open(gpu, area, prefer).map_err(|e| format!("no window: {e}"))?;
+             if let Some(still) = scene.still() {
+-                window.set_still(gpu, &still);
++                over.set_still(gpu, &still);
+             }
+-            let path = window.path();
++            let path = over.path();
+             // The desktop before the scene: what Composition's pixels are judged against.
+-            let before = (path == Path::Composition).then(|| stage::window::capture(area).ok()).flatten();
+-            draw(gpu, &mut window, scene, 0.0).map_err(|e| format!("{path:?}: first frame not shown: {e}"))?;
+-            window.show().map_err(|e| format!("{path:?}: window not shown: {e}"))?;
+-            let tried = if window.tried.is_empty() { String::new() } else { format!(" (failed first: {})", window.tried.join("; ")) };
++            let before = (path == Path::Composition).then(|| window::capture(area).ok()).flatten();
++            draw(gpu, &mut over, scene, 0.0).map_err(|e| format!("{path:?}: first frame not shown: {e}"))?;
++            over.show().map_err(|e| format!("{path:?}: window not shown: {e}"))?;
++            let tried = if over.tried.is_empty() { String::new() } else { format!(" (failed first: {})", over.tried.join("; ")) };
+             let line = format!(
+                 "Scene {key}: playing via {path:?} at {area:?} on {}, first frame {:.0} ms{tried}",
+                 gpu.name(),
+                 started.elapsed().as_secs_f64() * 1000.0
+             );
+             self.note(line);
+-            Ok((window, before))
++            Ok((over, before))
+         }
+ 
+         /// Composition only: whether the scene's pixels are on the desktop; if not, the layered window for the rest
+@@ -297,9 +365,8 @@ mod windows {
+                 return;
+             }
+             let area = playing.window.area();
+-            let after = stage::window::capture(area);
+-            let expected = playing.window.read_back_bgra(gpu, frame);
+-            let share = after.as_ref().ok().and_then(|after| stage::seen::shown_share(before, after, &expected));
++            let after = window::capture(area).and_then(|after| Ok((after, playing.window.read_back_bgra(gpu, frame)?)));
++            let share = after.as_ref().ok().and_then(|(after, expected)| stage::seen::shown_share(before, after, expected));
+             let key = playing.key.clone();
+             match share {
+                 Some(share) if share >= stage::seen::SHOWN => {
+@@ -345,9 +412,11 @@ mod windows {
+     impl ScenePlayer for StageScenes {
+         fn play(&mut self, scene_key: &str, stage: Stage) {
+             self.stop();
+-            if let Err(error) = self.start(scene_key, stage) {
+-                self.note(format!("Scene {scene_key}: not played: {error}"));
+-            }
++            self.safely(|scenes| {
++                if let Err(error) = scenes.start(scene_key, stage) {
++                    scenes.note(format!("Scene {scene_key}: not played: {error}"));
++                }
++            });
+         }
+ 
+         fn stop(&mut self) {
+@@ -357,10 +426,46 @@ mod windows {
+                 playing.window.hide();
+             }
+             self.feed.borrow_mut().clear();
+-            self.fed_at = None;
++            self.pace = Pace::default();
+         }
+ 
+         fn tick(&mut self) {
++            self.safely(Self::turn);
++        }
++
++        fn running(&self) -> bool {
++            self.playing.is_some() || self.streamed.is_some() || self.warming.is_some()
++        }
++
++        fn notes(&mut self) -> Vec<String> {
++            std::mem::take(&mut self.notes)
++        }
++
++        /// A scene over the game, or about to be: it covers 推演成功, so the 400 ms glance
++        /// would read the lobby as gone, or start a check that stops the scene it is looking through.
++        fn covers_screen(&self) -> bool {
++            self.playing.is_some() || self.warming.as_ref().is_some_and(|(_, stage, _)| stage.target == Target::Screen)
++        }
++
++        fn feed_into(&mut self, feed: Feed) {
++            self.feed = feed;
++        }
++
++        fn waiting(&self) -> bool {
++            self.warming.is_some()
++        }
++
++        fn warm_ahead(&mut self, scene_key: &str, stage: Stage) -> bool {
++            // Failed: nothing to wait for, it is made when it plays.
++            let mut done = true;
++            self.safely(|scenes| done = scenes.make_ahead(scene_key, stage));
++            done
++        }
++    }
++
++    impl StageScenes {
++        /// One turn: the scene just made shown, or the next frame of the one that plays.
++        fn turn(&mut self) {
+             self.tick_ahead();
+             if let Some((made, stage, key)) = &self.warming {
+                 match made.try_recv() {
+@@ -385,7 +490,8 @@ mod windows {
+             if self.streamed.is_some() {
+                 return self.tick_streamed();
+             }
+-            let due = self.feed_due();
++            let now = Instant::now();
++            let due = self.feed.borrow().wanted && self.pace.due(now);
+             let (Some(playing), Some(gpu)) = (self.playing.as_mut(), self.gpu.as_ref()) else { return };
+             let t = playing.since.elapsed().as_secs_f64();
+             if t >= playing.scene.duration() {
+@@ -399,7 +505,7 @@ mod windows {
+             match drawn {
+                 Ok(frame) => {
+                     // 完整模式 with 直播模式: 直播画面 copies what the scene shows over the game.
+-                    let shot = due.then(|| SceneShot::from_bgra(playing.window.area(), playing.window.read_back_bgra(gpu, &frame)));
++                    let shot = due.then(|| playing.window.read_back_bgra(gpu, &frame).map(|px| SceneShot::from_bgra(playing.window.area(), px)));
+                     if playing.times.len() < TIMED {
+                         playing.times.push(started.elapsed().as_secs_f64() * 1000.0);
+                         if playing.times.len() == TIMED {
+@@ -408,10 +514,12 @@ mod windows {
+                         }
+                     }
+                     if let Some(shot) = shot {
+-                        self.fed(shot);
++                        self.fed(shot, now);
+                     }
+                     self.judge(&frame, t);
+                 }
++                // The device itself failed: `safely` ends the scene.
++                Err(_) if gpu.check().is_err() => {}
+                 Err(error) => {
+                     let (key, path) = (playing.key.clone(), playing.window.path());
+                     self.note(format!("Scene {key}: frame not shown via {path:?}: {error}"));
+@@ -425,25 +533,7 @@ mod windows {
+             }
+         }
+ 
+-        fn notes(&mut self) -> Vec<String> {
+-            std::mem::take(&mut self.notes)
+-        }
+-
+-        /// A scene over the game, or about to be: it covers 推演成功, so the 400 ms glance
+-        /// would read the lobby as gone, or start a check that stops the scene it is looking through.
+-        fn covers_screen(&self) -> bool {
+-            self.playing.is_some() || self.warming.as_ref().is_some_and(|(_, stage, _)| stage.target == Target::Screen)
+-        }
+-
+-        fn feed_into(&mut self, feed: Feed) {
+-            self.feed = feed;
+-        }
+-
+-        fn waiting(&self) -> bool {
+-            self.warming.is_some()
+-        }
+-
+-        fn warm_ahead(&mut self, scene_key: &str, stage: Stage) -> bool {
++        fn make_ahead(&mut self, scene_key: &str, stage: Stage) -> bool {
+             if self.ahead.iter().any(|ahead| ahead.key == scene_key && super::fits(&ahead.stage, &stage)) {
+                 return true;
+             }
+@@ -505,30 +595,3 @@ mod tests {
+         assert!(make("no-such-scene", &stage()).is_none());
+     }
+ }
+-
+-#[cfg(all(test, windows))]
+-mod windows_tests {
+-    use super::super::stubs::{Rect, ScenePlayer, Stage, Target};
+-    use super::StageScenes;
+-
+-    /// P0-2: the glance waits while a scene is over the game, and only then.
+-    #[test]
+-    fn the_stage_covers_the_screen_only_while_a_scene_plays() {
+-        let mut scenes = StageScenes::default();
+-        assert!(!scenes.covers_screen(), "nothing plays yet");
+-        let game = Rect { x: 0, y: 0, w: 640, h: 360 };
+-        let stage = Stage { game, button: Rect { x: 200, y: 250, w: 240, h: 40 }, target: Target::Screen };
+-        // claw is made on a thread: covered from the play on, before its first frame.
+-        scenes.play("claw", stage);
+-        let notes = scenes.notes();
+-        if notes.iter().any(|note| note.contains("no GPU")) {
+-            return;
+-        }
+-        assert!(scenes.covers_screen(), "a scene is on its way: {notes:?}");
+-        scenes.stop();
+-        assert!(!scenes.covers_screen(), "stopped");
+-        // Into 直播模式's window only: nothing over the game.
+-        scenes.play("stars", Stage { target: Target::Stream, ..stage });
+-        assert!(!scenes.covers_screen());
+-    }
+-}
+diff --git a/rust/app/src/wiring/scenes_tests.rs b/rust/app/src/wiring/scenes_tests.rs
+new file mode 100644
+index 0000000..0454306
+--- /dev/null
++++ b/rust/app/src/wiring/scenes_tests.rs
+@@ -0,0 +1,131 @@
++use super::super::super::stubs::{Rect, ScenePlayer, Stage, Target};
++use super::*;
++
++fn stage(target: Target) -> Stage {
++    Stage { game: Rect { x: 0, y: 0, w: 640, h: 360 }, button: Rect { x: 200, y: 250, w: 240, h: 40 }, target }
++}
++
++/// The glance waits while a scene is over the game, and only then.
++#[test]
++fn the_stage_covers_the_screen_only_while_a_scene_plays() {
++    let mut scenes = StageScenes::default();
++    assert!(!scenes.covers_screen() && !scenes.running(), "nothing plays yet");
++    // claw is made on a thread: covered from the play on, before its first frame.
++    scenes.play("claw", stage(Target::Screen));
++    let notes = scenes.notes();
++    if notes.iter().any(|note| note.contains("no GPU")) {
++        return;
++    }
++    assert!(scenes.covers_screen() && scenes.running(), "a scene is on its way: {notes:?}");
++    scenes.stop();
++    assert!(!scenes.covers_screen() && !scenes.running(), "stopped");
++    // Into 直播模式's window only: nothing over the game, and drawn on the scene's timer all the same.
++    scenes.play("stars", stage(Target::Stream));
++    assert!(!scenes.covers_screen() && scenes.running());
++}
++
++#[cfg(not(windows))]
++mod on_the_stand_in {
++    use super::super::super::super::uncaught;
++    use super::window::{FRAMES, REFUSED, SHOWN};
++    use super::*;
++
++    /// The scenes, with 直播模式 on; None where this machine has no chip at all to draw on.
++    fn scenes() -> Option<StageScenes> {
++        let mut scenes = StageScenes::default();
++        scenes.open_gpu().ok()?;
++        scenes.feed.borrow_mut().wanted = true;
++        Some(scenes)
++    }
++
++    fn lose(scenes: &StageScenes) {
++        scenes.gpu.as_ref().expect("a gpu").device.destroy();
++    }
++
++    /// Ticks until `done`, up to two minutes: claw and lyre take a while to make here.
++    fn until(scenes: &mut StageScenes, done: impl Fn(&StageScenes) -> bool) {
++        let since = Instant::now();
++        while !done(scenes) {
++            assert!(since.elapsed().as_secs() < 120, "{:?}", scenes.notes);
++            scenes.tick();
++            std::thread::sleep(std::time::Duration::from_millis(5));
++        }
++    }
++
++    #[test]
++    fn a_lost_gpu_ends_the_scene_and_the_next_one_opens_it_again() {
++        let Some(mut scenes) = scenes() else { return };
++        uncaught::take();
++        for (round, target) in [Target::Screen, Target::Screen, Target::Stream, Target::Stream].into_iter().enumerate() {
++            scenes.play("ice", stage(target));
++            scenes.tick();
++            assert!(scenes.running(), "{round}: it plays: {:?}", scenes.notes);
++            assert_eq!(SHOWN.get(), i32::from(target == Target::Screen));
++            assert!(scenes.feed.borrow().shot().1.is_some(), "{round}: 直播画面 shows it");
++            scenes.notes();
++            lose(&scenes);
++            until(&mut scenes, |scenes| !scenes.running());
++            assert_eq!(SHOWN.get(), 0, "{round}: the game's screen is clear");
++            assert!(scenes.feed.borrow().shot().1.is_none(), "{round}: 直播画面 too");
++            assert!(scenes.gpu.is_none());
++            for _ in 0..5 {
++                scenes.tick();
++            }
++            let notes = scenes.notes();
++            assert_eq!(notes.iter().filter(|note| note.contains("the GPU failed under ice")).count(), 1, "said once: {notes:?}");
++        }
++        assert!(!uncaught::take(), "answered here, not 出了点问题 in the pill");
++    }
++
++    #[test]
++    fn a_gpu_lost_between_scenes_or_while_one_is_made_is_opened_again() {
++        let Some(mut scenes) = scenes() else { return };
++        assert!(scenes.warm_ahead("claw", stage(Target::Screen)));
++        lose(&scenes);
++        scenes.play("stars", stage(Target::Screen));
++        assert!(scenes.playing.is_some() && scenes.ahead.is_empty(), "{:?}", scenes.notes);
++        // Lost while its pictures are made: the scene ends, and no music waits for it for ever.
++        scenes.play("claw", stage(Target::Screen));
++        assert!(scenes.waiting());
++        lose(&scenes);
++        scenes.tick();
++        assert!(!scenes.waiting() && !scenes.running());
++        scenes.play("claw", stage(Target::Screen));
++        until(&mut scenes, |scenes| !scenes.waiting());
++        assert!(scenes.playing.is_some() && SHOWN.get() == 1, "{:?}", scenes.notes);
++    }
++
++    /// The first frame not shown: the scene is made again on WARP, where its old pictures were another device's.
++    #[test]
++    fn a_scene_whose_first_frame_is_not_shown_plays_on_warp() {
++        for key in ["ice", "claw"] {
++            let Some(mut scenes) = scenes() else { return };
++            assert!(scenes.warm_ahead("lyre", stage(Target::Screen)));
++            REFUSED.set(1);
++            scenes.play(key, stage(Target::Screen));
++            until(&mut scenes, |scenes| !scenes.waiting());
++            assert_eq!(scenes.warp, Warp::Session, "the chip works and shows nothing: {:?}", scenes.notes);
++            assert!(scenes.ahead.is_empty(), "made on the old device");
++            let playing = scenes.playing.as_ref().expect("it plays on WARP");
++            assert_eq!(playing.window.path(), Path::Layered);
++            let before = FRAMES.get();
++            scenes.tick();
++            assert!(scenes.running() && FRAMES.get() == before + 1, "{:?}", scenes.notes);
++            // WARP shows nothing either: not played, and not tried over and over.
++            REFUSED.set(1);
++            scenes.play("stars", stage(Target::Screen));
++            assert!(!scenes.running() && REFUSED.get() == 0 && SHOWN.get() == 0);
++        }
++    }
++
++    /// A panic of wgpu's (a lost device under a wait) is answered as a loss is.
++    #[test]
++    fn a_panic_under_a_scene_ends_it_and_not_the_app() {
++        let Some(mut scenes) = scenes() else { return };
++        scenes.play("stars", stage(Target::Screen));
++        scenes.safely(|_| panic!("Device::poll"));
++        assert!(!scenes.running() && scenes.gpu.is_none() && SHOWN.get() == 0);
++        scenes.play("stars", stage(Target::Screen));
++        assert!(scenes.running());
++    }
++}
+diff --git a/rust/app/src/wiring/scenes_window_tests.rs b/rust/app/src/wiring/scenes_window_tests.rs
+new file mode 100644
+index 0000000..43fb91b
+--- /dev/null
++++ b/rust/app/src/wiring/scenes_window_tests.rs
+@@ -0,0 +1,105 @@
++//! The scene's window (stage::window) off Windows, for tests: frames drawn offscreen, and the windows in view counted.
++
++use scenes::prim::Frame;
++use stage::paint::{Gpu, Offscreen, Painter};
++use std::cell::Cell;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++#[allow(dead_code)]
++pub enum Path {
++    Composition,
++    Layered,
++}
++
++thread_local! {
++    /// How many windows are over the game.
++    pub static SHOWN: Cell<i32> = const { Cell::new(0) };
++    /// The next this many frames are not shown, as when a swap chain times out.
++    pub static REFUSED: Cell<u32> = const { Cell::new(0) };
++    pub static FRAMES: Cell<u32> = const { Cell::new(0) };
++}
++
++pub fn forced_path() -> Option<Path> {
++    None
++}
++
++pub fn display_ids() -> Vec<(u32, u32)> {
++    Vec::new()
++}
++
++pub fn capture(_area: [i32; 4]) -> Result<Vec<u8>, String> {
++    Err("no desktop".into())
++}
++
++pub struct Overlay {
++    area: [i32; 4],
++    path: Path,
++    painter: Painter,
++    off: Offscreen,
++    shown: Cell<bool>,
++    pub tried: Vec<String>,
++}
++
++impl Overlay {
++    pub fn open(gpu: &Gpu, area: [i32; 4], prefer: Option<Path>) -> Result<Self, String> {
++        let (w, h, format) = (area[2] as u32, area[3] as u32, wgpu::TextureFormat::Bgra8Unorm);
++        let painter = Painter::new(gpu, w, h, format, None);
++        let off = Offscreen::new(gpu, w, h, format);
++        Ok(Self { area, path: prefer.unwrap_or(Path::Composition), painter, off, shown: Cell::new(false), tried: Vec::new() })
++    }
++
++    pub fn path(&self) -> Path {
++        self.path
++    }
++
++    pub fn set_still(&self, gpu: &Gpu, frame: &Frame) {
++        self.painter.set_still(gpu, frame);
++    }
++
++    pub fn still_texture(&self) -> &wgpu::Texture {
++        self.painter.still_texture()
++    }
++
++    pub fn set_still_pixels(&self, gpu: &Gpu, rgba: &[u8]) {
++        self.painter.set_still_pixels(gpu, rgba);
++    }
++
++    pub fn show(&self) -> Result<(), String> {
++        if !self.shown.replace(true) {
++            SHOWN.set(SHOWN.get() + 1);
++        }
++        Ok(())
++    }
++
++    pub fn hide(&self) {
++        if self.shown.replace(false) {
++            SHOWN.set(SHOWN.get() - 1);
++        }
++    }
++
++    pub fn area(&self) -> [i32; 4] {
++        self.area
++    }
++
++    pub fn pump_own(&self) {}
++
++    pub fn present(&mut self, gpu: &Gpu, frame: &Frame) -> Result<(), String> {
++        if REFUSED.get() > 0 {
++            REFUSED.set(REFUSED.get() - 1);
++            return Err("Timeout".into());
++        }
++        self.painter.render(gpu, frame, &self.off.view);
++        FRAMES.set(FRAMES.get() + 1);
++        Ok(())
++    }
++
++    pub fn read_back_bgra(&self, gpu: &Gpu, _frame: &Frame) -> Result<Vec<u8>, String> {
++        self.off.read(gpu)
++    }
++}
++
++impl Drop for Overlay {
++    fn drop(&mut self) {
++        self.hide();
++    }
++}
+diff --git a/rust/app/src/wiring/stubs.rs b/rust/app/src/wiring/stubs.rs
+index 7d0926b..0f0d4b0 100644
+--- a/rust/app/src/wiring/stubs.rs
++++ b/rust/app/src/wiring/stubs.rs
+@@ -156,8 +156,13 @@ pub struct Stage {
+ pub trait ScenePlayer {
+     fn play(&mut self, scene_key: &str, stage: Stage);
+     fn stop(&mut self);
+-    /// One turn of the window's timer: the next frame of a scene that plays.
++    /// One turn of the scene's timer: the next frame of a scene that plays.
+     fn tick(&mut self) {}
++    /// A scene plays, over the game or only into 直播画面, or is being made: it ticks on a timer of its own
++    /// (`scene_timer`), not with the window's.
++    fn running(&self) -> bool {
++        false
++    }
+     /// What happened since the last call (the adapter, the window's path, frame times, failures), for the log.
+     fn notes(&mut self) -> Vec<String> {
+         Vec::new()
+diff --git a/rust/scenes/src/play.rs b/rust/scenes/src/play.rs
+index 26f5951..8a4ed4f 100644
+--- a/rust/scenes/src/play.rs
++++ b/rust/scenes/src/play.rs
+@@ -21,8 +21,9 @@ pub struct Play {
+ /// The play the pictures are taken of.
+ pub const STILL: Play = Play { seed: 0, level: Level::Full };
+ 
+-/// The tick is 33 ms: a frame this long after the one before it came late.
+-const LATE_S: f64 = 0.05;
++/// A frame this long after the one before it came late. In time is 33 ms (the scenes' tick), 47 where Windows' timers
++/// keep to its 15.6 ms steps (before 10 1803), and 33 and 67 in turn for 直播画面 alone, which skips a tick now and then.
++const LATE_S: f64 = 0.07;
+ /// This long without a frame is a pause, not a slow PC.
+ const PAUSE_S: f64 = 1.0;
+ /// So many more late frames than frames in time, and the rest is drawn Light.
+@@ -101,14 +102,21 @@ mod tests {
+ 
+     #[test]
+     fn a_pc_that_keeps_up_is_drawn_everything() {
+-        assert_eq!(played(&mut Turn::new(false, false), 0.033), Level::Full);
++        // The 33 ms tick as it comes, and on a Windows whose timers keep to 15.6 ms steps, a step late too.
++        for step in [0.033, 0.035, 0.047, 0.0625] {
++            assert_eq!(played(&mut Turn::new(false, false), step), Level::Full, "{step}");
++        }
+     }
+ 
+     #[test]
+     fn a_slow_pc_gets_the_light_level_within_a_second_and_keeps_it() {
++        for step in [0.072, 0.08, 0.1] {
++            let mut turn = Turn::new(false, false);
++            let first = (0..60).map(|i| f64::from(i) * step).find(|&t| turn.at(t, t).level == Level::Light);
++            assert!(first.is_some_and(|t| t < 1.0), "{step}: {first:?}");
++        }
+         let mut turn = Turn::new(false, false);
+-        let first = (0..60).map(|i| f64::from(i) * 0.08).find(|&t| turn.at(t, t).level == Level::Light);
+-        assert!(first.is_some_and(|t| t < 1.0), "{first:?}");
++        assert_eq!(played(&mut turn, 0.08), Level::Light);
+         assert_eq!(played(&mut turn, 0.033), Level::Light, "no going back and forth");
+     }
+ 
+@@ -118,7 +126,7 @@ mod tests {
+         let mut now = 0.0;
+         for i in 0..150 {
+             now += match i % 10 {
+-                0..3 => 0.07,
++                0..3 => 0.09,
+                 9 => 1.5,
+                 _ => 0.033,
+             };
+diff --git a/rust/scenes/src/render/mod.rs b/rust/scenes/src/render/mod.rs
+index 3021b5f..902ddae 100644
+--- a/rust/scenes/src/render/mod.rs
++++ b/rust/scenes/src/render/mod.rs
+@@ -5,7 +5,7 @@
+ //! - `read`: reading a drawn texture back as packed RGBA rows, at any width (rows padded for the copy).
+ 
+ /// The texture's bytes, 4 per pixel, rows packed, waiting for the chip. Works at any width: the copy's
+-/// rows are padded to wgpu's 256-byte alignment and the padding dropped.
++/// rows are padded to wgpu's 256-byte alignment and the padding dropped. All clear when the device gave no frame (lost).
+ pub fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+     let size = texture.size();
+     let row = size.width * 4;
+@@ -20,8 +20,14 @@ pub fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture)
+     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: None };
+     encoder.copy_texture_to_buffer(texture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, size);
+     queue.submit([encoder.finish()]);
+-    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
++    let (sender, answer) = std::sync::mpsc::channel();
++    buffer.slice(..).map_async(wgpu::MapMode::Read, move |ready| {
++        let _ = sender.send(ready.is_ok());
++    });
+     let _ = device.poll(wgpu::PollType::Wait);
++    if answer.try_recv() != Ok(true) {
++        return vec![0; row as usize * size.height as usize];
++    }
+     let mapped = buffer.slice(..).get_mapped_range();
+     if padded == row {
+         return mapped.to_vec();
+diff --git a/rust/stage/src/paint.rs b/rust/stage/src/paint.rs
+index 0b21f4f..bdc98bd 100644
+--- a/rust/stage/src/paint.rs
++++ b/rust/stage/src/paint.rs
+@@ -4,6 +4,7 @@
+ //! the game leaves the lobby picture out (the game shows through), drawing on transparent.
+ 
+ use scenes::prim::{Frame, Prim, PICTURE};
++use std::sync::{Arc, OnceLock};
+ use wgpu::util::DeviceExt;
+ 
+ /// Which adapter to ask for.
+@@ -19,11 +20,15 @@ pub enum Adapter {
+ }
+ 
+ /// An instance, adapter, device and queue. On Windows only DX12 (DirectComposition needs it).
++#[derive(Clone)]
+ pub struct Gpu {
+     pub instance: wgpu::Instance,
+     pub adapter: wgpu::Adapter,
+     pub device: wgpu::Device,
+     pub queue: wgpu::Queue,
++    /// The first error the device gave. wgpu's own answer to one is a panic, which closed the app when a driver
++    /// was updated or reset.
++    fault: Arc<OnceLock<String>>,
+ }
+ 
+ impl Gpu {
+@@ -53,14 +58,41 @@ impl Gpu {
+                 ..Default::default()
+             }))
+                 .map_err(|e| e.to_string())?;
++        let fault = Arc::new(OnceLock::new());
++        let (failed, lost) = (fault.clone(), fault.clone());
++        device.on_uncaptured_error(Box::new(move |error: wgpu::Error| {
++            let _ = failed.set(error.to_string().split_whitespace().collect::<Vec<_>>().join(" "));
++        }));
++        device.set_device_lost_callback(move |_, why| {
++            let _ = lost.set(format!("the device was lost: {why}"));
++        });
+         Ok(Self {
+             instance,
+             adapter,
+             device,
+             queue,
++            fault,
+         })
+     }
+ 
++    /// Err once the device was lost or refused something: nothing drawn on it since can be trusted, and a new
++    /// `Gpu` has to be opened.
++    pub fn check(&self) -> Result<(), String> {
++        self.fault.get().map_or(Ok(()), |why| Err(why.clone()))
++    }
++
++    /// Asks the chip now: a device lost while nothing was drawn only says so when it is used.
++    pub fn works(&self) -> bool {
++        let _ = self.device.create_buffer(&wgpu::BufferDescriptor {
++            label: None,
++            size: 256,
++            usage: wgpu::BufferUsages::COPY_DST,
++            mapped_at_creation: false,
++        });
++        self.queue.submit([]);
++        self.check().is_ok()
++    }
++
+     /// The adapter's name, kind and backend, e.g. "Microsoft Basic Render Driver (Cpu, Dx12)".
+     pub fn name(&self) -> String {
+         describe(&self.adapter.get_info())
+@@ -363,8 +395,9 @@ impl Offscreen {
+         }
+     }
+ 
+-    /// The last frame's bytes, 4 per pixel, rows packed, waiting for the chip.
+-    pub fn read(&self, gpu: &Gpu) -> Vec<u8> {
++    /// The last frame's bytes, 4 per pixel, rows packed, waiting for the chip; Err when the device gave none.
++    pub fn read(&self, gpu: &Gpu) -> Result<Vec<u8>, String> {
++        gpu.check()?;
+         let row = self.width * 4;
+         let padded =
+             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+@@ -389,14 +422,21 @@ impl Offscreen {
+             self.texture.size(),
+         );
+         gpu.queue.submit([encoder.finish()]);
+-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
++        let (sender, answer) = std::sync::mpsc::channel();
++        buffer.slice(..).map_async(wgpu::MapMode::Read, move |ready| {
++            let _ = sender.send(ready.is_ok());
++        });
+         let _ = gpu.device.poll(wgpu::PollType::Wait);
++        if answer.try_recv() != Ok(true) {
++            gpu.check()?;
++            return Err("the frame could not be read back".into());
++        }
+         let mapped = buffer.slice(..).get_mapped_range();
+-        mapped
++        Ok(mapped
+             .chunks(padded as usize)
+             .flat_map(|line| &line[..row as usize])
+             .copied()
+-            .collect()
++            .collect())
+     }
+ }
+ 
+diff --git a/rust/stage/src/scene_own_tests.rs b/rust/stage/src/scene_own_tests.rs
+index 78703a5..21d3b27 100644
+--- a/rust/stage/src/scene_own_tests.rs
++++ b/rust/stage/src/scene_own_tests.rs
+@@ -94,12 +94,12 @@ fn on_the_stages_device_frames_are_copied_not_read_back() {
+         let (frame, pixels) = shoot_into(shared.as_mut(), 1.5, painter.still_texture());
+         assert!(pixels.is_none(), "{key}: nothing read back");
+         painter.render(&gpu, &frame, &off.view);
+-        let copied = off.read(&gpu);
++        let copied = off.read(&gpu).expect("the frame");
+         let mut own = make_own(key, &stage).expect(key);
+         let (frame, pixels) = shoot(&mut own, 1.5);
+         painter.set_still_pixels(&gpu, &pixels.expect("pixels"));
+         painter.render(&gpu, &frame, &off.view);
+-        let read = off.read(&gpu);
++        let read = off.read(&gpu).expect("the frame");
+         assert!(psnr(&copied, &read) > 60.0, "{key}: {:.1} dB", psnr(&copied, &read));
+         assert!(copied.chunks(4).any(|p| p[3] > 0), "{key}: drawn");
+     }
+@@ -158,3 +158,26 @@ fn the_installed_folders_pictures_are_found() {
+     assert_eq!(super::assets_from(Some(&exe)), Some(beside), "assets beside the exe come first");
+     let _ = std::fs::remove_dir_all(&root);
+ }
++
++/// A driver update or reset, or a call the chip refuses: said by `check` and `read`, where wgpu alone panics.
++#[test]
++fn a_lost_or_failing_device_says_so_and_never_panics() {
++    use crate::paint::{Adapter, Offscreen, Painter};
++    let Ok(gpu) = Gpu::new(Adapter::Default) else { return };
++    let format = wgpu::TextureFormat::Rgba8Unorm;
++    let off = Offscreen::new(&gpu, 64, 36, format);
++    let painter = Painter::new(&gpu, 64, 36, format, None);
++    assert!(gpu.works() && off.read(&gpu).is_ok());
++    gpu.device.destroy();
++    painter.render(&gpu, &picture([64.0, 36.0]), &off.view);
++    assert!(off.read(&gpu).is_err());
++    assert!(!gpu.works(), "lost: a new one is needed");
++    assert_eq!(scenes::render::read(&gpu.device, &gpu.queue, &off.texture), vec![0; 64 * 36 * 4], "a clear frame");
++
++    // A picture of another device's (what the WARP fallback drew with until now) is refused.
++    let (one, other) = (Gpu::new(Adapter::Default).expect("again"), Gpu::new(Adapter::Default).expect("another"));
++    let (theirs, ours) = (Offscreen::new(&one, 64, 36, format), Painter::new(&other, 64, 36, format, None));
++    ours.render(&other, &picture([64.0, 36.0]), &theirs.view);
++    assert!(other.check().is_err(), "said, not a panic");
++    assert!(one.works());
++}
+diff --git a/rust/stage/src/window/dcomp.rs b/rust/stage/src/window/dcomp.rs
+index 60ec413..276f842 100644
+--- a/rust/stage/src/window/dcomp.rs
++++ b/rust/stage/src/window/dcomp.rs
+@@ -92,7 +92,7 @@ impl Composition {
+         painter: &Painter,
+         frame: &Frame,
+         area: ScreenRect,
+-    ) -> Vec<u8> {
++    ) -> Result<Vec<u8>, String> {
+         let off = Offscreen::new(gpu, area[2] as u32, area[3] as u32, self.format);
+         painter.render(gpu, frame, &off.view);
+         off.read(gpu)
+diff --git a/rust/stage/src/window/layered.rs b/rust/stage/src/window/layered.rs
+index cb4d17c..742f48b 100644
+--- a/rust/stage/src/window/layered.rs
++++ b/rust/stage/src/window/layered.rs
+@@ -112,7 +112,7 @@ impl Layered {
+ 
+     pub fn present(&mut self, gpu: &Gpu, painter: &Painter, frame: &Frame, hwnd: HWND, area: ScreenRect) -> Result<(), String> {
+         painter.render(gpu, frame, &self.off.view);
+-        self.last = self.off.read(gpu);
++        self.last = self.off.read(gpu)?;
+         let bytes = self.dib.bytes();
+         if self.last.len() != bytes.len() {
+             return Err(format!("read {} bytes, want {}", self.last.len(), bytes.len()));
+diff --git a/rust/stage/src/window/mod.rs b/rust/stage/src/window/mod.rs
+index e78c95e..1f060c0 100644
+--- a/rust/stage/src/window/mod.rs
++++ b/rust/stage/src/window/mod.rs
+@@ -249,14 +249,14 @@ impl Overlay {
+     }
+ 
+     /// The frame as read_back gives it, in GDI's BGRA order (to compare with `capture`).
+-    pub fn read_back_bgra(&self, gpu: &Gpu, frame: &Frame) -> Vec<u8> {
+-        let mut px = self.read_back(gpu, frame);
++    pub fn read_back_bgra(&self, gpu: &Gpu, frame: &Frame) -> Result<Vec<u8>, String> {
++        let mut px = self.read_back(gpu, frame)?;
+         if let Target::Composition(c) = &self.target {
+             if c.format == wgpu::TextureFormat::Rgba8Unorm {
+                 crate::seen::swap_red_blue(&mut px);
+             }
+         }
+-        px
++        Ok(px)
+     }
+ 
+     pub fn hide(&self) {
+@@ -273,10 +273,10 @@ impl Overlay {
+ 
+     /// The last frame's premultiplied BGRA bytes, where this path keeps them (Layered: always;
+     /// Composition: drawn again offscreen in the swap chain's format).
+-    pub fn read_back(&self, gpu: &Gpu, frame: &Frame) -> Vec<u8> {
++    pub fn read_back(&self, gpu: &Gpu, frame: &Frame) -> Result<Vec<u8>, String> {
+         match &self.target {
+             Target::Composition(c) => c.read_back(gpu, &self.painter, frame, self.area),
+-            Target::Layered(l) => l.last().to_vec(),
++            Target::Layered(l) => Ok(l.last().to_vec()),
+         }
+     }
+ }
+diff --git a/rust/stage/tests/overlay.rs b/rust/stage/tests/overlay.rs
+index c3fcf90..5665334 100644
+--- a/rust/stage/tests/overlay.rs
++++ b/rust/stage/tests/overlay.rs
+@@ -27,7 +27,7 @@ fn draw(gpu: &Gpu, format: wgpu::TextureFormat, t: f64) -> Vec<u8> {
+     let off = Offscreen::new(gpu, W, H, format);
+     painter.render(gpu, &scene.frame(t), &off.view);
+     finish(gpu);
+-    off.read(gpu)
++    off.read(gpu).expect("the frame")
+ }
+ 
+ #[test]
+diff --git a/rust/stage/tests/windows_desktop.rs b/rust/stage/tests/windows_desktop.rs
+index cc27412..f4a84fa 100644
+--- a/rust/stage/tests/windows_desktop.rs
++++ b/rust/stage/tests/windows_desktop.rs
+@@ -69,7 +69,7 @@ fn played(gpu: &Gpu, key: &str, path: Path, area: [i32; 4]) -> Result<f64, Strin
+     wait(250);
+     let after = capture(area)?;
+     let frame = last.ok_or("no frame")?;
+-    let expected = window.read_back_bgra(gpu, &frame);
++    let expected = window.read_back_bgra(gpu, &frame).expect("the frame");
+     save(&format!("{key}-{path:?}.png"), area, &after);
+     window.hide();
+     drop(window);
+diff --git a/rust/stage/tests/windows_overlay.rs b/rust/stage/tests/windows_overlay.rs
+index 711eda3..7a71515 100644
+--- a/rust/stage/tests/windows_overlay.rs
++++ b/rust/stage/tests/windows_overlay.rs
+@@ -33,7 +33,7 @@ fn play(path: Option<Path>) -> Path {
+     times.sort_by(f64::total_cmp);
+     let frame = scene.frame(2.0);
+     overlay.present(&gpu, &frame).expect("present");
+-    let px = overlay.read_back(&gpu, &frame);
++    let px = overlay.read_back(&gpu, &frame).expect("the frame");
+     assert_eq!(px.len(), (AREA[2] * AREA[3] * 4) as usize);
+     let [gx, gy, gw, gh] = stage.gap;
+     let at = |x: f64, y: f64| px[((y as usize) * AREA[2] as usize + x as usize) * 4 + 3];

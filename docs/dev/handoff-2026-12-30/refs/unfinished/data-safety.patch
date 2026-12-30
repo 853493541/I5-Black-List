@@ -1,0 +1,1512 @@
+diff --git a/build/launcher/Launcher.cs b/build/launcher/Launcher.cs
+index 02297ee..66d0baf 100644
+--- a/build/launcher/Launcher.cs
++++ b/build/launcher/Launcher.cs
+@@ -10,8 +10,8 @@
+ // Updates: the app unpacks a new version into update.new (see blacklist_detect/updater.py).
+ // Before starting Python, the launcher lays those files over the folder, moving each file it
+ // replaces into update.old, and leaves update.check behind. The new version deletes
+-// update.check once it is running; if the launcher finds update.check still there, the new
+-// version never got that far, and the files in update.old go back. --wait-pid N waits for the
++// update.check once it is running; if the launcher finds update.check still there and no copy
++// running, the new version never got that far, and the files in update.old go back. --wait-pid N waits for the
+ // app that asked for the restart to close first; --apply-only does the update step and stops.
+ 
+ using System;
+@@ -200,6 +200,9 @@ static class Updates
+             }
+             if (File.Exists(pending))
+             {
++                // Opened twice right after an update: the new version is still starting, not failed.
++                if (RunningHere(root))
++                    return null;
+                 Restore(root, backup, pending);
+                 Say(root, "新版本启动失败，已恢复到之前的版本 (the new version never confirmed it started)");
+                 return "新版本启动失败，已恢复到之前的版本。";
+diff --git a/docs/dev/research/rust-switchover.md b/docs/dev/research/rust-switchover.md
+index dc93607..1b839fd 100644
+--- a/docs/dev/research/rust-switchover.md
++++ b/docs/dev/research/rust-switchover.md
+@@ -65,7 +65,9 @@ there. The only write during the switch is v1.0.1's own `mirrors.json` (the rout
+ `switchover::after_good_start(root, version)`, called by the app once it is up (main window or tray shown,
+ lists loaded; run it off the UI thread, deleting ~9,000 files takes seconds):
+ 
+-1. `stage::confirm_started`: deletes `update.check` and `update.old`; from here the launcher keeps the Rust app.
++1. `stage::confirm_started`: deletes `update.check` / `update.starting`; from here the launcher keeps the Rust app.
++   The app calls it three seconds after its window shows; this step and the rest wait until the models have loaded,
++   so a PC where names cannot be read keeps `update.old` and the Python runtime. Then `update.old` goes.
+ 2. Unless an update is waiting (`update.new`, `update.part`) or unconfirmed (`update.check`), deletes every
+    file under `runtime\` and `blacklist_detect\` that `files.txt` does not list, then the empty folders.
+    Nothing else in the folder is touched. Without a proper `files.txt` (it must list itself, the marker and
+@@ -82,6 +84,12 @@ added are deleted, the replaced ones return, the new ones it cannot delete are l
+ (inert; the next Apply replaces them). The player sees 新版本启动失败，已恢复到之前的版本 and is on v1.0.1
+ again, data untouched. Nothing was deleted, as the clean-up only runs after the confirmation.
+ 
++Opened twice right after the update, v1.0.1's launcher (which updates never replace: swapping the only exe the
++player's shortcut opens is not worth the risk) would do the same under a Rust app still starting. So the Rust app, once it
++is the one copy, renames `update.check` to `update.starting` and counts its starts there (`stage::begin_start`); at the
++third start without a confirmed one it renames it back and starts the launcher, which rolls back as above. A crash before
++that point still leaves `update.check`. Launchers built since then also leave `update.check` alone while a copy runs.
++
+ ## Releases after the switch
+ 
+ The Rust updater (`rust/data/src/update`) keeps v1.0.1's rules (`stage::allowed`, the marker), so every
+diff --git a/rust/app/src/main.rs b/rust/app/src/main.rs
+index 504410f..95987ef 100644
+--- a/rust/app/src/main.rs
++++ b/rust/app/src/main.rs
+@@ -87,7 +87,7 @@ fn main() -> ExitCode {
+     let options = Options::parse(&args);
+     let started = match startup::start(&options) {
+         Ok(Outcome::Run(started)) => started,
+-        Ok(Outcome::AlreadyRunning) => return ExitCode::SUCCESS,
++        Ok(Outcome::AlreadyRunning | Outcome::GoingBack) => return ExitCode::SUCCESS,
+         Err(error) => {
+             eprintln!("{error}");
+             return ExitCode::FAILURE;
+@@ -261,6 +261,40 @@ fn keys(_store: &data::store::Store, _log: &startup::AppLog) -> Box<dyn Keys> {
+     Box::new(app::wiring::runner::NoKeys)
+ }
+ 
++/// Sweeps what the release no longer ships, off the window's thread, once names can be read here. Where the models never
++/// load, the old version's files stay: they are the way back.
++fn sweep_once_it_reads(runner: Rc<RefCell<Runner>>, install: std::path::PathBuf) {
++    if runner.borrow().warming() {
++        slint::Timer::single_shot(Duration::from_secs(1), move || sweep_once_it_reads(runner, install));
++        return;
++    }
++    if !runner.borrow().reads() {
++        runner.borrow().log.warn("After start: names cannot be read here; the old version's files are kept.");
++        return;
++    }
++    let data_root = runner.borrow().root.clone();
++    let started = std::thread::Builder::new().name("AfterStart".into()).spawn(move || {
++        let cleaned = data::update::switchover::after_good_start(&install, VERSION);
++        startup::AppLog::open(&data_root).info(&format!(
++            "After start: confirmed {}, {} old files deleted, {} left for the next start.",
++            cleaned.confirmed, cleaned.files, cleaned.failed
++        ));
++        // v1.0.1's copy of its models, made when its folder's path had Chinese characters (about 99 MB).
++        let dropped = data::update::switchover::drop_v1_model_copy(&data::update::switchover::v1_copy_bases(), &data_root);
++        if dropped.files + dropped.failed > 0 {
++            startup::AppLog::open(&data_root).info(&format!(
++                "After start: v1.0.1's model copy: {} files ({} MB) deleted, {} left for the next start.",
++                dropped.files,
++                dropped.bytes / 1_000_000,
++                dropped.failed
++            ));
++        }
++    });
++    if let Err(error) = started {
++        runner.borrow().log.warn(&format!("After start: not run: {error}"));
++    }
++}
++
+ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Error>> {
+     let Started { root, log, store, models, claim, install } = started;
+     // Screen pixels, not scaled ones, before any window or screen copy: at 125 % a copy made without it is cut.
+@@ -366,28 +400,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
+                     app::wiring::life::Confirmed::Say(text) => told.say(&text),
+                 }
+             }
+-            // Then sweep what the release no longer ships, off the window's thread.
+-            let data_root = confirming.borrow().root.clone();
+-            let started = std::thread::Builder::new().name("AfterStart".into()).spawn(move || {
+-                let cleaned = data::update::switchover::after_good_start(&install, VERSION);
+-                startup::AppLog::open(&data_root).info(&format!(
+-                    "After start: confirmed {}, {} old files deleted, {} left for the next start.",
+-                    cleaned.confirmed, cleaned.files, cleaned.failed
+-                ));
+-                // v1.0.1's copy of its models, made when its folder's path had Chinese characters (about 99 MB).
+-                let dropped = data::update::switchover::drop_v1_model_copy(&data::update::switchover::v1_copy_bases(), &data_root);
+-                if dropped.files + dropped.failed > 0 {
+-                    startup::AppLog::open(&data_root).info(&format!(
+-                        "After start: v1.0.1's model copy: {} files ({} MB) deleted, {} left for the next start.",
+-                        dropped.files,
+-                        dropped.bytes / 1_000_000,
+-                        dropped.failed
+-                    ));
+-                }
+-            });
+-            if let Err(error) = started {
+-                log.warn(&format!("After start: not run: {error}"));
+-            }
++            sweep_once_it_reads(confirming.clone(), install);
+         });
+     }
+     let (on_close, closing) = (runner.clone(), window.as_weak());
+diff --git a/rust/app/src/ui_app.rs b/rust/app/src/ui_app.rs
+index 56db7a9..fea9ad0 100644
+--- a/rust/app/src/ui_app.rs
++++ b/rust/app/src/ui_app.rs
+@@ -764,6 +764,7 @@ impl MainUi {
+     pub fn pump(&self) -> Vec<UiEvent> {
+         self.scenes_tick();
+         self.follow_system();
++        self.watch_saves();
+         let mut events = self.bus.drain();
+         let mut changed = false;
+         let listed = {
+@@ -823,6 +824,15 @@ impl MainUi {
+         left
+     }
+ 
++    /// A change that did not reach the disk: tried again, and said once when it still does not go.
++    fn watch_saves(&self) {
++        let failed = self.store.borrow().watch_unsaved(std::time::Instant::now());
++        if let Some(line) = failed {
++            self.notes.borrow_mut().push(line);
++            self.say("没存上，稍后会再试");
++        }
++    }
++
+     /// The store's part of an event: Some(changed) when done here, None for the runner.
+     fn apply(&self, event: &UiEvent) -> Option<bool> {
+         if let UiEvent::SaveMoved(save) = event {
+@@ -866,9 +876,15 @@ impl MainUi {
+                     _ => {}
+                 }
+             }
+-            UiEvent::Settings(action) => match crate::settings::apply(&mut store, action.clone()).ok()? {
+-                crate::settings::Applied::Saved => {}
+-                crate::settings::Applied::ForApp(crate::settings::Action::Reset) => {
++            UiEvent::Settings(action) => match crate::settings::apply(&mut store, action.clone()) {
++                Err(error) => {
++                    // Only 清空数据 fails: the store put everything back, and the runner's side is not done.
++                    self.notes.borrow_mut().push(format!("清空数据: not done, everything kept: {error}"));
++                    self.say_settings("清空失败，数据都还在，再试一次");
++                    return Some(true);
++                }
++                Ok(crate::settings::Applied::Saved) => {}
++                Ok(crate::settings::Applied::ForApp(crate::settings::Action::Reset)) => {
+                     // 清空数据: the store is new; nothing older can be put back. The runner does the app's side.
+                     self.undo.borrow_mut().drop_it();
+                     // Nor can a toast's 撤销 from just before: a 嘉宾 one would put the old 黑名单 back whole.
+@@ -891,7 +907,7 @@ impl MainUi {
+                     return None;
+                 }
+                 // 静音 / 播放 reach the runner's player too (it redraws the pages after).
+-                crate::settings::Applied::SavedForApp(_) | crate::settings::Applied::ForApp(_) => return None,
++                Ok(crate::settings::Applied::SavedForApp(_) | crate::settings::Applied::ForApp(_)) => return None,
+             },
+             UiEvent::Shell(ShellAction::RenamePlayer(name)) => {
+                 store.settings.player_name = crate::shell::stored_player_name(name);
+@@ -1254,14 +1270,18 @@ impl MainUi {
+         let mut kept = ops::Undo::default();
+         kept.keep(&store);
+         kept.keep_likes(&store);
++        // On the 黑名单 first, then off 嘉宾: whatever happens between, the name is on one of them.
++        let saved = match save.edit {
++            None => store.add(&save.name, &save.detail, &save.tags),
++            Some(index) => store.update_at(index, &save.name, &save.tags, &save.detail).map(|_| None),
++        };
+         if let Some(at) = store.like_index(&save.name) {
+-            if let Err(error) = store.remove_like(at) {
++            if let Err(error) = store.move_like_out(at) {
+                 eprintln!("save: {error}");
+-                return false;
+             }
+         }
+         match save.edit {
+-            None => match store.add(&save.name, &save.detail, &save.tags) {
++            None => match saved {
+                 Ok(Some(entry)) => {
+                     *self.undo.borrow_mut() = kept;
+                     let say = format!("已添加「{}」", ops::listed(&store, &entry.name));
+@@ -1271,8 +1291,8 @@ impl MainUi {
+                 Ok(None) => {}
+                 Err(error) => eprintln!("save: {error}"),
+             },
+-            Some(index) => {
+-                if let Err(error) = store.update_at(index, &save.name, &save.tags, &save.detail) {
++            Some(_) => {
++                if let Err(error) = saved {
+                     eprintln!("save: {error}");
+                 }
+                 self.undo.borrow_mut().drop_it();
+diff --git a/rust/app/src/ui_app_tests.rs b/rust/app/src/ui_app_tests.rs
+index de085fd..d1b92cf 100644
+--- a/rust/app/src/ui_app_tests.rs
++++ b/rust/app/src/ui_app_tests.rs
+@@ -1482,3 +1482,60 @@ fn settings_is_worked_by_the_keyboard() {
+     press(&ui, &enter);
+     assert_eq!(shown(&ui).1, was, "Enter in the open list takes the row the keys are on");
+ }
++
++/// A file another program holds: a folder in its place, which no write replaces.
++fn hold(path: &std::path::Path) {
++    let _ = std::fs::remove_file(path);
++    std::fs::create_dir_all(path.join("held")).unwrap();
++}
++
++#[test]
++fn a_name_that_cannot_be_saved_stays_on_screen_and_the_player_is_told() {
++    use crate::dialogs::DialogAction as D;
++    let (ui, store) = ui_with_store();
++    store.borrow().save_entries().unwrap();
++    hold(&store.borrow().blacklist_path());
++    ui.window.set_page(crate::shell::Page::Settings as i32);
++    step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
++    step(&ui, UiEvent::Dialog(D::SaveName { name: "新来的路人".into(), tags: Vec::new(), detail: String::new() }));
++    assert!(store.borrow().contains_name("新来的路人"));
++    assert_eq!(ui.window.get_settings_notice(), "已添加「新来的路人」", "not said at once: it may be held for a moment");
++    std::thread::sleep(std::time::Duration::from_millis(1100));
++    ui.pump();
++    assert_eq!(ui.window.get_settings_notice(), "没存上，稍后会再试");
++    let notes = ui.notes();
++    assert!(notes.iter().any(|note| note.contains("Not saved: blacklist.json")), "{notes:?}");
++    assert!(!notes.iter().any(|note| note.contains("新来的路人")), "no name in the log");
++    let root = store.borrow().root.clone();
++    let _ = std::fs::remove_dir_all(root);
++}
++
++#[test]
++fn a_reset_that_fails_says_so_and_never_reaches_the_runner() {
++    let (ui, store) = ui_with_store();
++    store.borrow().save_entries().unwrap();
++    let before = store.borrow().entries.clone();
++    hold(&store.borrow().settings_path());
++    let left = step(&ui, UiEvent::Settings(crate::settings::Action::Reset));
++    assert!(left.is_empty(), "开机启动 and the rest stay as they are: {left:?}");
++    assert_eq!(ui.window.get_settings_notice(), "清空失败，数据都还在，再试一次");
++    assert_eq!(store.borrow().entries, before);
++    let root = store.borrow().root.clone();
++    let _ = std::fs::remove_dir_all(root);
++}
++
++/// 移到黑名单: the 黑名单 is written first, so the name is never on neither list on disk.
++#[test]
++fn a_guest_moved_over_stays_a_guest_on_disk_until_the_list_holds_the_name() {
++    let (ui, store) = ui_with_store();
++    store.borrow_mut().add_like("心动小鹿", "", "", &Default::default()).unwrap();
++    store.borrow().save_entries().unwrap();
++    let root = store.borrow().root.clone();
++    hold(&store.borrow().blacklist_path());
++    let save = NameSave { name: "心动小鹿".into(), tags: Vec::new(), detail: String::new(), edit: None };
++    step(&ui, UiEvent::SaveMoved(save));
++    assert!(store.borrow().contains_name("心动小鹿") && store.borrow().like_index("心动小鹿").is_none());
++    let likes = std::fs::read_to_string(root.join("likes.json")).unwrap();
++    assert!(likes.contains("心动小鹿"));
++    let _ = std::fs::remove_dir_all(root);
++}
+diff --git a/rust/app/src/ui_wiring.rs b/rust/app/src/ui_wiring.rs
+index 4157e4a..979aaeb 100644
+--- a/rust/app/src/ui_wiring.rs
++++ b/rust/app/src/ui_wiring.rs
+@@ -283,6 +283,22 @@ pub fn rekey(runner: &mut Runner, last: &mut (String, String)) {
+ /// What 正在更新 says when the update did not go in after MAX_TRIES restarts.
+ pub const UPDATE_STUCK: &str = "更新没装上，关掉所有模仿者小工具后重新打开";
+ 
++/// What 正在更新 says when the launcher could not be started (missing, or held by an antivirus).
++pub const NOT_STARTED: &str = "重启失败，再试一次";
++
++thread_local! {
++    static NOT_RESTARTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++pub fn note_not_restarted() {
++    NOT_RESTARTED.set(true);
++}
++
++/// Whether the last restart_after could not start the launcher, once.
++pub fn restart_failed() -> bool {
++    NOT_RESTARTED.take()
++}
++
+ /// After `ms`, the launcher starts to lay the update over, and this app ends; started from the tray (`background`),
+ /// the new version stays in the tray too. False when it was restarted into this version MAX_TRIES times lately and
+ /// it did not go in: no restart then, which would only loop (the caller says [`UPDATE_STUCK`]).
+@@ -301,6 +317,8 @@ pub fn restart_after(runner: &mut Runner, ms: u64, background: bool) -> bool {
+     slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
+         if app::wiring::updates::restart_into_update(&install, background) {
+             let _ = slint::quit_event_loop();
++        } else {
++            note_not_restarted();
+         }
+     });
+     true
+diff --git a/rust/app/src/update_port.rs b/rust/app/src/update_port.rs
+index 1e5c2ff..62e966b 100644
+--- a/rust/app/src/update_port.rs
++++ b/rust/app/src/update_port.rs
+@@ -105,6 +105,10 @@ impl UpdatePort {
+     pub fn pump(&mut self, runner: &mut Runner) {
+         let presses: Vec<Press> = std::mem::take(&mut *self.presses.borrow_mut());
+         let events = std::mem::take(&mut runner.install_events);
++        if crate::ui_wiring::restart_failed() {
++            runner.log.warn("Update: the launcher could not be started; not restarted.");
++            self.not_restarted(runner, crate::ui_wiring::NOT_STARTED);
++        }
+         if self.quiet {
+             for event in &events {
+                 match event {
+@@ -154,6 +158,18 @@ impl UpdatePort {
+         }
+     }
+ 
++    /// The restart did not happen: 正在重启… has no way out, so the dialog says why, with 重试 and 跳过. Without a dialog
++    /// (in the tray) the toast says it, and 有更新 tries again.
++    fn not_restarted(&mut self, runner: &mut Runner, why: &str) {
++        if let Some((dialog, _)) = self.open.as_mut() {
++            dialog.failed(why);
++            self.fill();
++        } else {
++            self.said.push(why.into());
++            runner.offer_again();
++        }
++    }
++
+     fn fill(&mut self) {
+         if let Some((dialog, window)) = &self.open {
+             fill_update(window, dialog, self.dark);
+@@ -171,10 +187,9 @@ impl UpdatePort {
+                 }
+             }
+             Effect::RestartAfter(ms) => {
+-                // Restarted into this version too often already and it did not go in: the toast says so, and
+-                // 正在重启… stays as it is.
++                // Restarted into this version too often already and it did not go in.
+                 if !(self.restart.0)(runner, ms, self.in_tray) {
+-                    self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
++                    self.not_restarted(runner, crate::ui_wiring::UPDATE_STUCK);
+                 }
+             }
+             Effect::OpenUrl(url) => crate::ui_wiring::open_url(&url),
+@@ -308,6 +323,39 @@ mod tests {
+         assert_eq!(BACKGROUND.with(|seen| seen.take()), [true, false]);
+     }
+ 
++    #[test]
++    fn a_restart_that_does_not_happen_gives_the_dialog_its_buttons_back() {
++        // 正在重启… stayed over the app for good: no button, and ×, Esc and a click outside do nothing there.
++        crate::shots::init();
++        let main = crate::MainWindow::new().unwrap();
++        crate::ui_dialogs::set_host(main.window());
++        fn refused(_: &mut Runner, _: u64, _: bool) -> bool {
++            false
++        }
++        fn no_launcher(_: &mut Runner, _: u64, _: bool) -> bool {
++            crate::ui_wiring::note_not_restarted();
++            true
++        }
++        for (restart, says) in
++            [(Restart(refused), crate::ui_wiring::UPDATE_STUCK), (Restart(no_launcher), crate::ui_wiring::NOT_STARTED)]
++        {
++            let (mut runner, _dir) = offering();
++            let mut port = UpdatePort { restart, ..UpdatePort::default() };
++            port.open(&mut runner);
++            let (dialog, _) = port.open.as_mut().unwrap();
++            // As an installed copy downloads (a test runs from source).
++            *dialog = UpdateDialog::new(runner.offer.as_ref().unwrap(), app::wiring::startup::VERSION, false);
++            runner.install_events.push(Install::Staged);
++            port.pump(&mut runner);
++            port.pump(&mut runner);
++            let (dialog, _) = port.open.as_ref().unwrap();
++            assert_eq!((dialog.status.as_str(), dialog.band_visible, dialog.action.as_str()), (says, true, "重试"));
++            port.presses.borrow_mut().push(Press::Skip);
++            port.pump(&mut runner);
++            assert!(port.open.is_none(), "跳过 closes it");
++        }
++    }
++
+     #[test]
+     fn a_failed_download_in_the_tray_is_offered_again() {
+         let (mut runner, _dir) = offering();
+diff --git a/rust/app/src/wiring/runner.rs b/rust/app/src/wiring/runner.rs
+index 90f89f2..149ceed 100644
+--- a/rust/app/src/wiring/runner.rs
++++ b/rust/app/src/wiring/runner.rs
+@@ -203,6 +203,11 @@ impl Runner {
+         self.worker.warming()
+     }
+ 
++    /// The models loaded: names can be read on this PC.
++    pub fn reads(&self) -> bool {
++        self.worker.reads()
++    }
++
+     /// 立即检查: the hotkey, the tray's item.
+     pub fn check_now(&mut self) {
+         if self.worker.warming() {
+@@ -567,6 +572,9 @@ impl Runner {
+     pub fn quit(&mut self, code: i32) {
+         self.flow.hide_marks();
+         self.flow.ports.scenes.stop();
++        if let Some(line) = self.store.borrow().save_before_exit() {
++            self.log.warn(&line);
++        }
+         if !self.worker.stop() {
+             self.log.warn("The check thread was still running at exit.");
+         }
+diff --git a/rust/app/src/wiring/startup.rs b/rust/app/src/wiring/startup.rs
+index 47fee42..92d8604 100644
+--- a/rust/app/src/wiring/startup.rs
++++ b/rust/app/src/wiring/startup.rs
+@@ -93,6 +93,8 @@ pub enum Outcome {
+     Run(Box<Started>),
+     /// Another copy is open and was asked to show itself (or, started with Windows, left alone).
+     AlreadyRunning,
++    /// The new version was started and never got to its window: the launcher, already started, puts the old one back.
++    GoingBack,
+ }
+ 
+ /// The folder the exe is in, as the file system names it (links and 8.3 names resolved, no \\?\ prefix).
+@@ -166,19 +168,31 @@ pub fn install_root() -> Option<PathBuf> {
+ }
+ 
+ pub fn start(options: &Options) -> Result<Outcome, String> {
+-    start_with(options, |log| one_copy(options, install_root(), log))
++    start_with(options, || one_copy(options, install_root()))
+ }
+ 
+ /// start, with the one-copy check handed in (tests stand in for the mutex and the pipe).
+ pub fn start_with(
+     options: &Options,
+-    one_copy: impl FnOnce(&AppLog) -> Option<Option<Box<dyn std::any::Any>>>,
++    one_copy: impl FnOnce() -> Option<Option<Box<dyn std::any::Any>>>,
+ ) -> Result<Outcome, String> {
+     let root = options.root.clone().unwrap_or_else(files::app_dir);
+     std::fs::create_dir_all(&root).map_err(|error| format!("data folder {}: {error}", root.display()))?;
++    // Before anything else: two starts at once must not both copy the folder, nor both count as the new version's start.
++    let claim = one_copy();
++    let install = install_root();
++    let first = claim.is_some();
++    if let Some(install) = install.as_deref().filter(|_| first) {
++        if data::update::stage::begin_start(install) {
++            AppLog::open(&root).warn(&format!("Update: {VERSION} did not start; going back to the version before."));
++            if super::updates::restart_into_update(install, options.background) {
++                return Ok(Outcome::GoingBack);
++            }
++        }
++    }
+     // A 1.x folder as the Python app left it, copied aside once before anything here writes to it (the log first).
+     // Not in the preview: its folder is its own copy, and v1.0.1's is only read.
+-    let pre_2 = (!crate::preview::ON).then(|| pre2::keep(&root, Clock::default().naive()));
++    let pre_2 = (first && !crate::preview::ON).then(|| pre2::keep(&root, Clock::default().naive()));
+     let log = AppLog::open(&root);
+     let build = if crate::preview::ON { crate::preview::NAME } else { "Rust" };
+     log.info(&format!("==== Start {VERSION} ({build}, {}) ====", std::env::consts::OS));
+@@ -188,6 +202,11 @@ pub fn start_with(
+         _ => {}
+     }
+     log.info("Start-up: data folder ok");
++    let Some(claim) = claim else {
++        log.info(if options.background { "Already running." } else { "Already running. Brought the open window forward." });
++        return Ok(Outcome::AlreadyRunning);
++    };
++    log.info("Start-up: single instance ok");
+     if crate::preview::ON && options.root.is_none() {
+         let old = crate::preview::old_folder();
+         match crate::preview::copy_old_data(&root, &old) {
+@@ -195,14 +214,6 @@ pub fn start_with(
+             Err(error) => log.warn(&format!("Preview: copy from {} stopped: {error}", old.display())),
+         }
+     }
+-    let install = install_root();
+-    let claim = match one_copy(&log) {
+-        Some(claim) => claim,
+-        None => {
+-            log.info(if options.background { "Already running." } else { "Already running. Brought the open window forward." });
+-            return Ok(Outcome::AlreadyRunning);
+-        }
+-    };
+     // Only the copy that runs looks at how the last run ended: a second
+     // launch finds the open copy's marker, which is no crash, and must leave it as it is.
+     let crash = data::logs::last_crash(&root);
+@@ -280,7 +291,7 @@ pub fn instance_key() -> String {
+ 
+ /// One copy: Some(claim) to go on, None when another copy answered.
+ #[cfg(windows)]
+-fn one_copy(options: &Options, install: Option<PathBuf>, log: &AppLog) -> Option<Option<Box<dyn std::any::Any>>> {
++fn one_copy(options: &Options, install: Option<PathBuf>) -> Option<Option<Box<dyn std::any::Any>>> {
+     let key = instance_key();
+     let claim = win::process::claim(&key);
+     let message: &[u8] = if options.background { b"" } else { b"show" };
+@@ -293,13 +304,11 @@ fn one_copy(options: &Options, install: Option<PathBuf>, log: &AppLog) -> Option
+     if win::settle::settle(&mut host, claim.first, win::settle::WAIT_OTHER_OWNS) {
+         return None;
+     }
+-    log.info("Start-up: single instance ok");
+     Some(Some(Box::new(claim)))
+ }
+ 
+ #[cfg(not(windows))]
+-fn one_copy(_options: &Options, _install: Option<PathBuf>, log: &AppLog) -> Option<Option<Box<dyn std::any::Any>>> {
+-    log.info("Start-up: single instance ok (no mutex off Windows)");
++fn one_copy(_options: &Options, _install: Option<PathBuf>) -> Option<Option<Box<dyn std::any::Any>>> {
+     Some(None)
+ }
+ 
+@@ -367,7 +376,7 @@ mod tests {
+         // The open copy's marker, as it is while that copy runs.
+         assert!(!data::logs::mark_running(&root));
+         let options = Options { root: Some(root.clone()), ..Options::default() };
+-        let outcome = start_with(&options, |_| None).unwrap();
++        let outcome = start_with(&options, || None).unwrap();
+         assert!(matches!(outcome, Outcome::AlreadyRunning));
+         let log = std::fs::read_to_string(data::logs::log_dir(&root).join("app.log")).unwrap();
+         assert!(log.contains("Already running."), "{log}");
+@@ -376,6 +385,23 @@ mod tests {
+ 
+     use super::*;
+ 
++    #[test]
++    fn a_second_launch_never_copies_the_1x_folder_beside_the_first() {
++        let dir = tempfile::tempdir().unwrap();
++        std::fs::write(dir.path().join("blacklist.json"), r#"{"entries": []}"#).unwrap();
++        let options = Options { root: Some(dir.path().to_path_buf()), ..Options::default() };
++        assert!(matches!(start_with(&options, || None).unwrap(), Outcome::AlreadyRunning));
++        assert!(!dir.path().join("backups").exists(), "the open copy makes it");
++        let mut copied = true;
++        let first = start_with(&options, || {
++            copied = dir.path().join("backups").exists();
++            Some(None)
++        });
++        assert!(matches!(first.unwrap(), Outcome::Run(_)));
++        assert!(!copied, "only once this copy knows it is the one that runs");
++        assert!(dir.path().join("backups").join(data::store::pre2::MARKER).exists());
++    }
++
+     #[test]
+     fn the_app_reports_the_version_the_release_carries() {
+         // It once said 0.1.0 (the crate's version): every start offered its own release as 发现新版本, and the restart
+diff --git a/rust/app/src/wiring/updates.rs b/rust/app/src/wiring/updates.rs
+index df6159b..2e3073f 100644
+--- a/rust/app/src/wiring/updates.rs
++++ b/rust/app/src/wiring/updates.rs
+@@ -115,10 +115,10 @@ pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, conn
+         };
+         let folder = data_root.join("updates");
+         let done = data::update::fetch::download(&release, &folder, Some(&mut progress), http.as_mut(), &data_root).and_then(|zip| {
+-            let staged = data::update::stage::stage(&zip, &install_root, &release.version)?;
+-            // update.new holds it all now: the zip (up to 100 MB) goes.
++            let staged = data::update::stage::stage(&zip, &install_root, &release.version);
++            // The zip (up to 100 MB) goes, unpacked or not: a next try fetches its own, and a full disk needs the room.
+             let _ = std::fs::remove_file(&zip);
+-            Ok(staged)
++            staged
+         });
+         let _ = sender.send(match done {
+             Ok(_) => Install::Staged,
+@@ -240,6 +240,24 @@ mod tests {
+         assert!(left.is_empty(), "left behind: {left:?}");
+     }
+ 
++    #[test]
++    fn an_update_that_does_not_unpack_leaves_no_zip_and_says_what_went_wrong() {
++        // A file where the release folder should be: nothing can be written there, and the zip itself is whole.
++        let dir = tempfile::tempdir().unwrap();
++        std::fs::write(dir.path().join("app"), "").unwrap();
++        let payload = update_zip();
++        let release = Release {
++            version: "9.9.9".into(),
++            url: "a.zip".into(),
++            sha256: data::update::sha256_hex(&payload),
++            size: payload.len() as i64,
++            ..Release::default()
++        };
++        let events = install(release, dir.path().join("data"), dir.path().join("app"), Box::new(move || Box::new(Serves(payload.clone()))));
++        assert!(matches!(events.iter().last(), Some(Install::Failed(UpdateError::Io(_)))));
++        assert_eq!(std::fs::read_dir(dir.path().join("data").join("updates")).unwrap().count(), 0);
++    }
++
+     #[test]
+     fn one_look_at_a_time_and_no_release_is_no_offer() {
+         let dir = tempfile::tempdir().unwrap();
+diff --git a/rust/app/src/wiring/worker.rs b/rust/app/src/wiring/worker.rs
+index 3e161d3..30d5985 100644
+--- a/rust/app/src/wiring/worker.rs
++++ b/rust/app/src/wiring/worker.rs
+@@ -128,6 +128,8 @@ pub struct Worker {
+     warming: Arc<AtomicBool>,
+     /// Why they would not load, once, for the pill.
+     warm_failed: Arc<Mutex<Option<CheckError>>>,
++    /// They loaded: names can be read on this PC.
++    reads: Arc<AtomicBool>,
+ }
+ 
+ impl Worker {
+@@ -137,7 +139,8 @@ impl Worker {
+         let answer = outbox.clone();
+         let warming = Arc::new(AtomicBool::new(true));
+         let warm_failed = Arc::new(Mutex::new(None));
+-        let (warmed, failed) = (warming.clone(), warm_failed.clone());
++        let reads = Arc::new(AtomicBool::new(false));
++        let (warmed, failed, loaded) = (warming.clone(), warm_failed.clone(), reads.clone());
+         let thread = std::thread::Builder::new()
+             .name("CheckWorker".into())
+             .spawn(move || {
+@@ -145,6 +148,7 @@ impl Worker {
+                 let warm = warm.unwrap_or_else(|panic| {
+                     Err(CheckError { message: "检查失败".into(), detail: format!("panic: {}", panic_text(&*panic)), step: "crash", ..CheckError::default() })
+                 });
++                loaded.store(warm.is_ok(), Ordering::SeqCst);
+                 if let Err(error) = warm {
+                     *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+                 }
+@@ -160,7 +164,7 @@ impl Worker {
+         if thread.is_none() {
+             warming.store(false, Ordering::SeqCst);
+         }
+-        Worker { jobs: Some(jobs), no_thread, results, thread, warming, warm_failed }
++        Worker { jobs: Some(jobs), no_thread, results, thread, warming, warm_failed, reads }
+     }
+ 
+     /// The models are still loading (正在准备识别).
+@@ -168,6 +172,11 @@ impl Worker {
+         self.warming.load(Ordering::SeqCst)
+     }
+ 
++    /// The models loaded: names can be read here.
++    pub fn reads(&self) -> bool {
++        self.reads.load(Ordering::SeqCst)
++    }
++
+     /// Why the models would not load, once.
+     pub fn take_warm_failure(&self) -> Option<CheckError> {
+         self.warm_failed.lock().unwrap_or_else(PoisonError::into_inner).take()
+@@ -291,6 +300,7 @@ mod tests {
+         let done = worker.results.recv_timeout(Duration::from_secs(5)).expect("the job ran after the load");
+         assert!(matches!(done, Done::Glanced(Ok(true))), "{done:?}");
+         assert!(!worker.warming());
++        assert!(!worker.reads(), "the old version is kept while names cannot be read");
+         let failed = worker.take_warm_failure().expect("the load's failure is kept for the pill");
+         assert!(failed.models);
+         assert!(worker.take_warm_failure().is_none(), "said once");
+diff --git a/rust/data/src/store/files.rs b/rust/data/src/store/files.rs
+index 62d87b3..af60ac6 100644
+--- a/rust/data/src/store/files.rs
++++ b/rust/data/src/store/files.rs
+@@ -34,13 +34,17 @@ pub fn atomic_write(path: &Path, saved: &impl Serialize) -> io::Result<()> {
+     }
+     let temporary = with_suffix(path, ".tmp");
+     // On disk before the rename: after a power cut NTFS can keep the rename and lose the data, an empty list.
+-    let mut file = std::fs::File::create(&temporary)?;
+-    std::io::Write::write_all(&mut file, text.as_bytes())?;
+-    file.sync_all()?;
+-    drop(file);
++    write_through(&temporary, text.as_bytes())?;
+     std::fs::rename(&temporary, path)
+ }
+ 
++/// A file written and on disk, not only in Windows' cache.
++pub(crate) fn write_through(path: &Path, bytes: &[u8]) -> io::Result<()> {
++    let mut file = std::fs::File::create(path)?;
++    std::io::Write::write_all(&mut file, bytes)?;
++    file.sync_all()
++}
++
+ /// What a file holds: None when there is no such file, an error when it cannot be read or is not JSON the app wrote.
+ pub fn read(path: &Path) -> io::Result<Option<Fields>> {
+     match std::fs::read(path) {
+@@ -63,7 +67,10 @@ pub fn daily_backup(path: &Path, now: NaiveDateTime) {
+     }
+     let copy = || -> io::Result<()> {
+         std::fs::create_dir_all(&folder)?;
+-        std::fs::write(&target, std::fs::read(path)?)?;
++        // Under its name only once whole: a copy cut off by a power cut would stand for the day's.
++        let partial = folder.join(format!("{stem}.part"));
++        write_through(&partial, &std::fs::read(path)?)?;
++        std::fs::rename(&partial, &target)?;
+         let mut old: Vec<PathBuf> = std::fs::read_dir(&folder)?
+             .filter_map(|e| e.ok().map(|e| e.path()))
+             .filter(|p| {
+@@ -87,3 +94,13 @@ pub fn set_aside(path: &Path, now: NaiveDateTime) -> Option<PathBuf> {
+     let target = path.with_file_name(format!("{stem}.unreadable-{}{suffix}", now.format("%Y%m%d-%H%M%S")));
+     std::fs::rename(path, &target).ok().map(|_| target)
+ }
++
++/// 清空数据: the files `set_aside` moved out of the way hold names too.
++pub fn remove_set_aside(root: &Path) {
++    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
++        let name = entry.file_name().to_string_lossy().into_owned();
++        if name.contains(".unreadable-") && name.ends_with(".json") {
++            let _ = std::fs::remove_file(entry.path());
++        }
++    }
++}
+diff --git a/rust/data/src/store/mod.rs b/rust/data/src/store/mod.rs
+index 71bcf22..7fef70b 100644
+--- a/rust/data/src/store/mod.rs
++++ b/rust/data/src/store/mod.rs
+@@ -13,6 +13,7 @@ pub mod settings;
+ pub mod share;
+ pub mod sounds;
+ pub mod text;
++mod unsaved;
+ 
+ use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, Utc};
+ pub use ops::TagRename;
+@@ -20,9 +21,11 @@ use scans::Scan;
+ use serde::Serialize;
+ use settings::Settings;
+ use sounds::Scenes;
++use std::cell::RefCell;
+ use std::collections::HashSet;
+ use std::io;
+-use std::path::{Path, PathBuf};
++use std::path::PathBuf;
++use unsaved::{File, Unsaved};
+ 
+ /// A 黑名单 entry.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+@@ -88,6 +91,8 @@ pub struct Store {
+     pub load_warning: String,
+     /// Files not read at open and still there (another program held them): not saved over until the next open.
+     unread: HashSet<PathBuf>,
++    /// Changes in memory that did not reach the disk yet, tried again (unsaved.rs).
++    unsaved: RefCell<Unsaved>,
+ }
+ 
+ impl Store {
+@@ -112,50 +117,26 @@ impl Store {
+         !self.settings.welcomed
+     }
+ 
++    // The saves below never return an error: what cannot be written stays in memory and is tried again, and the player is
++    // told (watch_unsaved). A change must not stop halfway because a file was held.
++
+     pub fn save_likes(&self) -> io::Result<()> {
+-        #[derive(Serialize)]
+-        struct Saved<'a> {
+-            likes: &'a [Like],
+-            combos: &'a [Combo],
+-            me: &'a Scenes,
+-        }
+-        self.save_list(&self.likes_path(), &Saved { likes: &self.likes, combos: &self.combos, me: &self.me })
++        self.save(File::Likes);
++        Ok(())
+     }
+ 
+     pub fn save_entries(&self) -> io::Result<()> {
+-        #[derive(Serialize)]
+-        struct Saved<'a> {
+-            entries: &'a [Entry],
+-        }
+-        self.save_list(&self.blacklist_path(), &Saved { entries: &self.entries })
+-    }
+-
+-    /// A list, after a copy of it as it was before today's first change.
+-    fn save_list(&self, path: &Path, saved: &impl Serialize) -> io::Result<()> {
+-        if self.unread.contains(path) {
+-            return Ok(());
+-        }
+-        files::daily_backup(path, self.clock.naive());
+-        files::atomic_write(path, saved)
++        self.save(File::Blacklist);
++        Ok(())
+     }
+ 
+     pub fn save_settings(&self) -> io::Result<()> {
+-        let path = self.settings_path();
+-        if self.unread.contains(&path) {
+-            return Ok(());
+-        }
+-        files::atomic_write(&path, &self.settings)
++        self.save(File::Settings);
++        Ok(())
+     }
+ 
+-    /// Never fails: 记录 are the least of the files, and one that cannot be saved must not cost a check its marks.
+-    /// False when the file could not be written (a file left unread on purpose is no failure).
++    /// False when the file could not be written now (a file left unread on purpose is no failure).
+     pub fn save_scans(&self) -> bool {
+-        #[derive(Serialize)]
+-        struct Saved<'a> {
+-            scans: &'a [Scan],
+-        }
+-        let path = self.history_path();
+-        let scans = &self.scans[..self.scans.len().min(scans::MAX_SCANS)];
+-        self.unread.contains(&path) || files::atomic_write(&path, &Saved { scans }).is_ok()
++        self.save(File::History)
+     }
+ }
+diff --git a/rust/data/src/store/open.rs b/rust/data/src/store/open.rs
+index c8c3811..6450eaf 100644
+--- a/rust/data/src/store/open.rs
++++ b/rust/data/src/store/open.rs
+@@ -30,6 +30,7 @@ impl Store {
+             settings: Settings::default(),
+             load_warning: String::new(),
+             unread: HashSet::new(),
++            unsaved: Default::default(),
+         };
+         let shared = store.open_settings();
+         store.open_entries();
+diff --git a/rust/data/src/store/ops.rs b/rust/data/src/store/ops.rs
+index a5085be..d128f4d 100644
+--- a/rust/data/src/store/ops.rs
++++ b/rust/data/src/store/ops.rs
+@@ -5,9 +5,12 @@ use super::settings::{Settings, MAX_CUSTOM_TAGS};
+ use super::sounds::Scenes;
+ use super::text::{clean_nickname, clean_stored_name, clean_tag, coerce_tags, fold, kept_name, kept_note, merge_reason, order_tags, tags_and_reason};
+ use super::text::{MAX_NAME, TAGS};
+-use super::{Combo, Entry, Like, Store};
++use super::unsaved::{retry, File, RETRY};
++use super::{files, Combo, Entry, Like, Store};
+ use common::text::head;
++use std::collections::HashSet;
+ use std::io;
++use std::time::Instant;
+ 
+ /// What became of renaming a tag.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -364,20 +367,39 @@ impl Store {
+         self.save_scans();
+     }
+ 
+-    /// 清空数据: every name, record and setting dropped, the player's sounds too; the next open is a new app.
++    /// 清空数据: every name, record and setting dropped, the player's sounds and the unreadable files set aside too
++    /// (backups/ stays); the next open is a new app. When a file cannot be written, everything is put back as it was and
++    /// the error returned: never cleared on screen with the names back at the next open.
+     pub fn reset(&mut self) -> io::Result<()> {
+-        self.entries.clear();
+-        self.likes.clear();
+-        self.combos.clear();
+-        self.me = Scenes::default();
+-        self.scans.clear();
+-        self.settings = Settings::default();
++        let empty = Store {
++            root: self.root.clone(),
++            clock: self.clock,
++            entries: Vec::new(),
++            likes: Vec::new(),
++            combos: Vec::new(),
++            me: Scenes::default(),
++            scans: Vec::new(),
++            settings: Settings::default(),
++            load_warning: String::new(),
++            unread: HashSet::new(),
++            unsaved: Default::default(),
++        };
++        // A file not read at open goes last: what it holds is not in memory to put back.
++        let mut order = File::ALL;
++        order.sort_by_key(|file| self.unread.contains(&self.path_of(*file)));
++        let deadline = Instant::now() + RETRY;
++        for (at, file) in order.into_iter().enumerate() {
++            if let Err(error) = retry(deadline, || empty.write(file)) {
++                for written in &order[..at] {
++                    self.save(*written);
++                }
++                return Err(error);
++            }
++        }
++        *self = empty;
++        files::remove_set_aside(&self.root);
+         let _ = std::fs::remove_dir_all(self.sound_dir());
+-        self.load_warning.clear();
+-        self.save_entries()?;
+-        self.save_likes()?;
+-        self.save_scans();
+-        self.save_settings()
++        Ok(())
+     }
+ }
+ 
+diff --git a/rust/data/src/store/unsaved.rs b/rust/data/src/store/unsaved.rs
+new file mode 100644
+index 0000000..ed62e42
+--- /dev/null
++++ b/rust/data/src/store/unsaved.rs
+@@ -0,0 +1,180 @@
++//! Saving: a file another program holds for a moment, or a full disk, never costs the player a change. What did not
++//! reach the disk stays in memory and is tried again: a few times over a second, at the next change, now and then, and
++//! as the app closes. The window's turn does the tries (`watch_unsaved`), so a held file never freezes it.
++
++use super::{files, Combo, Entry, Like, Scan, Scenes, Store};
++use serde::Serialize;
++use std::collections::BTreeMap;
++use std::io;
++use std::path::PathBuf;
++use std::time::{Duration, Instant};
++
++/// How long a save that fails is tried again before the player hears of it, and how often.
++pub const RETRY: Duration = Duration::from_secs(1);
++const RETRY_STEP: Duration = Duration::from_millis(100);
++/// How often it is tried after that.
++const LATER: Duration = Duration::from_secs(30);
++
++/// The store's files, in the order they are saved: the 黑名单 first.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
++pub(super) enum File {
++    Blacklist,
++    Likes,
++    Settings,
++    History,
++}
++
++impl File {
++    pub const ALL: [File; 4] = [File::Blacklist, File::Likes, File::Settings, File::History];
++}
++
++/// What is in memory and not on disk.
++#[derive(Debug, Default)]
++pub(super) struct Unsaved {
++    /// Each file and why it was not written.
++    pub files: BTreeMap<File, String>,
++    /// The last change that was not saved, and the last try.
++    since: Option<Instant>,
++    tried: Option<Instant>,
++    said: bool,
++    /// A 嘉宾 moved to the 黑名单 (`Store::move_like_out`): likes.json waits for blacklist.json, so the name is
++    /// always in one of them.
++    likes_wait: bool,
++}
++
++/// Tries `write` until it works or `deadline` is past.
++pub(super) fn retry(deadline: Instant, mut write: impl FnMut() -> io::Result<()>) -> io::Result<()> {
++    loop {
++        let done = write();
++        if done.is_ok() || Instant::now() >= deadline {
++            return done;
++        }
++        std::thread::sleep(RETRY_STEP);
++    }
++}
++
++impl Store {
++    pub(super) fn path_of(&self, file: File) -> PathBuf {
++        match file {
++            File::Blacklist => self.blacklist_path(),
++            File::Likes => self.likes_path(),
++            File::Settings => self.settings_path(),
++            File::History => self.history_path(),
++        }
++    }
++
++    /// One try at writing a file as it is in memory; one left unread at open is not written over. A list first gets a
++    /// copy of it as it was before today's first change.
++    pub(super) fn write(&self, file: File) -> io::Result<()> {
++        #[derive(Serialize)]
++        struct Entries<'a> {
++            entries: &'a [Entry],
++        }
++        #[derive(Serialize)]
++        struct Likes<'a> {
++            likes: &'a [Like],
++            combos: &'a [Combo],
++            me: &'a Scenes,
++        }
++        #[derive(Serialize)]
++        struct Scans<'a> {
++            scans: &'a [Scan],
++        }
++        let path = self.path_of(file);
++        if self.unread.contains(&path) {
++            return Ok(());
++        }
++        if matches!(file, File::Blacklist | File::Likes) {
++            files::daily_backup(&path, self.clock.naive());
++        }
++        match file {
++            File::Blacklist => files::atomic_write(&path, &Entries { entries: &self.entries }),
++            File::Likes => files::atomic_write(&path, &Likes { likes: &self.likes, combos: &self.combos, me: &self.me }),
++            File::Settings => files::atomic_write(&path, &self.settings),
++            File::History => {
++                files::atomic_write(&path, &Scans { scans: &self.scans[..self.scans.len().min(super::scans::MAX_SCANS)] })
++            }
++        }
++    }
++
++    /// `file` changed: it is written now, with whatever was not saved before. False when it did not go.
++    pub(super) fn save(&self, file: File) -> bool {
++        self.unsaved.borrow_mut().files.entry(file).or_default();
++        self.save_unsaved();
++        let mut unsaved = self.unsaved.borrow_mut();
++        if !unsaved.files.is_empty() {
++            unsaved.since = Some(Instant::now());
++            unsaved.said = false;
++        }
++        !unsaved.files.contains_key(&file)
++    }
++
++    /// One try at every file not saved; true when nothing is left.
++    pub(super) fn save_unsaved(&self) -> bool {
++        let mut unsaved = self.unsaved.borrow_mut();
++        for file in File::ALL {
++            if !unsaved.files.contains_key(&file) {
++                continue;
++            }
++            if file == File::Likes && unsaved.likes_wait && unsaved.files.contains_key(&File::Blacklist) {
++                unsaved.files.insert(file, "waits for blacklist.json".into());
++                continue;
++            }
++            match self.write(file) {
++                Ok(()) => {
++                    unsaved.files.remove(&file);
++                }
++                Err(error) => {
++                    unsaved.files.insert(file, error.to_string());
++                }
++            }
++        }
++        unsaved.likes_wait &= unsaved.files.contains_key(&File::Blacklist);
++        unsaved.tried = Some(Instant::now());
++        unsaved.files.is_empty()
++    }
++
++    /// A name just put on the 黑名单 leaves 嘉宾, there and on disk only once the 黑名单 holds it.
++    pub fn move_like_out(&mut self, index: usize) -> io::Result<()> {
++        if self.unsaved.borrow().files.contains_key(&File::Blacklist) {
++            self.unsaved.borrow_mut().likes_wait = true;
++        }
++        self.remove_like(index)
++    }
++
++    /// The window's turn: what is not saved is tried again when due. A line for the log (files and reasons, no name)
++    /// when a change is still not saved after `RETRY`, once per change: the player is told then.
++    pub fn watch_unsaved(&self, now: Instant) -> Option<String> {
++        let (since, tried, said) = {
++            let unsaved = self.unsaved.borrow();
++            if unsaved.files.is_empty() {
++                return None;
++            }
++            (unsaved.since.unwrap_or(now), unsaved.tried.unwrap_or(now), unsaved.said)
++        };
++        let every = if said { LATER } else { RETRY_STEP };
++        if now.saturating_duration_since(tried) >= every && self.save_unsaved() {
++            return None;
++        }
++        if said || now.saturating_duration_since(since) < RETRY {
++            return None;
++        }
++        self.unsaved.borrow_mut().said = true;
++        Some(self.unsaved_line())
++    }
++
++    /// The app closes: the last tries, for up to `RETRY`. A line for the log when something was still not saved.
++    pub fn save_before_exit(&self) -> Option<String> {
++        let deadline = Instant::now() + RETRY;
++        while !self.unsaved.borrow().files.is_empty() && !self.save_unsaved() && Instant::now() < deadline {
++            std::thread::sleep(RETRY_STEP);
++        }
++        (!self.unsaved.borrow().files.is_empty()).then(|| self.unsaved_line())
++    }
++
++    fn unsaved_line(&self) -> String {
++        let name = |file: File| self.path_of(file).file_name().unwrap_or_default().to_string_lossy().into_owned();
++        let files: Vec<String> = self.unsaved.borrow().files.iter().map(|(file, why)| format!("{} ({why})", name(*file))).collect();
++        format!("Not saved: {}", files.join(", "))
++    }
++}
+diff --git a/rust/data/src/update/stage.rs b/rust/data/src/update/stage.rs
+index f92cd97..282c752 100644
+--- a/rust/data/src/update/stage.rs
++++ b/rust/data/src/update/stage.rs
+@@ -12,6 +12,12 @@ pub const STAGED: &str = "update.new";
+ pub const PARTIAL: &str = "update.part";
+ pub const BACKUP: &str = "update.old";
+ pub const PENDING: &str = "update.check";
++/// What update.check becomes while the new version starts (`begin_start`): how many starts it has had. The launcher of
++/// v1.0.1 puts the old version back whenever it finds update.check, also under a new version still opening (the player
++/// clicked the icon twice); it does not know this name.
++pub const STARTING: &str = "update.starting";
++/// The starts a new version gets before the old one goes back.
++pub const MAX_STARTS: u32 = 2;
+ pub const VERSION_FILE: &str = ".version";
+ pub const RESULT: &str = "update.result";
+ pub const TRIES: &str = "update.tries";
+@@ -64,7 +70,7 @@ pub fn stage(zip_path: &Path, root: &Path, version: &str) -> Result<std::path::P
+         }
+     }
+     std::fs::create_dir(&partial).map_err(io)?;
+-    match unpack(zip_path, &partial, version).and_then(|()| std::fs::rename(&partial, &staged).map_err(|_| UpdateError::Broken)) {
++    match unpack(zip_path, &partial, version).and_then(|()| std::fs::rename(&partial, &staged).map_err(io)) {
+         Ok(()) => Ok(staged),
+         Err(error) => {
+             let _ = std::fs::remove_dir_all(&partial);
+@@ -95,26 +101,45 @@ fn unpack(zip_path: &Path, partial: &Path, version: &str) -> Result<(), UpdateEr
+         }
+         let target = parts[1..].iter().fold(partial.to_path_buf(), |path, part| path.join(part));
+         if let Some(parent) = target.parent() {
+-            std::fs::create_dir_all(parent).map_err(|_| UpdateError::Broken)?;
++            std::fs::create_dir_all(parent).map_err(io)?;
+         }
+-        let mut out = std::fs::File::create(&target).map_err(|_| UpdateError::Broken)?;
+-        if lzma {
+-            let size = item.size();
+-            unlzma(&mut item, size, &mut out)?;
+-        } else {
+-            std::io::copy(&mut item, &mut out).map_err(|_| UpdateError::Broken)?;
++        let mut out = Out { file: std::fs::File::create(&target).map_err(io)?, failed: None };
++        let size = item.size();
++        let unpacked =
++            if lzma { unlzma(&mut item, size, &mut out) } else { std::io::copy(&mut item, &mut out).map(drop).map_err(|_| UpdateError::Broken) };
++        // A full disk is not a broken zip.
++        if let Some(error) = out.failed {
++            return Err(error);
+         }
++        unpacked?;
++        // On disk before the rename to update.new, as the store's files: a power cut must not leave a damaged update there.
++        out.file.sync_all().map_err(io)?;
+     }
+     if !partial.join(ALLOWED_DIR).join("__init__.py").is_file() {
+         return Err(UpdateError::Incomplete);
+     }
+-    std::fs::write(partial.join(VERSION_FILE), version).map_err(|_| UpdateError::Broken)
++    crate::store::files::write_through(&partial.join(VERSION_FILE), version.as_bytes()).map_err(io)
++}
++
++/// A file being unpacked, and why it could not be written.
++struct Out {
++    file: std::fs::File,
++    failed: Option<UpdateError>,
++}
++
++impl std::io::Write for Out {
++    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
++        self.file.write(bytes).inspect_err(|error| self.failed = Some(io(error)))
++    }
++    fn flush(&mut self) -> std::io::Result<()> {
++        self.file.flush()
++    }
+ }
+ 
+ /// One LZMA entry (APPNOTE 5.8.8): a 4-byte header (version, then the length of the properties), the properties (lc, lp,
+ /// pb and the dictionary size) and the raw stream, made into the .lzma form lzma-rs reads: properties, the unpacked size,
+ /// stream. The size is the entry's own, so an end marker after it is never read.
+-fn unlzma(raw: &mut impl std::io::Read, size: u64, out: &mut std::fs::File) -> Result<(), UpdateError> {
++fn unlzma(raw: &mut impl std::io::Read, size: u64, out: &mut Out) -> Result<(), UpdateError> {
+     let mut head = [0u8; 4];
+     raw.read_exact(&mut head).map_err(|_| UpdateError::Broken)?;
+     let mut props = vec![0u8; usize::from(u16::from_le_bytes([head[2], head[3]]))];
+@@ -178,17 +203,36 @@ pub fn note_restart(root: Option<&Path>, version: &str, now: f64) -> bool {
+     true
+ }
+ 
+-/// The new version (`current`) is running: the launcher need not put the old one back. True if it had
+-/// to be told. The restart count goes once the version it counts has gone in.
++/// This copy starts, the only one running from the folder: from here the launcher leaves an unconfirmed new version alone
++/// (STARTING), and this counts its starts instead. True when it had MAX_STARTS and never confirmed one: update.check is
++/// back, and the launcher, started again, puts the old version back.
++pub fn begin_start(root: &Path) -> bool {
++    let (pending, starting) = (root.join(PENDING), root.join(STARTING));
++    let starts = match std::fs::read_to_string(&starting) {
++        _ if pending.exists() => 1,
++        Ok(text) => text.trim().parse::<u32>().unwrap_or(1).saturating_add(1),
++        Err(_) => return false,
++    };
++    if starts > MAX_STARTS && root.join(BACKUP).is_dir() {
++        return std::fs::rename(&starting, &pending).is_ok();
++    }
++    if std::fs::write(&starting, starts.to_string()).is_ok() {
++        let _ = std::fs::remove_file(&pending);
++    }
++    false
++}
++
++/// The new version (`current`) is running: the old one need not go back. True if that was not known yet; false when it
++/// cannot be noted now, which the next start does. The old version's files stay in update.old until names can be read
++/// (switchover::after_good_start). The restart count goes once the version it counts has gone in.
+ pub fn confirm_started(root: Option<&Path>, current: &str) -> bool {
+     let Some(root) = root else { return false };
+     if parse_version(&read_tries(root).version) <= parse_version(current) {
+         let _ = std::fs::remove_file(root.join(TRIES));
+     }
+-    if !root.join(PENDING).exists() {
++    let marks = [root.join(PENDING), root.join(STARTING)];
++    if !marks.iter().any(|mark| mark.exists()) {
+         return false;
+     }
+-    let _ = std::fs::remove_file(root.join(PENDING));
+-    let _ = std::fs::remove_dir_all(root.join(BACKUP));
+-    true
++    marks.iter().all(|mark| !mark.exists() || std::fs::remove_file(mark).is_ok())
+ }
+diff --git a/rust/data/src/update/switchover.rs b/rust/data/src/update/switchover.rs
+index 40a92c7..42f6661 100644
+--- a/rust/data/src/update/switchover.rs
++++ b/rust/data/src/update/switchover.rs
+@@ -13,7 +13,7 @@
+ use std::collections::HashSet;
+ use std::path::{Path, PathBuf};
+ 
+-use super::stage::{self, PARTIAL, PENDING, STAGED};
++use super::stage::{self, BACKUP, PARTIAL, PENDING, STAGED, STARTING};
+ 
+ /// The list of the release's files, one folder-relative path per line with `/` between parts.
+ pub const FILES_LIST: &str = "blacklist_detect/files.txt";
+@@ -65,15 +65,16 @@ pub fn release_files(root: &Path) -> Option<HashSet<String>> {
+     (files.contains(APP_EXE) && files.contains(FILES_LIST) && files.contains(MARKER)).then_some(files)
+ }
+ 
+-/// The app started well: tell the launcher (stage::confirm_started), then delete what the release does
+-/// not ship. Nothing is deleted while an update is waiting or unconfirmed, so a failed start can still
++/// The app started well and reads names: tell the launcher (stage::confirm_started), then delete the old version
++/// (update.old) and what the release does not ship. Nothing is deleted while an update is waiting or unconfirmed, so a failed start can still
+ /// be rolled back. Safe to call on every start; it does nothing once the folder is clean.
+ pub fn after_good_start(root: &Path, current: &str) -> Cleaned {
+     let mut done = Cleaned { confirmed: stage::confirm_started(Some(root), current), ..Cleaned::default() };
+-    let busy = [STAGED, PARTIAL, PENDING].iter().any(|name| root.join(name).exists());
++    let busy = [STAGED, PARTIAL, PENDING, STARTING].iter().any(|name| root.join(name).exists());
+     if busy {
+         return done;
+     }
++    let _ = std::fs::remove_dir_all(root.join(BACKUP));
+     if let Some(keep) = release_files(root) {
+         // Windows' names ignore case: a file kept under another case than the list's is still the release's.
+         let keep: HashSet<String> = keep.iter().map(|rel| rel.to_lowercase()).collect();
+diff --git a/rust/data/tests/store_unsaved.rs b/rust/data/tests/store_unsaved.rs
+new file mode 100644
+index 0000000..b3206e1
+--- /dev/null
++++ b/rust/data/tests/store_unsaved.rs
+@@ -0,0 +1,174 @@
++//! A list file that cannot be written: the change stays, is tried again and reaches the disk; 清空数据 is all or nothing.
++//! A folder in the file's place stands for one another program holds (the tests may run as root, whom no permission stops).
++
++use data::store::sounds::Scenes;
++use data::store::{Clock, Store};
++use std::fs;
++use std::path::Path;
++use std::time::{Duration, Instant};
++
++fn open(root: &Path) -> Store {
++    Store::open(Some(root.to_path_buf()), Clock::default())
++}
++
++fn names(store: &Store) -> Vec<&str> {
++    store.entries.iter().map(|entry| entry.name.as_str()).collect()
++}
++
++/// A store holding 示例坏人 and the 嘉宾 心动小鹿, with its data on disk.
++fn seeded(root: &Path) -> Store {
++    let mut store = open(root);
++    store.add("示例坏人", "开局就退", &[]).unwrap();
++    store.add_like("心动小鹿", "", "", &Scenes::default()).unwrap();
++    store
++}
++
++/// Swaps the file for a folder; what it held.
++fn hold(path: &Path) -> Vec<u8> {
++    let held = fs::read(path).unwrap();
++    fs::remove_file(path).unwrap();
++    fs::create_dir_all(path.join("held")).unwrap();
++    held
++}
++
++fn let_go(path: &Path, held: &[u8]) {
++    fs::remove_dir_all(path).unwrap();
++    fs::write(path, held).unwrap();
++}
++
++#[test]
++fn a_file_held_for_a_moment_costs_nothing_and_says_nothing() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut store = seeded(dir.path());
++    let path = store.blacklist_path();
++    let held = hold(&path);
++    store.add("路过的捣蛋鬼", "", &[]).unwrap();
++    let now = Instant::now();
++    assert_eq!(names(&store), ["示例坏人", "路过的捣蛋鬼"], "it stays on screen");
++    assert_eq!(store.watch_unsaved(now + Duration::from_millis(300)), None);
++    let_go(&path, &held);
++    assert_eq!(store.watch_unsaved(now + Duration::from_millis(600)), None);
++    assert_eq!(names(&open(dir.path())), ["示例坏人", "路过的捣蛋鬼"]);
++    assert_eq!(store.watch_unsaved(now + Duration::from_secs(60)), None, "nothing is left to say");
++}
++
++#[test]
++fn a_file_that_stays_held_is_said_once_without_a_name_and_saved_with_the_next_change() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut store = seeded(dir.path());
++    let path = store.blacklist_path();
++    let held = hold(&path);
++    store.add("路过的捣蛋鬼", "", &[]).unwrap();
++    let now = Instant::now();
++    let line = store.watch_unsaved(now + Duration::from_millis(1100)).expect("said after a second");
++    assert!(line.contains("blacklist.json") && !line.contains("捣蛋鬼"), "{line}");
++    assert_eq!(store.watch_unsaved(now + Duration::from_millis(1200)), None, "once");
++    let_go(&path, &held);
++    // Any change takes the unsaved one along.
++    store.save_settings().unwrap();
++    assert_eq!(names(&open(dir.path())), ["示例坏人", "路过的捣蛋鬼"]);
++}
++
++#[test]
++fn what_is_not_saved_is_tried_a_last_time_as_the_app_closes() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut store = seeded(dir.path());
++    let path = store.blacklist_path();
++    let held = hold(&path);
++    store.add("路过的捣蛋鬼", "", &[]).unwrap();
++    let began = Instant::now();
++    assert!(store.save_before_exit().is_some_and(|line| line.contains("blacklist.json")));
++    assert!(began.elapsed() < Duration::from_secs(3), "closing does not hang");
++    let_go(&path, &held);
++    assert_eq!(store.save_before_exit(), None);
++    assert_eq!(names(&open(dir.path())), ["示例坏人", "路过的捣蛋鬼"]);
++}
++
++#[test]
++fn a_guest_moved_to_the_list_is_always_on_one_of_them_on_disk() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut store = seeded(dir.path());
++    let path = store.blacklist_path();
++    let held = hold(&path);
++    store.add("心动小鹿", "", &[]).unwrap();
++    store.move_like_out(0).unwrap();
++    assert!(store.likes.is_empty());
++    // Read as text: opening the folder would move the held file aside.
++    let likes = || fs::read_to_string(dir.path().join("likes.json")).unwrap();
++    assert!(likes().contains("心动小鹿"), "the 黑名单 does not hold the name yet: 嘉宾 still does");
++    let_go(&path, &held);
++    assert_eq!(store.save_before_exit(), None);
++    let after = open(dir.path());
++    assert_eq!((names(&after), after.likes.len()), (vec!["示例坏人", "心动小鹿"], 0));
++}
++
++#[test]
++fn a_reset_that_cannot_write_a_file_puts_everything_back() {
++    for file in ["blacklist.json", "likes.json", "settings.json", "history.json"] {
++        let dir = tempfile::tempdir().unwrap();
++        let mut store = seeded(dir.path());
++        store.settings.player_name = "测试主播".into();
++        store.save_settings().unwrap();
++        store.save_scans();
++        fs::create_dir_all(store.sound_dir()).unwrap();
++        fs::write(store.sound_dir().join("stars-1.wav"), "wav").unwrap();
++        let path = dir.path().join(file);
++        let held = hold(&path);
++        assert!(store.reset().is_err(), "{file}");
++        assert_eq!((names(&store), store.likes.len(), store.settings.player_name.as_str()), (vec!["示例坏人"], 1, "测试主播"), "{file}");
++        assert!(store.sound_dir().join("stars-1.wav").exists());
++        let_go(&path, &held);
++        let after = open(dir.path());
++        assert_eq!((names(&after), after.likes.len(), after.settings.player_name.as_str()), (vec!["示例坏人"], 1, "测试主播"), "{file}");
++    }
++}
++
++#[test]
++fn a_reset_clears_a_file_that_was_held_at_start_too() {
++    let dir = tempfile::tempdir().unwrap();
++    drop(seeded(dir.path()));
++    let path = dir.path().join("blacklist.json");
++    let held = hold(&path);
++    // It cannot be moved aside either: the name it would get is taken.
++    let clock = Clock { fixed: Some("2026-12-02T09:30:05+08:00".parse().unwrap()) };
++    fs::create_dir_all(dir.path().join("blacklist.unreadable-20261202-093005.json/taken")).unwrap();
++    let mut store = Store::open(Some(dir.path().to_path_buf()), clock);
++    assert!(store.load_warning.contains("黑名单文件读不了"));
++    let_go(&path, &held);
++    store.save_entries().unwrap();
++    assert_eq!(fs::read(&path).unwrap(), held, "not saved over by an ordinary change");
++    store.reset().unwrap();
++    let after = open(dir.path());
++    assert!(after.entries.is_empty() && after.likes.is_empty());
++}
++
++#[test]
++fn a_reset_deletes_the_unreadable_files_set_aside_and_keeps_the_backups() {
++    let dir = tempfile::tempdir().unwrap();
++    drop(seeded(dir.path()));
++    fs::write(dir.path().join("blacklist.json"), "{ 示例坏人").unwrap();
++    let mut store = open(dir.path());
++    let aside = || fs::read_dir(dir.path()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("unreadable")).count();
++    assert_eq!(aside(), 1);
++    fs::create_dir_all(dir.path().join("backups")).unwrap();
++    fs::write(dir.path().join("backups/blacklist-2026-11-01.json"), "{}").unwrap();
++    store.reset().unwrap();
++    assert_eq!(aside(), 0);
++    assert!(dir.path().join("backups/blacklist-2026-11-01.json").exists());
++}
++
++#[test]
++fn a_daily_backup_cut_off_halfway_does_not_stand_for_the_day() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut store = seeded(dir.path());
++    let backups = dir.path().join("backups");
++    let days = || fs::read_dir(&backups).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("blacklist-")).count();
++    let _ = fs::remove_dir_all(&backups);
++    // The copy cannot be written: nothing is under the day's name, and the next change makes it.
++    fs::create_dir_all(backups.join("blacklist.part")).unwrap();
++    store.add("路过的捣蛋鬼", "", &[]).unwrap();
++    assert_eq!(days(), 0);
++    fs::remove_dir(backups.join("blacklist.part")).unwrap();
++    store.add("夜猫子", "", &[]).unwrap();
++    assert_eq!(days(), 1);
++}
+diff --git a/rust/data/tests/update_files.rs b/rust/data/tests/update_files.rs
+index 4e0af65..1409edb 100644
+--- a/rust/data/tests/update_files.rs
++++ b/rust/data/tests/update_files.rs
+@@ -158,7 +158,48 @@ fn an_update_the_launcher_never_lays_over_stops_after_three_restarts() {
+     std::fs::write(folder.path().join(stage::PENDING), "").unwrap();
+     std::fs::create_dir(folder.path().join(stage::BACKUP)).unwrap();
+     assert!(stage::confirm_started(root, "v1.0.1"));
+-    assert!(!folder.path().join(stage::BACKUP).exists() && !stage::confirm_started(root, "v1.0.1"));
++    assert!(!stage::confirm_started(root, "v1.0.1"));
++    // update.old goes only once names can be read (switchover::after_good_start).
++    assert!(folder.path().join(stage::BACKUP).exists());
++}
++
++/// A mark that cannot be deleted (a folder in its place) keeps the old version: the launcher would put it back.
++#[test]
++fn the_old_version_stays_while_the_launcher_cannot_be_told() {
++    let folder = tempfile::tempdir().unwrap();
++    let root = folder.path();
++    std::fs::create_dir_all(root.join(stage::PENDING).join("held")).unwrap();
++    std::fs::create_dir(root.join(stage::BACKUP)).unwrap();
++    assert!(!stage::confirm_started(Some(root), "v2.0.0"));
++    assert!(!data::update::switchover::after_good_start(root, "v2.0.0").confirmed);
++    assert!(root.join(stage::BACKUP).exists());
++    std::fs::remove_dir_all(root.join(stage::PENDING)).unwrap();
++    data::update::switchover::after_good_start(root, "v2.0.0");
++    assert!(!root.join(stage::BACKUP).exists());
++}
++
++/// v1.0.1's launcher puts the old version back whenever it finds update.check, also under a 2.0 still opening: the mark
++/// changes its name as soon as 2.0 runs, and comes back when 2.0 did not open twice.
++#[test]
++fn opening_twice_after_an_update_leaves_it_and_one_that_never_opens_goes_back() {
++    let folder = tempfile::tempdir().unwrap();
++    let root = folder.path();
++    assert!(!stage::begin_start(root), "no update, nothing to count");
++    assert!(!root.join(stage::STARTING).exists());
++    std::fs::write(root.join(stage::PENDING), "v2.0.0").unwrap();
++    std::fs::create_dir(root.join(stage::BACKUP)).unwrap();
++    assert!(!stage::begin_start(root));
++    assert!(!root.join(stage::PENDING).exists(), "a second click's launcher finds nothing to undo");
++    // Confirmed: nothing is left to count, and nothing goes back later.
++    assert!(stage::confirm_started(Some(root), "v2.0.0"));
++    assert!((0..5).all(|_| !stage::begin_start(root)));
++    // Never confirmed: two starts, then the launcher finds update.check and update.old as v1.0.1 left them.
++    std::fs::write(root.join(stage::PENDING), "v2.0.1").unwrap();
++    assert_eq!([stage::begin_start(root), stage::begin_start(root), stage::begin_start(root)], [false, false, true]);
++    assert!(root.join(stage::PENDING).exists() && !root.join(stage::STARTING).exists() && root.join(stage::BACKUP).exists());
++    // Without the old version there is nothing to go back to.
++    std::fs::remove_dir(root.join(stage::BACKUP)).unwrap();
++    assert!((0..5).all(|_| !stage::begin_start(root)));
+ }
+ 
+ #[test]
+@@ -268,3 +309,29 @@ fn an_update_tries_that_does_not_read_counts_no_restart() {
+         assert!(!path.exists(), "{text}");
+     }
+ }
++
++/// A full disk is no broken update.
++#[cfg(target_os = "linux")]
++#[test]
++fn a_full_disk_while_unpacking_is_not_called_a_broken_update() {
++    let folder = tempfile::tempdir().unwrap();
++    let zip = folder.path().join("update.zip");
++    let mut bundle = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
++    let options = zip::write::SimpleFileOptions::default();
++    for name in ["BlackListDetect/blacklist_detect/__init__.py", "BlackListDetect/blacklist_detect/x"] {
++        bundle.start_file(name, options).unwrap();
++        bundle.write_all(b"v = 1").unwrap();
++    }
++    bundle.finish().unwrap();
++    // The release folder on a disk of 8 KB, when this can be mounted (it can as root).
++    let root = folder.path().join("app");
++    std::fs::create_dir(&root).unwrap();
++    let mounted = std::process::Command::new("mount").args(["-t", "tmpfs", "-o", "size=8k", "tmpfs"]).arg(&root).output();
++    if !mounted.is_ok_and(|done| done.status.success()) {
++        return;
++    }
++    std::fs::write(root.join("fill"), [0u8; 8192]).unwrap();
++    let staged = stage::stage(&zip, &root, "v9.0.0");
++    let _ = std::process::Command::new("umount").arg(&root).status();
++    assert!(matches!(staged, Err(UpdateError::Io(_))), "{staged:?}");
++}
