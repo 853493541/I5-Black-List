@@ -4,7 +4,7 @@
 //! own (rodio's stream cannot move between threads), and never opens in tests (the Gate holds it back).
 #![cfg_attr(not(windows), allow(dead_code))]
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use crate::tunes::Clip;
@@ -43,12 +43,28 @@ fn serve<L: Line>(asked: &Receiver<Option<Clip>>, line: &mut L, tail: Duration) 
     }
 }
 
+/// `clip` to the sound thread, started with the first sound, and anew if the last one died (its speakers' driver
+/// panicked as they were unplugged, say): a dead one would leave every later sound silent.
+fn ask(thread: &mut Option<Sender<Option<Clip>>>, clip: Option<Clip>, start: impl FnOnce() -> Option<Sender<Option<Clip>>>) {
+    let unheard = match thread {
+        Some(tx) => match tx.send(clip) {
+            Ok(()) => return,
+            Err(unheard) => unheard.0,
+        },
+        None => clip,
+    };
+    *thread = start();
+    if let Some(tx) = thread {
+        let _ = tx.send(unheard);
+    }
+}
+
 #[cfg(windows)]
 pub use self::speakers::Speakers;
 
 #[cfg(windows)]
 mod speakers {
-    use super::{serve, Clip, Line, TAIL};
+    use super::{ask, serve, Clip, Line, TAIL};
     use crate::music::Output;
     use std::sync::mpsc::{channel, Sender};
 
@@ -74,17 +90,11 @@ mod speakers {
 
     impl Output for Speakers {
         fn play(&mut self, clip: Option<Clip>) {
-            if self.tx.is_none() {
+            ask(&mut self.tx, clip, || {
                 let (tx, rx) = channel::<Option<Clip>>();
-                let spawned = std::thread::Builder::new().name("sound".into()).spawn(move || serve(&rx, &mut Windows, TAIL));
-                if spawned.is_err() {
-                    return;
-                }
-                self.tx = Some(tx);
-            }
-            if let Some(tx) = &self.tx {
-                let _ = tx.send(clip);
-            }
+                let sounds = move || serve(&rx, &mut Windows, TAIL);
+                std::thread::Builder::new().name("sound".into()).spawn(sounds).ok().map(|_| tx)
+            });
         }
     }
 }
@@ -93,7 +103,7 @@ mod speakers {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::{channel, Sender};
+    use std::sync::mpsc::channel;
     use std::sync::Arc;
 
     /// Speakers that note each stream opened and closed, by the clip's first sample.
@@ -189,5 +199,21 @@ mod tests {
         rig.ask.send(None).unwrap();
         assert_eq!(rig.next(), ("closed", 1));
         assert!(stopped.elapsed() < Duration::from_secs(1), "{:?}", stopped.elapsed());
+    }
+
+    #[test]
+    fn a_sound_thread_that_died_is_started_again() {
+        let (mut thread, mut heard) = (None, Vec::new());
+        for which in 1..=3 {
+            let mut started = None;
+            ask(&mut thread, clip(which, 1), || {
+                let (tx, rx) = channel();
+                started = Some(rx);
+                Some(tx)
+            });
+            // Its receiver is gone by the next sound: the thread died.
+            heard.push(started.and_then(|rx| rx.recv().unwrap()).map(|clip| clip.samples[0]));
+        }
+        assert_eq!(heard, [Some(1), Some(2), Some(3)]);
     }
 }
