@@ -6,6 +6,8 @@ over the fake-name sample lobby, with the app's 嘉宾 marks in its look, as a l
 Writes blacklist_detect/assets/posters/<key>.jpg for every scene in love_scenes.SCENES (or the ones named),
 WIDTH pixels wide. Run it again when a scene changes or a new one is added (a new one is caught at POSTER_SHARE of
 its length until it gets a moment of its own here); tests/test_love_scenes.py checks every scene has one.
+2.0 draws 数学公式 and 竖琴清风 anew, and its posters of them come from rust/scenes/examples/posters.rs: name the others
+here, or those two are v1.0.1's again.
 """
 
 from __future__ import annotations
