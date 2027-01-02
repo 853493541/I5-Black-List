@@ -8,6 +8,10 @@ The user's words; a status each. Done means proven, with the evidence named. Old
 | C1 | "What was the latest progress on this project?" | Done, in chat |
 | C2 | "Explain the bugs to me." | Done, in chat |
 | C3 | "Rank them by critical or to non-critical, and spin up subagents to fix those." | Building: the ranking is below |
+| C4 | "keep fixing" | Building |
+| C5 | "come up with a way to check with all featrues work correctly in windows 10" | Building: win10-check widened (fix/win10-wide, fix/win10-clicks, fix/win10-self-update) |
+| C6 | "look into ooutdated CI tests" | Building: fix/ci-outdated |
+| C7 | "about the stream part, come up with a plan, possiblity of downlading that on win 10 of your mahicnes and test? if not, a plan to check on my pc?" | Building: stream-probe.yml tries the real 直播姬 and OBS; `stream_obs.py` checks what viewers get |
 
 ## The ranking (C3)
 
