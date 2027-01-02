@@ -1,7 +1,7 @@
 Read CLAUDE.md and docs/dev/PLANNER.md first. This file is state only. The user's asks, with where each stands, are in
 ASKS.md beside it: that list is what "done" means; report against it.
 
-# State 2027-01-02 07:45 UTC: 2.0 passes every part of the Windows 10 check, and its marks show in the user's real 直播姬. Not released.
+# State 2027-01-02 07:50 UTC: 2.0 passes every part of the Windows 10 check, and its marks show in the user's real 直播姬. Not released.
 
 ## 1. Snapshot
 
@@ -40,8 +40,8 @@ machine hanging: dispatch that part again.
 
 ## 4. Waiting on
 
-1. The 嘉宾 scene in the real 直播姬: session `直播姬 test on Andy (I5 2.0)` runs it once the user's PC is idle. The other cases pass
-   there (`docs/dev/stream-check.md`).
+1. Nothing more in the real 直播姬: every case passes there (`docs/dev/stream-check.md`). The comments in `stream_marks.rs` still say
+   every Windows 11 from 26100 on refuses a window without a taskbar button; the user's 26300 does not. Put right with the next change there.
 2. 数学公式 once came out 27.7 dB from its preview on Windows 10 without a graphics card (53253846336, limit 40); it passed
    there before and after. Cause unknown; the test now prints which of the two pictures was off.
 3. 直播姬's own capture parts on Windows 10: part `livehime`, when bilibili lets its installer be downloaded again.

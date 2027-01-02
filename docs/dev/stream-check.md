@@ -44,13 +44,16 @@ the sample lobby (a picture in a browser window, at the user's word: no real gam
 
 | Case | Marks in the preview | Where | After the lobby closes |
 |---|---|---|---|
-| Lobby full-screen | yes | not measured | gone |
-| Lobby in a window | yes | 1 px off at most, in a 2160x1215 preview | gone after 12.9 s |
+| Lobby full-screen | yes | 4 px off at most at 1920x1080, fitted and centred (see below) | gone |
+| Lobby in a window | yes | 1 px off at most, in a 2160x1215 preview | not seen: 直播姬 was minimised by then |
 | 直播画面 minimised first | yes, it came back by itself | 1 px off at most | gone after 12.0 s |
+| 嘉宾 scene (玫瑰花边) | yes, moving for about 4 s | not measured | gone after 1.0 s |
 
 Before the check the game shows through 直播画面. 直播姬's scene file and the player's own data were the same before and after.
-直播姬 updated itself from 8.10.0 to 8.17.1 as it opened, so nothing here is about 8.10.0. Not covered: the 嘉宾 scene (waits for
-the PC to be idle), MuMu with the real game, and an actual broadcast.
+直播姬 updated itself from 8.10.0 to 8.17.1 as it opened, so nothing here is about 8.10.0. Its log says why there is no black window:
+on 自动 it chooses WGC for 直播画面, where plain OBS chose BitBlt. In its Scene 2 the game's source is scaled for a smaller window, so
+about a third of a full-screen game is in the picture; the app says so in its log and draws the marks fitted and centred, not on the game.
+Not covered: MuMu with the real game, a second screen, sound, and an actual broadcast.
 
 ## On the user's PC
 
