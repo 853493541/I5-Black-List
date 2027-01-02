@@ -104,6 +104,8 @@ pub struct Runner {
     pub update_talk: life::UpdateTalk,
     install_due: bool,
     announce_due: bool,
+    /// 已更新到 <version>, until the player can read it (take_updated).
+    pub updated: Option<String>,
     pub store: Rc<RefCell<Store>>,
     pub log: AppLog,
     pub root: PathBuf,
@@ -164,6 +166,7 @@ impl Runner {
             update_talk: life::UpdateTalk::default(),
             install_due: false,
             announce_due: false,
+            updated: None,
             store,
             log,
             root,
@@ -413,6 +416,15 @@ impl Runner {
 
     pub fn take_announce_due(&mut self) -> bool {
         std::mem::take(&mut self.announce_due)
+    }
+
+    /// 已更新到 for the toast, once, and only with no 环境测试 card up: the card runs right after every update and covers
+    /// the whole window for longer than the toast stays.
+    pub fn take_updated(&mut self) -> Option<String> {
+        if self.env.card.state != super::setup::State::Idle {
+            return None;
+        }
+        self.updated.take()
     }
 
     /// 更新: download the release offered and stage it; false when there is none, or no release folder to stage in.

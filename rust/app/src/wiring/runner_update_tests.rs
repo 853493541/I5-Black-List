@@ -1,6 +1,7 @@
 //! 有更新 and 检查更新: what a look's answer does.
 
 use super::*;
+use super::super::setup::State;
 use super::super::stubs::{CheckError, CheckResult, Checker, Quiet};
 use super::super::updates::Found;
 use data::update::{Release, UpdateError};
@@ -213,4 +214,19 @@ fn a_scene_that_plays_is_drawn_on_its_own_timer_and_not_with_the_window() {
     assert_eq!(drawn.get(), 3);
     runner.pump();
     assert_eq!(drawn.get(), 4, "idle: with the window's timer, for a scene being made ahead");
+}
+
+/// Every update is followed by 环境测试, whose card covers the window for longer than a toast stays: 已更新到 was said
+/// under it and gone before the card was.
+#[test]
+fn the_updated_toast_waits_for_the_environment_test_card() {
+    let (mut runner, _dir) = runner(Rc::default());
+    runner.updated = Some("已更新到 v9.9.9".into());
+    for state in [State::Running, State::Ok, State::Failed] {
+        runner.env.card.state = state;
+        assert_eq!(runner.take_updated(), None, "{state:?}: the card covers the window");
+    }
+    runner.env.card.state = State::Idle;
+    assert_eq!(runner.take_updated().as_deref(), Some("已更新到 v9.9.9"));
+    assert_eq!(runner.take_updated(), None, "said once");
 }

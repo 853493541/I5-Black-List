@@ -265,18 +265,18 @@ fn keys(_store: &data::store::Store, _log: &startup::AppLog) -> Box<dyn Keys> {
 
 /// Tells the launcher this version runs, again every few seconds while the mark cannot be deleted (held by an antivirus):
 /// left there, v1.0.1's launcher undoes the update at the next start. Then the old version goes.
-fn confirm_until_told(runner: Rc<RefCell<Runner>>, ui: Rc<ui_app::MainUi>, install: std::path::PathBuf) {
+fn confirm_until_told(runner: Rc<RefCell<Runner>>, install: std::path::PathBuf) {
     slint::Timer::single_shot(Duration::from_millis(app::wiring::life::CONFIRM_UPDATE_MS), move || {
         for line in app::wiring::life::confirm_update(&install, VERSION) {
-            let log = &runner.borrow().log;
             match line {
-                app::wiring::life::Confirmed::Log { warn: true, text } => log.warn(&text),
-                app::wiring::life::Confirmed::Log { warn: false, text } => log.info(&text),
-                app::wiring::life::Confirmed::Say(text) => ui.say(&text),
+                app::wiring::life::Confirmed::Log { warn: true, text } => runner.borrow().log.warn(&text),
+                app::wiring::life::Confirmed::Log { warn: false, text } => runner.borrow().log.info(&text),
+                // The window's timer says it, once 环境测试's card is gone.
+                app::wiring::life::Confirmed::Say(text) => runner.borrow_mut().updated = Some(text),
             }
         }
         if data::update::stage::unconfirmed(&install) {
-            confirm_until_told(runner, ui, install);
+            confirm_until_told(runner, install);
         } else {
             sweep_once_it_reads(runner, install);
         }
@@ -412,7 +412,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     // Three seconds after the window came up, not before its
     // first frame: a crash while it starts still leaves update.old for the launcher to put back.
     if let Some(install) = install.filter(|_| !app::preview::ON) {
-        confirm_until_told(runner.clone(), ui.clone(), install);
+        confirm_until_told(runner.clone(), install);
     }
     let (on_close, closing) = (runner.clone(), window.as_weak());
     window.window().on_close_requested(move || {
@@ -537,6 +537,11 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         pages.set_update(ui_app::UpdateShown::of(&pumped.borrow()));
         // 环境测试: its card, the report after a run from 设置, then 欢迎使用 on a new PC.
         pages.show_setup(&pumped.borrow().env.card);
+        let updated = pumped.borrow_mut().take_updated();
+        if let Some(text) = updated {
+            pages.say(&text);
+            pumped.borrow().log.info(&format!("Update: the player reads {text}."));
+        }
         if let Some(test) = pumped.borrow_mut().env.take_report() {
             pages.flow_report(&test);
         }
