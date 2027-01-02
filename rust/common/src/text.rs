@@ -56,27 +56,22 @@ fn is_dot_kind(ch: char) -> bool {
     matches!(ch, '.' | '·' | '。')
 }
 
-/// The tail is wholly `…`, `⋯`, or runs of two or more of `.`, `·`, `。`.
-fn is_ellipsis_tail(tail: &[char]) -> bool {
-    if tail.is_empty() {
-        return false;
-    }
-    let mut at = 0;
-    while at < tail.len() {
-        let ch = tail[at];
-        let run = tail[at..].iter().take_while(|&&next| next == ch).count();
-        let fits = matches!(ch, '…' | '⋯') || (is_dot_kind(ch) && run >= 2);
-        if !fits {
-            return false;
-        }
-        at += run;
-    }
-    true
-}
-
-/// Where `(?:…|⋯|\.{2,}|·{2,}|。{2,})+$` first matches, if it does.
+/// Where `(?:…|⋯|\.{2,}|·{2,}|。{2,})+$` first matches, if it does. Read from the end, each run of one character once:
+/// a line of thousands of the same character is no slower than any other.
 fn ellipsis_start(chars: &[char]) -> Option<usize> {
-    (0..chars.len()).find(|&start| is_ellipsis_tail(&chars[start..]))
+    let mut start = chars.len();
+    while start > 0 {
+        let ch = chars[start - 1];
+        if !matches!(ch, '…' | '⋯') && !is_dot_kind(ch) {
+            break;
+        }
+        let run = chars[..start].iter().rev().take_while(|&&before| before == ch).count();
+        if is_dot_kind(ch) && run < 2 {
+            break;
+        }
+        start -= run;
+    }
+    (start < chars.len()).then_some(start)
 }
 
 /// The visible text and whether a trailing ellipsis was removed.
@@ -108,4 +103,41 @@ pub fn fold(text: &str) -> String {
 /// The name as saved. A trailing ellipsis or a stray mark is not part of the name.
 pub fn clean_stored_name(raw: &str) -> String {
     strip_noise(&split_ellipsis(raw).0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pattern read word for word: what ellipsis_start did before it read from the end.
+    fn by_the_pattern(chars: &[char]) -> Option<usize> {
+        let fits = |tail: &[char]| {
+            tail.chunk_by(|a, b| a == b).all(|run| matches!(run[0], '…' | '⋯') || (is_dot_kind(run[0]) && run.len() >= 2))
+        };
+        (0..chars.len()).find(|&start| fits(&chars[start..]))
+    }
+
+    #[test]
+    fn the_ellipsis_starts_where_the_pattern_says() {
+        let marks = ['.', '·', '。', '…', '⋯', '好'];
+        for size in 0..=6u32 {
+            for mut pick in 0..marks.len().pow(size) {
+                let mut chars = Vec::new();
+                for _ in 0..size {
+                    chars.push(marks[pick % marks.len()]);
+                    pick /= marks.len();
+                }
+                assert_eq!(ellipsis_start(&chars), by_the_pattern(&chars), "{chars:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_very_long_run_is_read_at_once() {
+        let began = std::time::Instant::now();
+        let line = "好".repeat(350_000);
+        assert_eq!(split_ellipsis(&line), (line.clone(), false));
+        assert_eq!(split_ellipsis(&format!("好{}", ".".repeat(350_000))), ("好".to_string(), true));
+        assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+    }
 }
