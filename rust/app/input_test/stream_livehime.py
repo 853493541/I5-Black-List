@@ -1,7 +1,7 @@
 r"""What 直播姬 gets: the cases of stream_obs.py, captured and put together by 直播姬's own copies of OBS's parts.
 
     python -I stream_livehime.py <folder with the exe, onnxruntime.dll, models, assets> <exe name> <直播姬's folder> <work folder>
-                                 <report folder> [<采集方式: 2 is Windows Graphics Capture, 0 自动, 直播姬's default>]
+                                 <report folder> [<method>, as stream_obs.py's]
 
 直播姬 itself stops at its login window and is never started here. Its folder (C:\Program Files\bililive\livehime\<version>)
 holds the parts that capture: obs.dll, libobs-d3d11.dll, libobs-winrt.dll and plugins\win-capture.dll. A process of this
@@ -25,7 +25,7 @@ from PIL import Image, ImageTk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_visible import record, user32  # noqa: E402
-from stream_obs import CANVAS, differs, main, ordinary, whole_frame  # noqa: E402
+from stream_obs import CANVAS, METHOD, differs, main, ordinary, whole_frame  # noqa: E402
 
 P, S, I, U, B, F = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_bool, ctypes.c_float
 # obs.h and graphics.h: the functions used, what they answer and what they take.
@@ -240,7 +240,7 @@ class Livehime:
 
     def __init__(self, package: Path, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
-        self.folder, self.method = folder, int(sys.argv[6]) if len(sys.argv) > 6 else 2
+        self.folder, self.method = folder, METHOD
         for name in ("obs.dll", "libobs-d3d11.dll", "libobs-winrt.dll", r"plugins\win-capture.dll"):
             got = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Item '{package / name}').VersionInfo.FileVersion"],
                                  capture_output=True, text=True, check=False)

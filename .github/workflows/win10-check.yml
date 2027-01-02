@@ -36,7 +36,7 @@ on:
         description: "The OBS that stream_obs.py drives (part stream); 32.0.4 is the one 直播姬 8.21.0 is built from; empty: get_obs.sh's"
         default: ""
       parts:
-        description: "Only these, by name with spaces between (update folder clicks stream scenes livehime); empty: all"
+        description: "Only these, by name with spaces between (update folder clicks stream scenes livehime); empty: all but livehime"
         default: ""
 
 permissions:
@@ -96,7 +96,7 @@ jobs:
           import json, os, sys
           known = {"update": ("", 60), "folder": ("", 20), "clicks": ("setups drive frames", 50), "stream": ("marks stream viewers", 45),
                    "scenes": ("scene visible rust", 50), "livehime": ("livehime", 35)}
-          asked = os.environ["PARTS"].split() or list(known)
+          asked = os.environ["PARTS"].split() or [part for part in known if part != "livehime"]  # only by name: bilibili may refuse the installer
           if unknown := [part for part in asked if part not in known]:
               sys.exit(f"::error::No part named {unknown}; there are {list(known)}")
           print("parts=" + json.dumps([{"part": part, "scripts": known[part][0], "minutes": known[part][1]} for part in asked]))

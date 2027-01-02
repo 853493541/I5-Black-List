@@ -1,6 +1,6 @@
 r"""What viewers get: the game and 直播画面 in a real OBS scene, as a streamer sets it up in 直播姬 (which is built on OBS).
 
-    python -I stream_obs.py <folder with the exe, onnxruntime.dll, models, assets> <exe name> <OBS's zip> <work folder> <report folder>
+    python -I stream_obs.py <folder with the exe, onnxruntime.dll, models, assets> <exe name> <OBS's zip> <work folder> <report folder> [<method>]
 
 stream.py captures 直播画面 alone with the app's own code. Here OBS itself does it, portable, in a folder of its own, no
 account and no stream: a scene with the game's window at the bottom and 直播画面 above it, both 窗口捕获 (Windows Graphics
@@ -9,6 +9,7 @@ Capture) fitted to a 1920x1080 canvas, asked for pictures of its output through 
   windowed  the lobby in a window with a title bar (MuMu windowed), the same, 直播画面 minimised before the check
   guest     a 1280x720 window, 心动小鹿 a 嘉宾: the scene plays in the stream (full-screen, a runner without a graphics
             card draws it once or twice in its five seconds)
+<method> is 窗口捕获's 采集方式: 2 Windows Graphics Capture (when left out), 0 自动, which OBS and 直播姬 start with.
 Each case asserts:
   offered        OBS lists 直播画面 and the game's window among the windows to capture
   clear          before a check the output is the game alone: 直播画面 hides nothing
@@ -38,6 +39,7 @@ from stream import TITLE, build, client_on_screen, consoles, streaming_app  # no
 
 CANVAS = (1920, 1080)
 PORT = 4466
+METHOD = int(sys.argv[6]) if len(sys.argv) > 6 else 2
 
 
 # Where the sample lobby, a crop, lies in a whole 1920x1080 frame: the app finds the game's frame from the lobby's own
@@ -121,7 +123,7 @@ class Obs:
     def capture(self, scene: str, name: str, wanted: str) -> tuple[bool, list[str]]:
         """Adds a 窗口捕获 of the window titled `wanted`, fitted to the canvas; whether OBS offered it, and all it offers."""
         made = self.ask("CreateInput", sceneName=scene, inputName=name, inputKind="window_capture",
-                        inputSettings={"method": 2, "client_area": True, "cursor": False})
+                        inputSettings={"method": METHOD, "client_area": True, "cursor": False})
         offered = self.ask("GetInputPropertiesListPropertyItems", inputName=name, propertyName="window")["propertyItems"]
         names = [item["itemName"] for item in offered]
         pick = next((item["itemValue"] for item in offered if wanted in item["itemName"]), None)
