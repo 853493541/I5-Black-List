@@ -69,10 +69,14 @@ jobs:
       # FreeSerif with it: 方程式 draws its letters from the two (scenes/src/equation/text.rs) and draws nothing without both.
       - name: System libraries (Linux)
         if: runner.os == 'Linux'
+        # Tried again when a package mirror hangs (run 53233708733 sat here for its whole 45 minutes).
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q libopencv-dev clang libclang-dev mesa-vulkan-drivers libvulkan1 fonts-wqy-zenhei fonts-freefont-ttf fonts-noto-cjk \
-            libfontconfig1-dev libxkbcommon-dev
+          for try in 1 2 3; do
+            sudo timeout 90 apt-get update -q && sudo timeout 240 apt-get install -y -q libopencv-dev clang libclang-dev \
+              mesa-vulkan-drivers libvulkan1 fonts-wqy-zenhei fonts-freefont-ttf fonts-noto-cjk libfontconfig1-dev libxkbcommon-dev && exit 0
+            echo "::warning::apt-get, try $try of 3 failed or hung"
+          done
+          exit 1
 
       # OpenCV 4.10 built static, without Intel IPP (ippicv was 25.7 MB of the exe) and with the static C
       # runtime (/MT), so the exe linked with +crt-static imports only system DLLs (build/make_rust_release.py checks).

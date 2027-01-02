@@ -19,12 +19,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  upgrade:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    env:
-      PYTHONUTF8: "1"
-      PYTHONIOENCODING: utf-8
+  # Which rust run's build the checks below use; stops here with a plain sentence when there is none.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.build.outputs.run }}
     steps:
       - name: Which rust run
         id: build
@@ -54,6 +54,15 @@ jobs:
           holds "$run" rust ocr-models
           said "$run" "2.0 build"
           echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  upgrade:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
@@ -63,13 +72,13 @@ jobs:
         with:
           name: app-windows-release
           path: ${{ runner.temp }}/app
-          run-id: ${{ steps.build.outputs.run }}
+          run-id: ${{ needs.build.outputs.run }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: ocr-models
           path: ${{ runner.temp }}/models
-          run-id: ${{ steps.build.outputs.run }}
+          run-id: ${{ needs.build.outputs.run }}
           github-token: ${{ github.token }}
       # 2.0's own store code as a program, to read the big 嘉宾 list back after the update (rust/data/examples/store_dump.rs).
       - uses: dtolnay/rust-toolchain@stable
@@ -145,7 +154,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: The next version number
@@ -226,7 +235,7 @@ jobs:
           retention-days: 3
 
   self-update:
-    needs: newer
+    needs: [build, newer]
     runs-on: windows-latest
     timeout-minutes: 75
     defaults:
@@ -235,10 +244,10 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
-      BUILD_RUN: ${{ inputs.build_run || '47621395461' }}
+      BUILD_RUN: ${{ needs.build.outputs.run }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: python -m pip install -q cryptography==50.0.2 onnxruntime==1.32.0 psutil requests pillow==12.1.0
