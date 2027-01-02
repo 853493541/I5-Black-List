@@ -33,7 +33,7 @@ on:
         description: "The rust-input run whose app-a11y-preview exe the parts at 150 % use; empty: the newest green one on this branch"
         default: ""
       parts:
-        description: "Only these, by name with spaces between (update folder clicks stream scenes); empty: all"
+        description: "Only these, by name with spaces between (update folder clicks stream scenes livehime); empty: all"
         default: ""
 
 permissions:
@@ -92,7 +92,7 @@ jobs:
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os, sys
           known = {"update": ("", 60), "folder": ("", 20), "clicks": ("setups drive frames", 50), "stream": ("marks stream viewers", 45),
-                   "scenes": ("scene visible rust", 50)}
+                   "scenes": ("scene visible rust", 50), "livehime": ("livehime", 35)}
           asked = os.environ["PARTS"].split() or list(known)
           if unknown := [part for part in asked if part not in known]:
               sys.exit(f"::error::No part named {unknown}; there are {list(known)}")
@@ -168,6 +168,16 @@ jobs:
           cp blacklist_detect/assets/sample-lobby.jpg shared/
           mkdir -p oem storage && cp tools/win10/install.bat tools/win10/test.ps1 tools/win10/oldfolder.ps1 oem/
           ls -la shared oem
+      # livehime: bilibili's own 直播姬, one fixed version, installed by livehime.ps1 for its capture parts (never opened).
+      - name: 直播姬's installer
+        if: matrix.part == 'livehime'
+        run: |
+          url=https://dl.hdslb.com/bili/bililive/win/Livehime-Win-beta-8.21.0.11860-x64.exe
+          curl -sSfL --retry 3 -o shared/livehime-setup.exe "$url" \
+            || { echo "::error::bilibili did not give 直播姬 8.21.0.11860 ($url): refused here, or that version is gone"; exit 1; }
+          echo "07b225b341ab8f76b0f138b6da6bcb21  shared/livehime-setup.exe" | md5sum -c \
+            || { echo "::error::$url is not the installer this check was written for"; exit 1; }
+          cp tools/win10/livehime.ps1 oem/
       # upgrade: the private kit (v1.0.1 pointed at its own feed, and the signed 2.0 update) the same upgrade-check run made,
       # downloaded above.
       - name: Upgrade's files
@@ -299,7 +309,7 @@ jobs:
           PY
           # What viewers see (the captures of 直播画面), the export pictures and the desktop looks (the screen the moment the
           # game turns see-through), as base64 in the log, for sessions that can read the log but not the artifact.
-          for png in shared/out/stream/*-stream.png shared/out/viewers/*.png shared/out/drive/settings-help-export-data*.png shared/out/stream/desktop-*-bare.png; do
+          for png in shared/out/stream/*-stream.png shared/out/viewers/*.png shared/out/livehime/*.png shared/out/drive/settings-help-export-data*.png shared/out/stream/desktop-*-bare.png; do
             [ -f "$png" ] || continue
             echo "=== PNG-BASE64 $(basename "$png")"; base64 -w 0 "$png"; echo; echo "=== PNG-END"
           done

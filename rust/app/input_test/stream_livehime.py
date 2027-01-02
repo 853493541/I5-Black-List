@@ -1,7 +1,7 @@
 r"""What 直播姬 gets: the cases of stream_obs.py, captured and put together by 直播姬's own copies of OBS's parts.
 
     python -I stream_livehime.py <folder with the exe, onnxruntime.dll, models, assets> <exe name> <直播姬's folder> <work folder>
-                                 <report folder>
+                                 <report folder> [<采集方式: 2 is Windows Graphics Capture, 0 自动, 直播姬's default>]
 
 直播姬 itself stops at its login window and is never started here. Its folder (C:\Program Files\bililive\livehime\<version>)
 holds the parts that capture: obs.dll, libobs-d3d11.dll, libobs-winrt.dll and plugins\win-capture.dll. A process of this
@@ -34,7 +34,7 @@ CALLS = {
     "base_set_log_handler": (None, P, P), "obs_open_module": (I, P, S, S), "obs_init_module": (B, P),
     "obs_data_create_from_json": (P, S), "obs_data_release": (None, P), "obs_get_source_defaults": (P, S),
     "obs_data_get_int": (ctypes.c_longlong, P, S), "obs_data_get_bool": (B, P, S),
-    "obs_source_create": (P, S, S, P, P), "obs_source_update": (None, P, P), "obs_source_release": (None, P),
+    "obs_enum_input_types": (B, ctypes.c_size_t, P), "obs_source_create": (P, S, S, P, P), "obs_source_update": (None, P, P), "obs_source_release": (None, P),
     "obs_source_remove": (None, P), "obs_source_get_width": (U, P), "obs_source_get_height": (U, P),
     "obs_source_video_render": (None, P), "obs_source_properties": (P, P), "obs_properties_destroy": (None, P),
     "obs_properties_first": (P, P), "obs_properties_get": (P, P, S), "obs_property_next": (B, P), "obs_property_name": (S, P),
@@ -101,7 +101,9 @@ class Host:
 
     def _log(self, level: int, text: int, arguments: int, _: int) -> None:
         line = ctypes.create_string_buffer(4096)
-        ctypes.cdll.ucrtbase.__stdio_common_vsprintf(ctypes.c_uint64(2), line, ctypes.c_size_t(4096), P(text), None, P(arguments))
+        # By its name as a string: two underscores in a class's code mean something else to Python.
+        write = getattr(ctypes.cdll.ucrtbase, "__stdio_common_vsprintf")  # noqa: B009
+        write(ctypes.c_uint64(2), line, ctypes.c_size_t(4096), P(text), None, P(arguments))
         with self.lock:
             self.log.write(f"{level} {line.value.decode('utf-8', 'replace')}\n")
 
@@ -129,7 +131,10 @@ class Host:
         self.call["obs_data_release"](defaults)
         self.call["obs_source_remove"](source)
         self.call["obs_source_release"](source)
-        return {"version": self.call["obs_get_version_string"]().decode(), "settings": settings}
+        kinds, kind = [], S()
+        while self.call["obs_enum_input_types"](len(kinds), ctypes.byref(kind)):
+            kinds.append(kind.value.decode())
+        return {"kinds": kinds, "version": self.call["obs_get_version_string"]().decode(), "settings": settings}
 
     def scene(self, name: str) -> None:
         self.scenes[name] = self.call["obs_scene_create"](name.encode())
@@ -235,7 +240,7 @@ class Livehime:
 
     def __init__(self, package: Path, folder: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
-        self.folder, self.method = folder, 2  # WGC, what stream_obs.py asks of OBS
+        self.folder, self.method = folder, int(sys.argv[6]) if len(sys.argv) > 6 else 2
         for name in ("obs.dll", "libobs-d3d11.dll", "libobs-winrt.dll", r"plugins\win-capture.dll"):
             got = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Item '{package / name}').VersionInfo.FileVersion"],
                                  capture_output=True, text=True, check=False)
@@ -246,7 +251,7 @@ class Livehime:
         self.proc.start()
         theirs.close()
         about = self.answer(120)
-        self.version = f"{about['version']}, 直播姬's own obs.dll; its 窗口捕获 and defaults: {about['settings']}"
+        self.version = f"{about['kinds']} {about['version']}, 直播姬's own obs.dll; its 窗口捕获 and defaults: {about['settings']}"
 
     def answer(self, seconds: float = 60):  # noqa: ANN201
         try:

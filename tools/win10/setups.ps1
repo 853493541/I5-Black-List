@@ -5,6 +5,7 @@
 #   drive.py         rust-input's real-input checks, here at 150 % on Windows 10
 #   marks.py         the marks over a full-screen lobby come down and the window still takes clicks, at 150 %
 #   stream.py        直播画面 captured by Windows Graphics Capture (as 直播姬) shows the marks, not a blank picture
+#   stream_obs.py, stream_livehime.py   the same through a real OBS, and through 直播姬's own copies of OBS's parts
 #   scene_visible.py   a 嘉宾's scene plays over the lobby, and each way back to the minimised window works
 #   check_visible.py   every outcome of a check is told: models missing, a broken or older onnxruntime.dll, inside the zip
 #   frames.py          使用声明, 显示说明, 添加嘉宾 and 场景管理 lie frameless over the main window
@@ -243,6 +244,10 @@ try {
   $r.stream = Run 'stream' $py @('-I', "$tests\stream.py", $flat, 'blacklist-detect', "`"$home150\stream`"", "`"$out\stream`"") 15
   # What viewers get, from a real OBS (portable, no account).
   $r.viewers = Run 'viewers' $py @('-I', "$tests\stream_obs.py", $flat, 'blacklist-detect', (Join-Path $share 'obs.zip'), 'C:\i5obs', "`"$out\viewers`"") 15
+  # What 直播姬 gets, from its own copies of OBS's parts (installed by livehime.ps1; 直播姬 itself stays closed).
+  $livehime = Get-ChildItem 'C:\Program Files\bililive\livehime' -Recurse -Filter 'obs.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (Test-Path 'C:\ProgramData\livehime-setup.txt') { $r.livehime_setup = "$(Get-Content 'C:\ProgramData\livehime-setup.txt' -Encoding UTF8)" }
+  $r.livehime = Run 'livehime' $py @('-I', "$tests\stream_livehime.py", $flat, 'blacklist-detect', "`"$($livehime.DirectoryName)`"", 'C:\i5livehime', "`"$out\livehime`"") 20
   $r.scene = Run 'scene' $py @('-I', "$tests\scene_visible.py", $flat, 'blacklist-detect', "`"$home150\scene`"", "`"$out\scene`"") 15
   # No internet here: the older ONNX Runtime comes as a wheel from the host.
   Copy-Item (Join-Path $share 'py\old-ort') 'C:\i5old-ort' -Recurse -Force
