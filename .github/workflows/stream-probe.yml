@@ -84,6 +84,15 @@ jobs:
           exe=$(find "$RUNNER_TEMP/preview" -name '*.exe' | head -1)
           python -I tools/win10/stream_where.py "$(dirname "$exe")" "$(basename "$exe" .exe)" "$RUNNER_TEMP/obs.zip" \
             "$RUNNER_TEMP/where-work" "$RUNNER_TEMP/where-report"
+      - name: The released v1.0.1 in the same scene
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.1 -R "$GITHUB_REPOSITORY" -p "BlackListDetect-v1.0.1-full.zip" -D "$RUNNER_TEMP"
+          7z x -y -bso0 -o"$RUNNER_TEMP/v1" "$RUNNER_TEMP/BlackListDetect-v1.0.1-full.zip"
+          python -I tools/win10/stream_where.py v1 "$RUNNER_TEMP/v1" "$RUNNER_TEMP/obs.zip" "$RUNNER_TEMP/v1-work"
       - name: Pictures into the log
         if: always()
         shell: bash

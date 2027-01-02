@@ -21,6 +21,15 @@ def count(picture: Image.Image) -> int:
     return red(picture.convert("RGB")).histogram()[255]
 
 
+def got(obs: Obs, name: str) -> str:
+    """The red in OBS's picture of a source, or why it has none."""
+    try:
+        picture = obs.picture(name)
+        return f"{count(picture)} in {picture.size}"
+    except RuntimeError as error:
+        return "no picture at all" if "702" in str(error) else str(error)
+
+
 def main() -> None:
     folder, name, package, work, report = Path(sys.argv[1]), sys.argv[2], *map(Path, sys.argv[3:6])
     report.mkdir(parents=True, exist_ok=True)
@@ -47,6 +56,8 @@ def main() -> None:
         print(shown.group(0) if shown else tail(app, at))
         width = user32.GetSystemMetrics(0)
         home = rect_of(mirror)
+        where_grabbed = subprocess.run([str(exe), "--wgc-grab", str(mirror), str(report / "first.png")], capture_output=True, timeout=30)
+        print("grab says:", where_grabbed.stdout.decode("utf-8", "replace").strip()[-200:], "; watch:", watch.lines[-3:])
         for where, x in (("as the app left it", home[0]), ("edge, 1 px", width - 1), ("edge, 2 px", width - 2), ("edge, 200 px", width - 200),
                          ("on the screen", 0), ("edge, 1 px again", width - 1), ("off again", home[0])):
             user32.SetWindowPos(mirror, 1, x, 0, 0, 0, 0x0001 | 0x0010)  # HWND_BOTTOM; NOSIZE, NOACTIVATE
@@ -56,7 +67,7 @@ def main() -> None:
             fresh = count(Image.open(png)) if png.exists() else None
             painted = drawn(mirror, report / "drawn.png")[0]
             last = watch.last()
-            print(f"{where}: rect {rect_of(mirror)}; OBS red {count(obs.picture('mirror'))}; a fresh capture's red {fresh}; "
+            print(f"{where}: rect {rect_of(mirror)}; OBS red {got(obs, 'mirror')}; a fresh capture's red {fresh}; "
                   f"painted red {painted}; the running capture: {last.group(0) if last else watch.lines[-1:]}", flush=True)
             time.sleep(0.2)
     finally:
@@ -65,5 +76,76 @@ def main() -> None:
         notepad.kill()
 
 
+def released(folder: Path, package: Path, work: Path) -> None:
+    """The released v1.0.1 (its full zip unpacked in `folder`) in the same scene: does OBS get its marks on this Windows?"""
+    import json
+    import os
+    import re
+
+    root = Lobby()
+    home = work / "v1"
+    data = home / "BlackListDetect"
+    data.mkdir(parents=True)
+    (data / "settings.json").write_text(json.dumps({
+        "disclaimer_accepted": True, "consented": ["full"], "safe_mode": False, "auto_capture": False, "hotkey": "Alt+1",
+        "stream_mode": "on", "stream_guided": True}), encoding="utf-8")
+    (data / "blacklist.json").write_text(json.dumps(
+        {"entries": [{"name": "示例坏人", "reason": "", "tags": ["炸房"]}]}, ensure_ascii=False), encoding="utf-8")
+    exe = next(folder.glob("**/BlackListDetect/*.exe"))
+    print("v1.0.1:", exe)
+    subprocess.Popen([str(exe)], cwd=str(exe.parent), env=dict(os.environ, APPDATA=str(home), LOCALAPPDATA=str(home),
+                                                              USERPROFILE=str(home), BLACKLIST_DETECT_SILENT="1"))
+    obs = Obs(package, work / "obs")
+
+    def text() -> str:
+        return "".join(log.read_text("utf-8", "replace") for log in home.glob("**/app.log"))
+
+    def wait(words: str, seconds: float) -> bool:
+        end = time.time() + seconds
+        while time.time() < end and not re.search(words, text()):
+            root.pump(0.5)
+        return re.search(words, text()) is not None
+
+    try:
+        end = time.time() + 90
+        while time.time() < end and not user32.FindWindowW(None, TITLE):
+            root.pump(0.5)
+        mirror = user32.FindWindowW(None, TITLE)
+        root.pump(8)  # it asks Windows about each place first
+        for other in windows_of(process_of(mirror)):
+            if other != mirror:
+                user32.ShowWindow(other, 6)
+        scene = obs.ask("GetCurrentProgramScene")["currentProgramSceneName"]
+        print("v1.0.1 offered", obs.capture(scene, "mirror", TITLE)[0], "rect", rect_of(mirror))
+        root.tk.attributes("-topmost", True)
+        root.pump(2)
+        from check_visible import alt_1, focus_notepad
+
+        notepad = subprocess.Popen(["notepad.exe"])
+        focus_notepad(notepad, root)
+        alt_1()
+        wait(r"(?i)check 1|shown", 60)
+        root.pump(12)
+        print(f"v1.0.1 as it is: rect {rect_of(mirror)}; OBS red {got(obs, 'mirror')}; painted red {drawn(mirror, work / 'v1.png')[0]}")
+        user32.SetWindowPos(mirror, 1, user32.GetSystemMetrics(0) - 1, 0, 0, 0, 0x0001 | 0x0010)
+        root.pump(3)
+        print(f"v1.0.1 at the edge: rect {rect_of(mirror)}; OBS red {got(obs, 'mirror')}")
+        print("v1.0.1's log:", text()[-1800:])
+    finally:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process_of(user32.FindWindowW(None, TITLE)))], capture_output=True)
+        obs.stop()
+
+
+def process_of(hwnd: int) -> int:
+    from ctypes import byref, wintypes
+
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, byref(pid))
+    return pid.value
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "v1":
+        released(*map(Path, sys.argv[2:5]))
+    else:
+        main()
