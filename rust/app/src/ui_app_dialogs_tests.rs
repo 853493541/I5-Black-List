@@ -112,6 +112,30 @@ fn alt_f4_does_what_a_dialogs_x_does() {
     step(&ui, UiEvent::Guests(G::ManageScenes));
     alt_f4::<crate::SceneManagerDialog>(&ui);
     gone("场景管理");
+    ui.open(Dialog::EditMe);
+    alt_f4::<crate::GuestDialog>(&ui);
+    gone("编辑我");
+    ui.open(Dialog::GameWords);
+    alt_f4::<crate::GameWordsDialog>(&ui);
+    gone("游戏词");
+    for guide in [Dialog::DisplayGuide, Dialog::StreamGuide] {
+        ui.open(guide);
+        alt_f4::<crate::PictureGuideDialog>(&ui);
+        gone("显示说明, 直播模式说明");
+    }
+    ui.show_current(ui_dialogs::suggest(&ui.bus, Vec::new(), Vec::new()));
+    alt_f4::<crate::TagSuggestDialog>(&ui);
+    gone("确认导入");
+    ui.flow_report(&data::diag::FlowTest::default());
+    alt_f4::<crate::FlowReportDialog>(&ui);
+    gone("环境测试's report");
+    ui.welcome();
+    alt_f4::<crate::GuideDialog>(&ui);
+    gone("欢迎使用");
+    // 使用声明 read again from 设置: nothing is declined.
+    ui.open(Dialog::Disclaimer);
+    asked::<DisclaimerDialog>(&ui).window().dispatch_event(WindowEvent::CloseRequested);
+    gone("使用声明 from 设置");
     // A question: its safe answer, and nothing left waiting on it.
     step(&ui, UiEvent::List(ListAction::AskClear));
     asked::<ConfirmDialog>(&ui).window().dispatch_event(WindowEvent::CloseRequested);
@@ -152,6 +176,8 @@ fn alt_f4_on_the_setup_card_waits_for_its_close_button() {
 fn an_edit_never_lands_on_somebody_else() {
     use crate::dialogs::DialogAction as D;
     let (ui, store) = ui_with_store();
+    // Enough names that somebody is left to hit at the end.
+    store.borrow_mut().add("示例路人", "", &[]).unwrap();
     ui.window.set_page(1);
     let name = |at: usize| store.borrow().entries[at].name.clone();
     let save = |name: &str| UiEvent::Dialog(D::SaveName { name: name.into(), tags: Vec::new(), detail: "改过".into() });
@@ -162,7 +188,7 @@ fn an_edit_never_lands_on_somebody_else() {
     step(&ui, UiEvent::List(ListAction::Edit(2)));
     store.borrow_mut().remove_at(0).unwrap();
     step(&ui, save(&third));
-    assert_eq!(edited(), [third.clone()]);
+    assert_eq!(edited(), std::slice::from_ref(&third));
     // 删除 the same way.
     step(&ui, UiEvent::List(ListAction::Edit(1)));
     store.borrow_mut().remove_at(0).unwrap();
@@ -175,9 +201,70 @@ fn an_edit_never_lands_on_somebody_else() {
         store.borrow_mut().remove_at(0).unwrap();
         let before = store.borrow().entries.clone();
         step(&ui, answer);
-        assert!(!before.is_empty() && store.borrow().entries == before);
+        assert_eq!(store.borrow().entries, before);
+        assert!(!before.is_empty(), "somebody is left to hit");
         assert_eq!((said().as_str(), ui.about()), (GONE, None));
     }
+}
+
+/// 编辑 to a 嘉宾's name asks 移到黑名单 first: the person is found again after the answer, and leaves 嘉宾 only then.
+#[test]
+fn an_edit_that_moves_a_guest_over_lands_on_the_right_person() {
+    use crate::dialogs::DialogAction as D;
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(1);
+    let guest = store.borrow().likes[0].name.clone();
+    let save = || UiEvent::Dialog(D::SaveName { name: guest.clone(), tags: Vec::new(), detail: "改过".into() });
+    let said = || ui.window.global::<crate::ListData>().get_notice().to_string();
+    // Gone while it is asked: nobody is changed, and the 嘉宾 stays one.
+    step(&ui, UiEvent::List(ListAction::Edit(1)));
+    step(&ui, save());
+    assert!(main_held(), "移到黑名单 is asked");
+    store.borrow_mut().remove_at(1).unwrap();
+    let before = (store.borrow().entries.clone(), store.borrow().likes.clone());
+    asked::<ConfirmDialog>(&ui).invoke_answered(true);
+    ui.pump();
+    assert_eq!((store.borrow().entries.clone(), store.borrow().likes.clone()), before);
+    assert_eq!(said(), GONE);
+    // Moved up while it is asked: that person alone is saved over, and the name is on one list.
+    step(&ui, UiEvent::List(ListAction::Edit(1)));
+    step(&ui, save());
+    store.borrow_mut().remove_at(0).unwrap();
+    let others = store.borrow().entries[1..].to_vec();
+    asked::<ConfirmDialog>(&ui).invoke_answered(true);
+    ui.pump();
+    let store = store.borrow();
+    assert_eq!((store.entries[0].name.as_str(), store.entries[0].reason.as_str()), (guest.as_str(), "改过"));
+    assert_eq!(store.entries[1..], others);
+    assert_eq!(store.like_index(&guest), None);
+    assert!(!main_held());
+}
+
+/// An ⓘ on the card over the game is clicked past the main window: what is typed in the open dialog stays, and no second
+/// 编辑 comes between a question and its answer.
+#[test]
+fn the_cards_info_button_leaves_an_open_dialog_alone() {
+    use crate::dialogs::DialogAction as D;
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(1);
+    let (other, guest) = (store.borrow().entries[0].name.clone(), store.borrow().likes[0].name.clone());
+    let save = |name: &str| UiEvent::Dialog(D::SaveName { name: name.into(), tags: Vec::new(), detail: "改过".into() });
+    step(&ui, UiEvent::List(ListAction::Edit(1)));
+    assert!(!ui.open_reason(&other));
+    ui.pump();
+    assert_eq!(ui.about(), Some(About::Name(Some(1))), "the 编辑 open stays");
+    step(&ui, save(&guest));
+    assert!(!ui.open_reason(&other));
+    ui.pump();
+    step(&ui, save(&other));
+    asked::<ConfirmDialog>(&ui).invoke_answered(true);
+    ui.pump();
+    assert_eq!(store.borrow().entries[0].name, other, "not saved over");
+    assert_eq!(store.borrow().entries[1].name, guest);
+    // None open: it opens.
+    assert!(ui.open_reason(&other));
+    ui.pump();
+    assert_eq!(ui.about(), Some(About::Name(Some(0))));
 }
 
 #[test]
@@ -212,7 +299,7 @@ fn an_edited_guest_or_combo_never_lands_on_another() {
         step(&ui, UiEvent::Guests(G::EditCombo(0)));
         store.borrow_mut().set_combos(vec![second.clone()]).unwrap();
         step(&ui, answer);
-        assert_eq!(store.borrow().combos, [second.clone()]);
+        assert_eq!(store.borrow().combos, std::slice::from_ref(&second));
         assert_eq!((said().as_str(), ui.about()), (GONE, None));
     }
     store.borrow_mut().combos = vec![first.clone(), second.clone()];
