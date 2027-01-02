@@ -188,7 +188,7 @@ fn an_edit_never_lands_on_somebody_else() {
     step(&ui, UiEvent::List(ListAction::Edit(2)));
     store.borrow_mut().remove_at(0).unwrap();
     step(&ui, save(&third));
-    assert_eq!(edited(), [third.clone()]);
+    assert_eq!(edited(), std::slice::from_ref(&third));
     // 删除 the same way.
     step(&ui, UiEvent::List(ListAction::Edit(1)));
     store.borrow_mut().remove_at(0).unwrap();
@@ -299,7 +299,7 @@ fn an_edited_guest_or_combo_never_lands_on_another() {
         step(&ui, UiEvent::Guests(G::EditCombo(0)));
         store.borrow_mut().set_combos(vec![second.clone()]).unwrap();
         step(&ui, answer);
-        assert_eq!(store.borrow().combos, [second.clone()]);
+        assert_eq!(store.borrow().combos, std::slice::from_ref(&second));
         assert_eq!((said().as_str(), ui.about()), (GONE, None));
     }
     store.borrow_mut().combos = vec![first.clone(), second.clone()];
