@@ -121,13 +121,13 @@ def errors_since(app: App, start: int) -> str:
 
 
 class Windowed:
-    """The lobby in a 1600x900 window with a title bar at (160, 60), as MuMu shows a game not full-screen; it
+    """The lobby in a window with a title bar at (160, 60), 1600x900 as MuMu shows a game not full-screen; it
     stands in for check_visible's Lobby (same tk, pump, top)."""
 
-    def __init__(self, lobby: Lobby) -> None:
+    def __init__(self, lobby: Lobby, size: tuple[int, int] = (1600, 900)) -> None:
         self.tk = tk.Toplevel(lobby.tk)
         self.lobby = lobby
-        width, height = 1600, 900
+        width, height = size
         crop = Image.open(ROOT / "blacklist_detect" / "assets" / "sample-lobby.jpg").convert("RGB")
         scale = min(width * 0.9 / crop.width, height * 0.82 / crop.height)
         crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.LANCZOS)

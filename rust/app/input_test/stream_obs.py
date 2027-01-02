@@ -7,7 +7,8 @@ account and no stream: a scene with the game's window at the bottom and 直播�
 Capture) fitted to a 1920x1080 canvas, asked for pictures of its output through obs-websocket.
   full      the sample lobby full-screen, 示例坏人 on 黑名单
   windowed  the lobby in a window with a title bar (MuMu windowed), the same, 直播画面 minimised before the check
-  guest     full-screen, 心动小鹿 a 嘉宾: the scene plays in the stream
+  guest     a 1280x720 window, 心动小鹿 a 嘉宾: the scene plays in the stream (full-screen, a runner without a graphics
+            card draws it once or twice in its five seconds)
 Each case asserts:
   offered        OBS lists 直播画面 and the game's window among the windows to capture
   clear          before a check the output is the game alone: 直播画面 hides nothing
@@ -20,6 +21,7 @@ Silent. Pictures of every step go to the report.
 import base64
 import io
 import json
+import re
 import subprocess
 import sys
 import time
@@ -86,7 +88,9 @@ class Obs:
                 raise RuntimeError("OBS did not get ready in 60 s")
             time.sleep(1)
         self.version = self.ask("GetVersion")["obsVersion"]
-        self.ask("SetVideoSettings", baseWidth=CANVAS[0], baseHeight=CANVAS[1], outputWidth=CANVAS[0], outputHeight=CANVAS[1])
+        # Five frames a second: without a graphics card OBS's thirty leave the app nothing of the processor.
+        self.ask("SetVideoSettings", baseWidth=CANVAS[0], baseHeight=CANVAS[1], outputWidth=CANVAS[0], outputHeight=CANVAS[1],
+                 fpsNumerator=5, fpsDenominator=1)
 
     def ask(self, kind: str, check: bool = True, **data: object) -> dict:
         self.link.send(json.dumps({"op": 6, "d": {"requestType": kind, "requestId": kind, "requestData": data}}))
@@ -156,8 +160,8 @@ def settled(obs: Obs, scene: str, root: Lobby, good, seconds: float) -> Image.Im
 
 def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, notepad) -> None:  # noqa: ANN001
     windowed, guest = case == "windowed", case == "guest"
-    if windowed:
-        lobby = Windowed(root)
+    if windowed or guest:
+        lobby = Windowed(root, (1280, 720) if guest else (1600, 900))
         root.tk.withdraw()
     else:
         lobby = root
@@ -214,28 +218,39 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         if guest:
             playing = app.wait(r"Scene lace: playing [^\n]*", 40, root, start_at)
             print(f"  {playing.group(0) if playing else 'no scene line: ' + tail(app, start_at)[-600:]}")
-            after = settled(obs, scene, root, lambda p: differs(before, p) > 0.02, 15)
-            after.save(report / f"obs-{case}-2-marks.png")
-            root.pump(0.7)
-            later = obs.picture(scene)
-            later.save(report / f"obs-{case}-3-later.png")
-            record(f"{case}: viewers see the 嘉宾's scene, and it moves", differs(before, after) > 0.02 and differs(after, later) > 0.0005,
-                   f"{differs(before, after):.2%} of the output changed, {differs(after, later):.2%} of it again 0.7 s later")
+            # Every picture of the output while the scene plays (5 s), and a little after.
+            seen, end = [], time.time() + 8
+            while time.time() < end:
+                seen.append(obs.picture(scene))
+                root.pump(0.1)
+            shares = [differs(before, picture) for picture in seen]
+            playing_in = [picture for picture, share in zip(seen, shares, strict=True) if share > 0.02]
+            moved = max((differs(a, b) for a, b in zip(playing_in, playing_in[1:], strict=False)), default=0.0)
+            for name, picture in (("2-marks", (playing_in or seen)[0]), ("3-later", (playing_in or seen)[-1])):
+                picture.save(report / f"obs-{case}-{name}.png")
+            print("  " + "; ".join(re.findall(r"Scene lace: [^\n]*", app.text()[start_at:])))
+            record(f"{case}: viewers see the 嘉宾's scene, and it moves", len(playing_in) > 1 and moved > 0.0005,
+                   f"in {len(playing_in)} of {len(seen)} pictures; changed shares {[f'{share:.1%}' for share in shares]}; "
+                   f"at most {moved:.2%} moved between two")
         else:
-            after = settled(obs, scene, root, lambda p: added(before, p)[0] > 2000, 15)
-            desk = ImageGrab.grab(include_layered_windows=True)
+            # The streamer's own marks, from the screen onto the canvas as the game's window is. Looked at together with the
+            # output until they agree: the glow fades in and breathes, and the two pictures are never of one moment.
+            left, top, right, bottom = client_on_screen(game)
+            end = time.time() + 15
+            while True:
+                after, desk = obs.picture(scene), ImageGrab.grab(include_layered_windows=True)
+                count, box = added(before, after)
+                own = [Image.new("RGB", CANVAS) for _ in range(2)]
+                for canvas, whole in zip(own, (desk_before, desk), strict=True):
+                    canvas.paste(whole.crop((left, top, right, bottom)).resize(fitted.size, Image.BILINEAR), place)
+                own_count, own_box = added(*own)
+                away = max(abs(a - b) for a, b in zip(box, own_box, strict=True)) if box and own_box else None
+                if (count > 2000 and away is not None and away <= 24) or time.time() > end:
+                    break
+                root.pump(0.3)
             after.save(report / f"obs-{case}-2-marks.png")
             desk.resize((desk.width // 2, desk.height // 2)).save(report / f"obs-{case}-2-streamer.png")
-            count, box = added(before, after)
             record(f"{case}: viewers see the red marks", count > 2000, f"{count} red pixels more than before, in {box}")
-            # The streamer's own marks, from the screen onto the canvas as the game's window is.
-            left, top, right, bottom = client_on_screen(game)
-            on_screen = desk.crop((left, top, right, bottom)), desk_before.crop((left, top, right, bottom))
-            own = [Image.new("RGB", CANVAS) for _ in on_screen]
-            for canvas, part in zip(own, on_screen, strict=True):
-                canvas.paste(part.resize(fitted.size, Image.BILINEAR), place)
-            own_count, own_box = added(own[1], own[0])
-            away = max(abs(a - b) for a, b in zip(box, own_box, strict=True)) if box and own_box else None
             record(f"{case}: viewers see them where the streamer does", away is not None and away <= 24,
                    f"output {box}, the streamer's screen {own_box} ({own_count} pixels), furthest edge {away} px apart")
         # The lobby closes: a plain dark picture in the same window.
@@ -254,7 +269,7 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
             (report / f"app-{case}.log").write_text(app.text(), encoding="utf-8")
             app.stop()
         obs.ask("RemoveScene", check=False, sceneName=scene)
-        if windowed:
+        if windowed or guest:
             lobby.tk.destroy()
             root.tk.deiconify()
         root.tk.attributes("-topmost", True)
