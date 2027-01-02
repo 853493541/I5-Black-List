@@ -198,6 +198,9 @@ def window_title(hwnd: int) -> str:
 
 
 def own_windows(pid: int) -> list[int]:
+    """The app's windows a player can see. winit's 16x16 one, through which the app's threads call its window thread, is
+    visible too but left out: close_extra closed it, and from then on no new dialog answered UIAutomation and 退出 did
+    nothing (rust-input 53237514119)."""
     found: list[int] = []
     proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -205,7 +208,10 @@ def own_windows(pid: int) -> list[int]:
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
         if owner.value == pid and user32.IsWindowVisible(hwnd):
-            found.append(hwnd)
+            kind = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, kind, 64)
+            if kind.value != "Winit Thread Event Target":
+                found.append(hwnd)
         return True
 
     user32.EnumWindows(proc(each), 0)
