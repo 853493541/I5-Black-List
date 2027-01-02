@@ -57,9 +57,17 @@ fn every_scene_over_the_game_is_its_preview_less_the_lobby() {
         let g = stage.gap;
         let middle = ((g[1] + g[3] / 2.0) as usize * 1920 + (g[0] + g[2] / 2.0) as usize) * 4;
         assert!(mine[middle + 3] < 255, "{key}: the game shows through the gap");
-        let p = psnr(&over(&mine, &lobby), &shown.pixels(t).unwrap());
+        let theirs = shown.pixels(t).unwrap();
+        let p = psnr(&over(&mine, &lobby), &theirs);
         eprintln!("{key}: over the lobby vs preview {p:.1} dB");
-        assert!(p > 40.0, "{key}: {p:.1} dB");
+        if p <= 40.0 {
+            // Which of the two was off: each is drawn again, and a fault of the scene comes out the same (below 99 dB is a
+            // driver's slip). Once on a Windows 10 with no graphics card, 27.7 dB for 数学公式 (win10-check 53253846336).
+            let (mine_again, theirs_again) = (bare.pixels(t).expect("pixels"), shown.pixels(t).unwrap());
+            let (own, kept) = (psnr(&mine, &mine_again), psnr(&theirs, &theirs_again));
+            let second = psnr(&over(&mine_again, &lobby), &theirs_again);
+            panic!("{key}: {p:.1} dB; drawn again: over the game {own:.1} dB from the first, the preview {kept:.1} dB, the two {second:.1} dB");
+        }
     }
 }
 
