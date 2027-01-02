@@ -45,8 +45,8 @@ By hand (workflow_dispatch), on windows-latest:
    the lobby and read at least 8 of 12 seats whole. Both outputs go to the run summary.
 5. Upload as artifact `模仿者小工具 Rust 预览 <build>` (`<build>` is `preview::BUILD`, e.g. 11月 v3.2: a new number for every build sent to the user, never reused; the workflow reads it from `build_label!` in rust/app/src/preview.rs and fills `{NAME}` in 使用说明.txt), kept 14 days. The exe's
    .pdb is its own artifact (`... pdb`), never in the player's zip. A Sizes step writes a table per part to the summary.
-6. Test only: `v3-o3`, the same folder with the exe at v1's release profile (opt-level 3, no LTO), for CPU comparisons;
-   never for players.
+6. On that folder: `check-visible`, `frames` and `viewers` (a real OBS, `docs/dev/stream-check.md`). With the input `preview_run`
+   set to an earlier run only these run, on the copy that run built: about five minutes, to try a changed check.
 
 ## What only a real PC shows
 
