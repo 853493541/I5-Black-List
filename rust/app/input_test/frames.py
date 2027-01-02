@@ -57,9 +57,15 @@ def frameless_over_main(app: App, hwnd: int, name: str) -> None:
     client, own = client_rect(hwnd), window_rect(hwnd)
     off = max(abs(a - b) for a, b in zip(client, own, strict=True))
     check(f"{name}: no native frame", off == 0, f"client {client}, window {own}; {window_info(hwnd)}")
-    main = client_rect(app.hwnd)
-    off = max(abs(a - b) for a, b in zip(main, own, strict=True))
-    check(f"{name}: lies over the main window's client area", off <= 2, f"main client {main}, dialog {own}")
+    # ui_dialogs.rs, cover(): as big as the page or bigger, grown evenly round it, then kept inside the work area.
+    main, work = client_rect(app.hwnd), wintypes.RECT()
+    user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
+    width, height = max(main[2] - main[0], own[2] - own[0]), max(main[3] - main[1], own[3] - own[1])
+    left, top = main[0] - (width - main[2] + main[0]) // 2, main[1] - (height - main[3] + main[1]) // 2
+    top = max(min(top, work.bottom - height), work.top)
+    off = max(abs(a - b) for a, b in zip((left, top, left + width, top + height), own, strict=True))
+    check(f"{name}: lies over the main window's client area", off <= 2,
+          f"main client {main}, dialog {own}, work area down to {work.bottom}")
     shoot(hwnd, app.out, name)
 
 

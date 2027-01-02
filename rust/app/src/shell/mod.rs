@@ -190,7 +190,7 @@ fn clamp(value: i64, least: u32) -> u32 {
 pub struct Place {
     /// The client size, in logical pixels.
     pub size: (u32, u32),
-    /// The frame's corner from v1.0.1's record, in device-independent pixels; None: Windows places the window.
+    /// The frame's corner from v1.0.1's record, in device-independent pixels; None: centred on the primary screen.
     pub corner: Option<(i32, i32)>,
     pub maximized: bool,
 }
@@ -223,12 +223,16 @@ impl MaximizeLater {
     }
 }
 
-/// The window's size and place set before it is shown; a place off every screen opens centred on the primary one
-/// (win::placement::restore). Off Windows there are no screens to place it on and only the size is set.
+/// The window's size and place set before it is shown; without a place, or with one off every screen, it opens centred on
+/// the primary one (win::placement). Off Windows there are no screens to place it on and only the size is set.
 pub fn place_window(window: &slint::Window, place: &Place) {
     window.set_size(slint::LogicalSize::new(place.size.0 as f32, place.size.1 as f32));
     let screens = win::placement::screens();
-    if let Some((x, y)) = place.corner.and_then(|corner| win::placement::restore(&screens, corner, place.size)) {
+    let corner = match place.corner {
+        Some(corner) => win::placement::restore(&screens, corner, place.size),
+        None => win::placement::fresh(&screens, place.size),
+    };
+    if let Some((x, y)) = corner {
         window.set_position(slint::PhysicalPosition::new(x, y));
     }
 }

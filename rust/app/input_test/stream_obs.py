@@ -307,7 +307,12 @@ def main() -> int:
     notepad = subprocess.Popen(["notepad.exe"])
     obs = None
     try:
-        obs = Obs(package, work / "obs")
+        try:
+            obs = Obs(package, work / "obs")
+        except Exception:
+            # What is on the screen says why: a missing DLL or no graphics is a message box.
+            ImageGrab.grab(include_layered_windows=True).save(report / "obs-did-not-start.png")
+            raise
         print(f"OBS {obs.version}")
         for window in consoles():
             user32.ShowWindow(window, 6)  # SW_MINIMIZE

@@ -117,6 +117,13 @@ pub fn restore(screens: &[Screen], corner: (i32, i32), size: (u32, u32)) -> Opti
     Some(centred(main, size))
 }
 
+/// Where a window with no place saved yet opens: centred on the primary screen. Left to Windows, each new window opens a
+/// little lower than the last, and at 150 % on a 1080p screen this one's bottom went under the taskbar (win10-check
+/// 53242994020: 104 pixels of it). None without screens: Windows places it.
+pub fn fresh(screens: &[Screen], size: (u32, u32)) -> Option<(i32, i32)> {
+    primary(screens).map(|screen| centred(screen, size))
+}
+
 /// The window centred on the screen's work area (its corner kept on the screen when the window is the larger).
 pub fn centred(screen: &Screen, size: (u32, u32)) -> (i32, i32) {
     let along = |start: i32, room: i32, length: u32| {
@@ -244,6 +251,15 @@ mod tests {
         assert_eq!(restore(&screens, (100, 80), (900, 560)), Some((150, 120)));
         // The second screen keeps its corner and its scale of 1.
         assert_eq!(restore(&screens, (2000, 100), (900, 560)), Some((2000, 100)));
+    }
+
+    #[test]
+    fn with_no_place_saved_it_opens_whole_above_the_taskbar() {
+        let screens = two_screens();
+        let (x, y) = fresh(&screens, (900, 560)).unwrap();
+        // 900 x 560 at 150 %, and a title bar of 46 pixels (win10-check 53242994020: 1372 x 896 in all).
+        assert!(x >= 0 && x + 1350 <= 1920 && y >= 0 && y + 46 + 840 <= 1032, "({x}, {y})");
+        assert_eq!(fresh(&[], (900, 560)), None);
     }
 
     #[test]

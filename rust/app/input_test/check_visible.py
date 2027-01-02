@@ -211,6 +211,20 @@ def normal(exe: Path, work: Path, old_dir: Path, lobby: Lobby, notepad: subproce
         app.stop()
 
 
+def patiently(step, *args) -> None:  # noqa: ANN001, ANN002
+    """`step(*args)` again for up to 30 s while Windows says the file is in use: the exe that loaded it has just been ended,
+    and on Windows 10 Defender reads it a moment longer."""
+    end = time.time() + 30
+    while True:
+        try:
+            step(*args)
+            return
+        except PermissionError:
+            if time.time() > end:
+                raise
+            time.sleep(0.5)
+
+
 def unready(name: str, exe: Path, work: Path, lobby: Lobby, notepad: subprocess.Popen, report: Path,
             path_first: Path | None = None, at_start: bool = False, words: str = "识别还没准备好",
             step: str = "OCR load") -> str:
@@ -326,18 +340,18 @@ def main() -> int:
         finally:
             app.stop()
             shutil.rmtree(inside.parent, ignore_errors=True)
-        shutil.move(ours, work / "ours.dll")
+        patiently(os.replace, ours, work / "ours.dll")
         try:
             (preview / "onnxruntime.dll").write_bytes(b"MZ not a real dll")
             unready("junk dll", exe, work, lobby, notepad, report)
-            (preview / "onnxruntime.dll").unlink()
+            patiently((preview / "onnxruntime.dll").unlink)
             log = unready("ours gone", exe, work, lobby, notepad, report, path_first=old_dir)
             record("ours gone: the path looked at is ours, never a search by name",
                    f"ONNX Runtime from {preview}" in log or f"ONNX Runtime from {preview.resolve()}" in log,
                    next((line for line in log.splitlines() if "ONNX Runtime from" in line), "no such line")[-300:])
         finally:
-            (preview / "onnxruntime.dll").unlink(missing_ok=True)
-            shutil.move(work / "ours.dll", ours)
+            patiently((preview / "onnxruntime.dll").unlink, True)
+            patiently(os.replace, work / "ours.dll", ours)
     finally:
         notepad.kill()
         lobby.tk.destroy()

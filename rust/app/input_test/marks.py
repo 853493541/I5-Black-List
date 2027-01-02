@@ -461,6 +461,9 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
             user32.SetForegroundWindow(main_hwnd)
             user32.keybd_event(0x12, 0, 2, 0)
         root.pump(1.5)
+        # A first start's 环境测试 lies over the page until it is through: 17 s in a virtual machine without a graphics card.
+        app.wait(r"环境测试 (took|failed)", 90, root)
+        root.pump(1.0)
         topmost(f"{case}, main window restored", app.proc.pid)
         window = auto.ControlFromHandle(main_hwnd) if main_hwnd else None
         # A page's sign: a control only that page has (嘉宾 with no one listed shows its empty state's buttons).

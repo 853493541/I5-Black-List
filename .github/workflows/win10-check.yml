@@ -4,6 +4,16 @@ name: win10-check
 # machine (dockur/windows) on a Linux runner, set up clean from Microsoft's own installer, so it has no Visual C++
 # redistributable, as on a new player's PC. tools/win10/test.ps1 runs inside it at first sign-in and writes its results to
 # the shared folder. The zip is the one an upgrade-check run built (signed with that run's throwaway key).
+#
+# One Windows per part, side by side, so each says how it went as soon as it is through (one after the other in a single
+# Windows they took an hour, with nothing to read before the end):
+#   update   v1.0.1 updates to 2.0 through the private kit, with and without the extreme lists
+#   folder   the same from a Chinese-named folder
+#   clicks   at 150 %: pinyin and the dialogs, real clicks through the whole app, the windows' frames
+#   stream   at 150 %: the marks over the game, 直播画面 captured as 直播姬 does, and by a real OBS
+#   scenes   at 150 %: a 嘉宾's scene, every outcome of a check, the Rust crates' own tests
+# Each first does what a new player does: unzips the app, reads the sample lobby, starts it. The three at 150 % also look
+# at what 开机启动 brings up after a real restart.
 on:
   workflow_dispatch:
     inputs:
@@ -19,21 +29,12 @@ on:
       username:
         description: "The Windows account's name (made up; Chinese puts Chinese in the profile and APPDATA paths)"
         default: "Docker"
-      setups:
-        description: "Also restart at 150 % on a 1920x1080 screen and run pinyin, the dialogs and the real-input checks"
-        type: boolean
-        default: false
       input_run:
-        description: "The rust-input run whose app-a11y-preview exe the setups use; empty: the newest green one on this branch"
+        description: "The rust-input run whose app-a11y-preview exe the parts at 150 % use; empty: the newest green one on this branch"
         default: ""
-      upgrade:
-        description: "Also update v1.0.1, installed in a Chinese-named folder, to 2.0 through upgrade_run's private kit"
-        type: boolean
-        default: false
-      upgrade_kit:
-        description: "Also run the 1.0.1 -> 2.0 update with upgrade_run's private test kit, with and without the extreme lists"
-        type: boolean
-        default: false
+      parts:
+        description: "Only these, by name with spaces between (update folder clicks stream scenes); empty: all"
+        default: ""
 
 permissions:
   contents: read
@@ -47,6 +48,7 @@ jobs:
     outputs:
       upgrade_run: ${{ steps.find.outputs.upgrade_run }}
       input_run: ${{ steps.find.outputs.input_run }}
+      parts: ${{ steps.find.outputs.parts }}
     steps:
       - name: Which runs
         id: find
@@ -55,8 +57,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPGRADE_RUN: ${{ inputs.upgrade_run }}
           INPUT_RUN: ${{ inputs.input_run }}
-          SETUPS: ${{ inputs.setups }}
-          KIT: ${{ inputs.upgrade || inputs.upgrade_kit }}
+          PARTS: ${{ inputs.parts }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions"
           # newest <workflow> <input> <artifact>: the newest green run of a workflow on this branch that made the artifact (a run
@@ -80,20 +81,33 @@ jobs:
           said() { gh api "$api/runs/$1" --jq "\"- $2: run \\(.id), \\(.head_branch) at \\(.head_sha[0:7])\"" | tee -a "$GITHUB_STEP_SUMMARY"; }
           upgrade=${UPGRADE_RUN:-$(newest upgrade-check upgrade_run app-full-zip)}
           holds "$upgrade" upgrade-check app-full-zip
-          if [ "$KIT" = true ]; then holds "$upgrade" upgrade-check private-upgrade-test-kit; fi
+          holds "$upgrade" upgrade-check private-upgrade-test-kit
           said "$upgrade" "2.0 full zip"
           echo "upgrade_run=$upgrade" >> "$GITHUB_OUTPUT"
-          if [ "$SETUPS" = true ]; then
-            input=${INPUT_RUN:-$(newest rust-input input_run app-a11y-preview)}
-            holds "$input" rust-input app-a11y-preview
-            said "$input" "setups' exe"
-            echo "input_run=$input" >> "$GITHUB_OUTPUT"
-          fi
+          input=${INPUT_RUN:-$(newest rust-input input_run app-a11y-preview)}
+          holds "$input" rust-input app-a11y-preview
+          said "$input" "the exe at 150 %"
+          echo "input_run=$input" >> "$GITHUB_OUTPUT"
+          # The parts as a matrix: their scripts (setups.ps1), and how many minutes each may take once Windows is there.
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, sys
+          known = {"update": ("", 60), "folder": ("", 20), "clicks": ("setups drive frames", 50), "stream": ("marks stream viewers", 45),
+                   "scenes": ("scene visible rust", 50)}
+          asked = os.environ["PARTS"].split() or list(known)
+          if unknown := [part for part in asked if part not in known]:
+              sys.exit(f"::error::No part named {unknown}; there are {list(known)}")
+          print("parts=" + json.dumps([{"part": part, "scripts": known[part][0], "minutes": known[part][1]} for part in asked]))
+          PY
 
   win10:
     needs: runs
+    name: win10 ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.runs.outputs.parts) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       - name: KVM
@@ -112,14 +126,14 @@ jobs:
           run-id: ${{ needs.runs.outputs.upgrade_run }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
-        if: inputs.setups
+        if: matrix.scripts
         with:
           name: app-a11y-preview
           path: shared/a11y
           run-id: ${{ needs.runs.outputs.input_run }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
-        if: inputs.upgrade || inputs.upgrade_kit
+        if: matrix.part == 'update' || matrix.part == 'folder'
         with:
           name: private-upgrade-test-kit
           path: shared/kit
@@ -128,7 +142,7 @@ jobs:
       # 2.0's own store code as a program (rust/data/examples/store_dump.rs, built by the upgrade-check run): reads the big
       # 嘉宾 list back. An older upgrade-check run has none, and the check then reads it with v1.0.1's code only.
       - uses: actions/download-artifact@v4
-        if: inputs.upgrade_kit
+        if: matrix.part == 'update'
         continue-on-error: true
         with:
           name: store-dump
@@ -137,7 +151,7 @@ jobs:
           github-token: ${{ github.token }}
       # upgrade_kit: Python and psutil for Windows, fetched here, and the check with the lists it pastes, in the repository's layout.
       - name: Upgrade kit's files
-        if: inputs.upgrade_kit
+        if: matrix.part == 'update'
         run: |
           mkdir -p shared/py/wheels shared/upgrade-repo/tools shared/upgrade-repo/tests/fixtures \
             shared/upgrade-repo/rust/data/tests/golden/import shared/upgrade-repo/blacklist_detect/assets
@@ -157,23 +171,23 @@ jobs:
       # upgrade: the private kit (v1.0.1 pointed at its own feed, and the signed 2.0 update) the same upgrade-check run made,
       # downloaded above.
       - name: Upgrade's files
-        if: inputs.upgrade
+        if: matrix.part == 'folder'
         run: |
           cp tools/win10/upgrade.ps1 tools/upgrade_v1_script.py shared/
           ls -la shared/kit | head -20; du -sh shared/kit
       # The Rust crates' own tests, built by the same rust-input run as the setups' exe (tools/win10/pack_tests.py).
       - uses: actions/download-artifact@v4
-        if: inputs.setups
+        if: matrix.scripts
         with:
           name: windows-tests
           path: shared/windows-tests
-          run-id: ${{ needs.runs.outputs.input_run || inputs.input_run }}
+          run-id: ${{ needs.runs.outputs.input_run }}
           github-token: ${{ github.token }}
       # setups: Python and the driver's packages for Windows, fetched here; the drivers and the sample lobby in the
       # repository's own layout (check_visible.py finds the lobby from its own path, marks.py the app's version), and an
       # older ONNX Runtime for check_visible.py, which downloads one itself where there is internet.
       - name: Setups' files
-        if: inputs.setups
+        if: matrix.scripts
         run: |
           mkdir -p shared/py/wheels shared/py/old-ort shared/repo/rust/app shared/repo/blacklist_detect shared/repo/tools/win10
           curl -sSfL -o shared/py/python-installer.exe https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe
@@ -181,46 +195,47 @@ jobs:
             -d shared/py/wheels uiautomation==2.0.20 pillow pefile websocket-client
           python3 -m pip download -q --no-deps --only-binary=:all: --platform win_amd64 --python-version 3.11 --implementation cp \
             -d shared/py/old-ort onnxruntime==1.22.0
-          bash tools/win10/get_obs.sh shared/obs.zip
+          case ' ${{ matrix.scripts }} ' in *' viewers '*) bash tools/win10/get_obs.sh shared/obs.zip ;; esac
           cp -r rust/app/input_test shared/repo/rust/app/
           cp -r blacklist_detect/assets blacklist_detect/__init__.py shared/repo/blacklist_detect/
           cp tools/win10/rust_tests.py shared/repo/tools/win10/
           cp tools/win10/setups.ps1 shared/
-          touch shared/setups.txt
+          echo '${{ matrix.scripts }}' > shared/setups.txt
           ls -la shared shared/py/wheels shared/a11y
       - name: Start Windows 10
         run: |
           cat > start-windows.sh <<'SH'
           docker run -d --name win10 -e VERSION="${{ inputs.version || '10' }}" -e LANGUAGE="${{ inputs.language || 'Chinese' }}" \
-            -e USERNAME="${{ inputs.username || 'Docker' }}" ${{ inputs.setups && '-e VGA=virtio,xres=1920,yres=1080' || '' }} \
+            -e USERNAME="${{ inputs.username || 'Docker' }}" ${{ matrix.scripts && '-e VGA=virtio,xres=1920,yres=1080' || '' }} \
             -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=40G \
             --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -p 8006:8006 \
             -v "$PWD/storage:/storage" -v "$PWD/oem:/oem" -v "$PWD/shared:/data" -v "$PWD/shared:/shared" \
             --stop-timeout 120 dockurr/windows
           SH
           bash start-windows.sh
-      - name: Wait for the test inside Windows (download, setup, first sign-in, test)
+      # Windows' own installation now and then ends with the machine off (run 53245594439): then once more from the start.
+      - name: Windows 10 installs (about 10 minutes)
         run: |
-          tries=1
-          for i in $(seq 1 ${{ inputs.setups && '1120' || inputs.upgrade_kit && '760' || '520' }}); do
+          for try in 1 2 3; do
+            for i in $(seq 1 100); do
+              if [ -f shared/out/started.txt ]; then echo "signed in after $((i*15)) s"; exit 0; fi
+              docker ps -q -f name=win10 | grep -q . || break
+              sleep 15
+            done
+            echo "no sign-in on try $try"; docker logs --tail 40 win10 2>&1 || true
+            [ "$try" -lt 3 ] || exit 1
+            docker rm -f win10 > /dev/null; sudo rm -rf storage; mkdir -p storage
+            bash start-windows.sh
+          done
+      - name: The checks run in it (${{ matrix.part }})
+        run: |
+          for i in $(seq 1 $(( ${{ matrix.minutes }} * 4 ))); do
             if [ -f shared/out/done.txt ]; then echo "done after $((i*15)) s"; break; fi
-            # The second sign-in's scripts have 130 minutes in all (about 80 expected; setups.ps1 caps each at 40 or less).
-            if [ -f shared/out/setups-started.txt ] && [ $(( $(date +%s) - $(stat -c %Y shared/out/setups-started.txt) )) -gt 7800 ]; then echo "setups ran past 130 min"; break; fi
-            if ! docker ps -q -f name=win10 | grep -q .; then
-              # Windows' own installation now and then ends with the machine off (run 53245594439): once more from the start.
-              # Once the test has written anything, a stop is a result.
-              if [ "$tries" -lt 3 ] && [ -z "$(ls -A shared/out 2>/dev/null)" ]; then
-                tries=$((tries+1)); echo "the VM stopped before the test began: installing again, try $tries"
-                docker logs --tail 15 win10 2>&1 || true
-                docker rm win10 > /dev/null; sudo rm -rf storage; mkdir -p storage
-                bash start-windows.sh; sleep 15; continue
-              fi
-              echo "the VM stopped"; break
-            fi
-            if [ $((i % 20)) -eq 0 ]; then echo "--- $((i*15)) s"; docker logs --tail 5 win10 2>&1; ls shared/out 2>/dev/null || true; fi
+            docker ps -q -f name=win10 | grep -q . || { echo "the VM stopped"; break; }
             sleep 15
           done
-          docker logs --tail 40 win10 2>&1 || true
+          [ -f shared/out/done.txt ] || { echo "::error::Not through after ${{ matrix.minutes }} minutes"; docker logs --tail 40 win10 2>&1; }
+          ls -la --time-style=full-iso shared/out | awk '{print $7, $9}' | sort
       - name: Result
         if: always()
         run: |
@@ -243,14 +258,14 @@ jobs:
           sys.exit(1 if bad else 0)
           PY
       - name: Upgrade's result (v1.0.1 in a Chinese-named folder to 2.0)
-        if: always() && inputs.upgrade
+        if: always() && matrix.part == 'folder'
         run: |
           cat shared/out/upgrade-result.json || true
           echo; echo '--- transcript'; tail -40 shared/out/upgrade-transcript.txt || true
           { echo '### Upgrade from v1.0.1 in a Chinese-named folder'; echo '```'; cat shared/out/upgrade-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           python3 -c "import json,sys; r=json.load(open('shared/out/upgrade-result.json',encoding='utf-8-sig')); print(r.get('checks')); sys.exit(0 if r.get('pass') else 1)"
       - name: Upgrade's results (1.0.1 -> 2.0 with and without the extreme lists, on Windows 10)
-        if: always() && inputs.upgrade_kit
+        if: always() && matrix.part == 'update'
         run: |
           echo '--- upgrade/result.json'; cat shared/out/upgrade/result.json || true
           echo '--- pip'; cat shared/out/upgrade/pip.txt || true
@@ -259,23 +274,23 @@ jobs:
           cat shared/out/upgrade/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           grep -q 'All checks hold.' shared/out/upgrade/stdout.txt
       - name: Setups' results (150 %, pinyin, Chinese account)
-        if: always() && inputs.setups
+        if: always() && matrix.scripts
         run: |
           echo '--- setups-transcript.txt'; cat shared/out/setups-transcript.txt || true
           echo '--- setups-result.json'; cat shared/out/setups-result.json || true
           echo; echo '--- pip'; cat shared/out/pip.txt || true
           { echo '### Setups'; echo '```'; cat shared/out/setups-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           bad=0
-          for part in autostart setups drive marks stream viewers scene visible frames rust; do
+          for part in autostart ${{ matrix.scripts }}; do
             echo "=== $part"; cat "shared/out/$part/stderr.txt" 2>/dev/null | tail -20; cat "shared/out/$part/stdout.txt" 2>/dev/null | tail -60
             cat "shared/out/$part/report.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
             if [ -f "shared/out/$part/failures.txt" ]; then cat "shared/out/$part/failures.txt"; grep -q '^FAIL' "shared/out/$part/failures.txt" && bad=1; else echo "no failures.txt for $part"; bad=1; fi
           done
           # Each script's own end (a crash or a time-out after its failures.txt was written), and setups.ps1's.
-          python3 - <<'PY' || bad=1
+          python3 - ${{ matrix.scripts }} <<'PY' || bad=1
           import json, sys
           r = json.load(open("shared/out/setups-result.json", encoding="utf-8-sig"))
-          scripts = ("autostart", "win10_setups", "drive", "marks", "stream", "viewers", "scene", "visible", "frames", "rust")
+          scripts = ["autostart", *("win10_setups" if name == "setups" else name for name in sys.argv[1:])]
           bad = [f"{name}: {r.get(name, 'did not run')}" for name in scripts if r.get(name) != "exit 0"]
           bad += [f"setups.ps1 stopped early: {r['error']}"] if "error" in r else []
           for words in bad:
@@ -292,6 +307,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: win10-result
+          name: win10-result ${{ matrix.part }}
           path: shared/out
           retention-days: 14

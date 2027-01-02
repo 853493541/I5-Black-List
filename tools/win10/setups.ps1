@@ -68,27 +68,32 @@ public static class Screen150 {
     }, IntPtr.Zero);
     return found.ToArray();
   }
-  // Whether the app's tray window has icon `id` in the notification area.
-  public static bool InTray(uint pid, uint id) {
-    bool there = false;
+  // What Windows answers for icon `id` of the app's tray window: 0 (S_OK) or 1 (S_FALSE) when the notification area has
+  // it, an error code when not, -1 without a tray window.
+  public static int InTray(uint pid, uint id) {
+    int answer = -1;
     EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
       uint owner; GetWindowThreadProcessId(hwnd, out owner);
       StringBuilder name = new StringBuilder(256); GetClassName(hwnd, name, 256);
       if (owner == pid && name.ToString() == "BlacklistDetectTray") {
         NOTIFYICONIDENTIFIER icon = new NOTIFYICONIDENTIFIER(); RECT rect;
         icon.cbSize = Marshal.SizeOf(typeof(NOTIFYICONIDENTIFIER)); icon.hWnd = hwnd; icon.uID = id;
-        there |= Shell_NotifyIconGetRect(ref icon, out rect) == 0;
+        answer = Shell_NotifyIconGetRect(ref icon, out rect);
       }
       return true;
     }, IntPtr.Zero);
-    return there;
+    return answer;
   }
 }
 '@
 [Screen150]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null  # per-monitor v2: physical pixels
 function Screen { "$([Screen150]::GetSystemMetrics(0))x$([Screen150]::GetSystemMetrics(1))" }
 
+# The scripts to run, by name; an empty setups.txt: all. 开机启动 is looked at each time.
+$only = @("$(Get-Content (Join-Path $share 'setups.txt') -ErrorAction SilentlyContinue)" -split '\s+' | Where-Object { $_ })
+
 function Run($name, $file, $arguments, $minutes) {
+  if ($only -and $only -notcontains $name) { return 'left out' }
   $folder = Join-Path $out $name
   New-Item -ItemType Directory -Force $folder | Out-Null
   $p = Start-Process $file -ArgumentList $arguments -PassThru -RedirectStandardOutput (Join-Path $folder 'stdout.txt') `
@@ -128,14 +133,15 @@ function Autostart($root) {
       Start-Sleep 1
       $text = "$(Get-Content $log -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)"
       $said = $text.Substring([math]::Max($text.LastIndexOf('==== Start '), 0)).Contains('Started with Windows; staying in the tray.')
-      $tray = [Screen150]::InTray($id, 1)  # shell.rs, ICON_ID
+      $answer = [Screen150]::InTray($id, 1)  # shell.rs, ICON_ID
+      $tray = $answer -eq 0 -or $answer -eq 1
     }
     $word = if ($said) { 'PASS' } else { 'FAIL' }
     $lines += "$word the log says it stays in the tray: $((Get-Content $log -Tail 5 -Encoding UTF8 -ErrorAction SilentlyContinue) -join ' / ')"
     # An icon it does not have must be refused, or the answer means nothing.
     $other = [Screen150]::InTray($id, 77)
-    $word = if ($tray -and -not $other) { 'PASS' } else { 'FAIL' }
-    $lines += "$word its icon is in the tray: $tray after $i s; an icon it does not have: $other"
+    $word = if ($tray -and $other -ne 0 -and $other -ne 1) { 'PASS' } else { 'FAIL' }
+    $lines += "$word its icon is in the tray: $tray after $i s (0x$($answer.ToString('x8'))); an icon it does not have: 0x$($other.ToString('x8'))"
     $seen = @()
     for ($i = 0; $i -lt 20; $i++) { $seen += [Screen150]::Shown($id); Start-Sleep -Milliseconds 500 }
     $running = [bool](Get-Process -Id $id -ErrorAction SilentlyContinue)
