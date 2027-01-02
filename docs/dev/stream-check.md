@@ -9,6 +9,7 @@
 |---|---|---|
 | `rust/app/input_test/stream.py` | rust-input (windows-2022), win10-check `setups` (Windows 10 22H2) | WGC gets 直播画面 with the marks, and the streamer never sees it on the desktop |
 | `rust/app/input_test/stream_obs.py` | rust-preview's `viewers` (windows-2022, windows-2025), win10-check `setups` | A real OBS 33.1.0 with the game and 直播画面: clear before a check, marks where the streamer sees them, the 嘉宾 scene moving, clear again after the lobby closes, and back after 直播画面 was minimised |
+| `rust/app/input_test/stream_livehime.py` | win10-check `livehime` (only when named) | 直播姬's own `obs.dll`, `libobs-winrt.dll` and `win-capture.dll`, loaded without 直播姬 itself, get the same cases |
 
 windows-2022 (build 20348) captures as Windows 10 does, windows-2025 (build 26100) as Windows 11 24H2.
 
@@ -28,6 +29,11 @@ stream-probe 53240034536 (windows-2022): bilibili's own 8.21.0 (373 MB, signatur
 without a bilibili account, and a player's account has no place on a public test machine. It captures windows with OBS's own
 parts (`plugins\win-capture.dll`, `libobs-winrt.dll`, run 53240970837), so what OBS gets there is what it should get. So the last step is on the
 user's PC, where 直播姬 is logged in already.
+
+Its own parts were driven without it on windows-2022 (run 53254813152, 22 of 22): its `obs.dll` is OBS 32.0.4. On Windows 10 (19045)
+they have not run: bilibili's server answered 403 to every download after that one. Plain OBS 32.0.4 passes there (53255614592, 21 of 21).
+These checks ask for 采集方式 2 (Windows Graphics Capture). `win-capture.dll` starts with 0 (自动), which in plain OBS 32.0.4 means BitBlt
+for 直播画面: an opaque black window over the game (53257138248). Which one 直播姬 sets for a streamer is still to be seen on a real PC.
 
 ## On the user's PC
 
