@@ -499,9 +499,11 @@ fn border_from(shot: &SceneShot) -> Drawn {
     Drawn { at: (shot.area[0], shot.area[1]), size: (shot.width, shot.height), picture }
 }
 
-/// Whether 直播画面 keeps its taskbar button: on Windows 10 it must (Windows 10 captures no window that never takes
-/// focus, ui_stream: no-focus left out there), so it keeps it; on Windows 11 it is made never to take focus, as v1.0.1
-/// made it, and so has none. What it has now, for the log ("kept", "none", or "unknown" off Windows).
+/// Whether 直播画面 keeps its taskbar button, what it has now for the log ("kept ...", "none ...", or "unknown" off
+/// Windows). On Windows 10 it must: Windows 10 captures no window that never takes the focus (ui_stream: no-focus left
+/// out there). Windows 11 took one without (v1.0.1 made it so) until its build 26100 (24H2), which refuses it as Windows
+/// 10 does, and viewers got no mark at all (stream-probe 53238405630: 0x80070057 at every place; with the button, all of
+/// them, 53239010059). So there Windows is asked, as a streaming app asks it, and gets the button back when it refuses.
 #[cfg(windows)]
 fn taskbar_button(window: &StreamMirrorWindow, windows_10: bool) -> &'static str {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -510,10 +512,21 @@ fn taskbar_button(window: &StreamMirrorWindow, windows_10: bool) -> &'static str
     }
     let handle = window.window().window_handle();
     let Ok(RawWindowHandle::Win32(raw)) = handle.window_handle().map(|h| h.as_raw()) else { return "unknown" };
-    if win::float::no_taskbar_button(raw.hwnd.get()) {
-        "none (Windows 11)"
-    } else {
-        "kept (the style did not hold)"
+    let hwnd = raw.hwnd.get();
+    button_for(win::float::taskbar_button(hwnd, false), || win::wgc::capture::answer(hwnd), || win::float::taskbar_button(hwnd, true))
+}
+
+/// The taskbar button of 直播画面 on Windows 11, tried without one (`off`: the style held): what Windows answers when a
+/// streaming app asks to capture it (`ask`, wgc::capture::answer; None: it cannot be asked), and the button given back
+/// (`back`) when it refuses.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn button_for(off: bool, ask: impl Fn() -> Option<u32>, back: impl Fn() -> bool) -> &'static str {
+    let taken = |answer: Option<u32>| matches!(answer, None | Some(win::wgc::ACCEPTED));
+    match (off, taken(ask())) {
+        (true, true) => "none (Windows 11)",
+        (false, true) => "kept (the style did not hold)",
+        (_, false) if back() && taken(ask()) => "kept (this Windows 11 captures it only with one)",
+        (_, false) => "kept (Windows refuses to let it be captured even with one)",
     }
 }
 
@@ -663,6 +676,26 @@ mod tests {
         assert_eq!(spot_for(MirrorRect::new(0, 0, 1920, 1200), &[tall], true), MirrorRect::new(0, 0, 1920, 1080));
         // On Windows 11, off the screen, it stays as wide as the game's screen.
         assert_eq!(spot_for(MirrorRect::new(320, 0, 1920, 1080), &[wide], false).width, 2560);
+    }
+
+    #[test]
+    fn a_windows_11_that_captures_no_window_without_a_button_gets_it_back() {
+        use std::cell::Cell;
+        const REFUSED: Option<u32> = Some(0x8007_0057);
+        let says = |without: Option<u32>, with: Option<u32>| {
+            let button = Cell::new(false);
+            let words = button_for(true, || if button.get() { with } else { without }, || {
+                button.set(true);
+                true
+            });
+            (words, button.get())
+        };
+        // Up to 23H2 it is captured without one, and has none, as in v1.0.1; so where Windows cannot be asked.
+        assert_eq!(says(Some(win::wgc::ACCEPTED), Some(win::wgc::ACCEPTED)), ("none (Windows 11)", false));
+        assert_eq!(says(None, None), ("none (Windows 11)", false));
+        // From build 26100 (24H2) on it is refused until it has its button again.
+        assert_eq!(says(REFUSED, Some(win::wgc::ACCEPTED)), ("kept (this Windows 11 captures it only with one)", true));
+        assert_eq!(says(REFUSED, REFUSED), ("kept (Windows refuses to let it be captured even with one)", true));
     }
 
     #[test]

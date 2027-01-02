@@ -10,8 +10,8 @@ Three cases, each a fresh app with 直播模式 on in an APPDATA of its own, Not
   windowed  the lobby in a 1600x900 window with a title bar (MuMu windowed)
   card-off  as full, with 设置 › 直播黑名单 不显示
 Each case asserts:
-  opens          直播画面 is up once the app starts, and its taskbar button is as meant: none on Windows 11
-                 (build 22000 on), kept on Windows 10 (Windows 10 captures only a window with one)
+  opens          直播画面 is up once the app starts, and its taskbar button is as meant: none on Windows 11 up to
+                 23H2, kept on Windows 10 and from Windows 11 24H2 on (they capture only a window with one)
   out of the way it is behind every window and clicks go through it (on Windows 10 it sits on the game's screen)
   captured       Windows gives frames of it (CreateForWindow accepted it)
   marks seen     after Check 1 shown, the captured picture has the red glow and ring, and frames keep coming
@@ -286,10 +286,11 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, wi
             hwnd = user32.FindWindowW(None, TITLE)
         record(f"{case}: 直播画面 opens", bool(hwnd) and opened is not None,
                f"hwnd {hwnd:#x} rect {rect_of(hwnd) if hwnd else None}; {opened.group(0) if opened else tail(app)[-300:]}")
-        windows_11 = build() >= 22000
+        # Windows 10, and Windows 11 from 24H2 (26100) on, capture no window without a taskbar button.
+        has_none = 22000 <= build() < 26100
         button = opened.group(1) if opened else ""
-        record(f"{case}: taskbar button {'none' if windows_11 else 'kept'} (build {build()})",
-               button.startswith("none" if windows_11 else "kept"), button or "no open line")
+        record(f"{case}: taskbar button {'none' if has_none else 'kept'} (build {build()})",
+               button.startswith("none" if has_none else "kept"), button or "no open line")
         if not hwnd:
             return
         # Never in the way (on Windows 10 it sits on the game's screen): behind every window, clicks go through it.
