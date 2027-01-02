@@ -2,9 +2,10 @@ r"""The marks come down and the window stays clickable (the v3.2 P0s: marks stuc
 
     python -I marks.py <folder with the exe, onnxruntime.dll, models, assets> <exe name> <work folder> <report folder>
 
-On a Windows runner at 1920x1080, three cases, each a fresh app in an APPDATA of its own, Notepad in front, Alt+1:
+On a Windows runner at 1920x1080, three cases by the hotkey, each a fresh app in an APPDATA of its own, Notepad in front, Alt+1:
   full      the sample lobby full-screen (check_visible.py's frame)
-  guest     the same, with 心动小鹿 (in the sample lobby) a 嘉宾: Check shown Liked, its scene plays and ends first
+  guest     the same, with 心动小鹿 (in the sample lobby) a 嘉宾 on 玫瑰花边: Check shown Liked; its scene plays over the
+            game (the log, its window BlacklistDetectStage, the screen mid-scene and after it) and ends first
   windowed  the lobby in a 1600x900 window with a title bar, not full-screen (MuMu windowed)
 Each case asserts:
   marks up       Check 1 shown, the marks' window (BlacklistDetectMarks) visible, the screen changed where it sits
@@ -17,6 +18,9 @@ Each case asserts:
 Then the reason case: 示例坏人 (in the sample lobby) on 黑名单 with a 原因. After the check, the ⓘ window
 (BlacklistDetectInfo) takes clicks only on the ⓘ (WindowFromPoint over its rect), a SendInput click on an ⓘ opens
 示例坏人's 编辑 on 黑名单 (the log), and the rest of the card stays click-through.
+Then 方式 自动, no key pressed: the lobby shown once the app is up, the app finds it by itself (it reads the top band of the
+screen every 0.4 s, whatever window that is: wiring/flow.rs tick), marks up, and down once the lobby closes. Its control,
+方式 手动: the same lobby for longer than 自动 needed brings no check, and then Alt+1 does.
 Every topmost visible window (class, ex-style, rect) is listed after each step. Silent.
 """
 
@@ -38,6 +42,7 @@ from check_visible import FOLDER, ROOT, App, Lobby, press, record, results, tail
 # with SetCursorPos, whose move can reach the window after the press (the first 嘉宾 click went to 黑名单).
 from drive import click  # noqa: E402
 from PIL import Image, ImageChops, ImageGrab, ImageTk  # noqa: E402
+from scene_visible import changed_share, stage_windows  # noqa: E402
 
 MARKS = "BlacklistDetectMarks"
 INFO = "BlacklistDetectInfo"
@@ -141,8 +146,8 @@ class Windowed:
         self.lobby.pump(seconds)
 
 
-def start(exe: Path, home: Path, likes: list[str]) -> App:
-    """check_visible's App, with likes.json in place before the exe starts."""
+def start(exe: Path, home: Path, likes: list[str], scene: str = "") -> App:
+    """check_visible's App, with likes.json in place before the exe starts; each 嘉宾 on `scene`, or on 随机."""
     import shutil
 
     if not likes:
@@ -151,7 +156,8 @@ def start(exe: Path, home: Path, likes: list[str]) -> App:
 
     def popen_after_likes(*args, **kwargs):  # noqa: ANN002, ANN003
         data = home / FOLDER
-        likes_json = {"likes": [{"name": n, "nickname": "", "reason": ""} for n in likes],
+        own = {"scenes": [scene], "random": False} if scene else {}
+        likes_json = {"likes": [{"name": n, "nickname": "", "reason": "", **own} for n in likes],
                       "combos": []}
         (data / "likes.json").write_text(json.dumps(likes_json, ensure_ascii=False), encoding="utf-8")
         return original(*args, **kwargs)
@@ -241,6 +247,122 @@ def reason(exe: Path, work: Path, report: Path, root: Lobby, notepad) -> None:
         app.stop()
 
 
+def start_mode(exe: Path, home: Path, auto_capture: bool) -> App:
+    """check_visible's App in 方式 自动 or 手动, 环境测试 done already."""
+    import shutil
+
+    original = subprocess.Popen
+
+    def popen_after_mode(*args, **kwargs):  # noqa: ANN002, ANN003
+        init = (Path(__file__).parents[3] / "blacklist_detect/__init__.py").read_text(encoding="utf-8")
+        path = home / FOLDER / "settings.json"
+        settings = json.loads(path.read_text(encoding="utf-8"))
+        settings["env_checked"] = re.search(r'^__version__ = "(.+)"', init, re.M).group(1)
+        settings["auto_capture"] = auto_capture
+        path.write_text(json.dumps(settings), encoding="utf-8")
+        return original(*args, **kwargs)
+
+    subprocess.Popen = popen_after_mode
+    try:
+        shutil.rmtree(home, ignore_errors=True)
+        return App(exe, home)
+    finally:
+        subprocess.Popen = original
+
+
+def lobby_comes(case: str, app: App, root: Lobby) -> int:
+    """The app up and out of the way with no lobby on screen, then the lobby shown, no key pressed; where the log was."""
+    record(f"{case}: starts", app.wait(r"Hotkeys registered", 30, root) is not None, tail(app)[-200:])
+    root.pump(1.0)
+    app.minimise()
+    root.pump(4.0)
+    record(f"{case}: no check before the lobby is there", re.search(r"Check \d+ ", app.text()) is None, tail(app)[-300:])
+    start_at = len(app.text())
+    root.tk.deiconify()
+    root.tk.attributes("-topmost", True)
+    root.pump(0.3)  # short: the picture taken next is the lobby before 自动's marks
+    return start_at
+
+
+def by_itself(exe: Path, work: Path, report: Path, root: Lobby, notepad) -> None:
+    """方式 自动 finds the lobby with no key pressed; 方式 手动, its control, does not."""
+    root.tk.withdraw()
+    root.pump(1.0)
+    app = start_mode(exe, work / "auto", True)
+    try:
+        start_at = lobby_comes("auto", app, root)
+        began = time.time()
+        bare = ImageGrab.grab(all_screens=True)
+        seen = app.wait(r"Auto check: 推演成功 is on screen; checking\.", 120, root, start_at)
+        took = time.time() - began
+        record("auto: the app finds the lobby by itself", seen is not None,
+               f"after {took:.1f} s" if seen else f"nothing within 120 s; log: {tail(app)[-500:]}")
+        read = app.wait(r"Check \d+ \((auto|second look)\): \d+ seats read[^\n]*", 120, root, start_at) if seen else None
+        shown = app.wait(r"Check \d+ shown: [^\n]*", 20, root, start_at) if read else None
+        record("auto: its check reads the lobby and shows it", shown is not None,
+               f"{read.group(0)}; {shown.group(0)}" if read and shown else f"log: {tail(app, start_at)[-500:]}")
+        record("auto: no key started it", "Hotkey: checking" not in app.text(), tail(app, start_at)[-300:])
+        root.pump(0.5)
+        up = ImageGrab.grab(all_screens=True)
+        up.save(report / "auto-marks.png")
+        hwnd = marks_window(app.proc.pid)
+        box = rect_of(hwnd) if hwnd else (0, 0, 1, 1)
+        record("auto: marks up", marks_up(app.proc.pid) and changed(bare, up, box) > 500,
+               f"hwnd {hwnd and hex(hwnd)} rect {box}, {changed(bare, up, box)} pixels changed there; {errors_since(app, start_at)[-200:]}")
+        start_at = len(app.text())
+        was_up = marks_up(app.proc.pid)
+        root.tk.withdraw()
+        went = wait_down(app, root, 10)
+        record("auto: marks down once the lobby is gone", was_up and went is not None,
+               f"up before {was_up}; after {went:.1f} s" if went is not None
+               else f"still up after 10 s; log: {errors_since(app, start_at) or tail(app, start_at)[-400:]}")
+        print(f"  auto log tail: {tail(app)[-800:]}")
+    finally:
+        app.stop()
+
+    # The control: the same lobby, 自动 off.
+    root.tk.withdraw()
+    root.pump(1.0)
+    app = start_mode(exe, work / "auto-off", False)
+    try:
+        start_at = lobby_comes("auto-off", app, root)
+        seconds = max(15.0, took + 10.0)
+        root.pump(seconds)
+        none = re.search(r"Auto check:|Check \d+ ", app.text()[start_at:]) is None and not marks_up(app.proc.pid)
+        record("auto-off: 手动 brings no check by itself", none, f"in {seconds:.0f} s; log: {tail(app, start_at)[-300:] or 'nothing'}")
+        # The app was up and this lobby is one it can read: the hotkey's check finds it.
+        check("auto-off", app, root, notepad, 1, report)
+        record("auto-off: marks up after Alt+1", marks_up(app.proc.pid), errors_since(app, start_at)[-200:])
+    finally:
+        app.stop()
+
+
+def scene_plays(case: str, app: App, root: Lobby, report: Path) -> None:
+    """The 嘉宾's scene over the game, as scene_visible.py asserts it: the log, its window, the screen; then it ends."""
+    playing = app.wait(r"Scene lace: (playing via|not played)[^\n]*", 30, root)
+    record(f"{case}: the 嘉宾's scene plays", bool(playing) and "playing via" in playing.group(0),
+           playing.group(0) if playing else f"no scene line within 30 s; log: {tail(app)[-500:]}")
+    if playing is None or "playing via" not in playing.group(0):
+        return
+    # Looked at at once, saved after: 玫瑰花边 lasts 4.6 s, and check()'s picture took some of it.
+    root.pump(0.3)
+    up = stage_windows(app.proc.pid)
+    mid = ImageGrab.grab(all_screens=True)
+    began = time.time()
+    while stage_windows(app.proc.pid) and time.time() - began < 20:
+        root.pump(0.4)
+    left = stage_windows(app.proc.pid)
+    record(f"{case}: the scene's window is up, and gone when it ends", bool(up) and not left,
+           f"up mid-scene: {len(up)}; after {time.time() - began:.1f} s more: {len(left)} left; {errors_since(app, 0)[-300:]}")
+    root.pump(1.0)
+    after = ImageGrab.grab(all_screens=True)
+    mid.save(report / f"{case}-scene-mid.png")
+    after.save(report / f"{case}-scene-after.png")
+    share = changed_share(mid, after)
+    record(f"{case}: the scene is on screen over the game", share > 0.005,
+           f"{share:.1%} of the pixels differ mid-scene and after it (玫瑰花边 is a border)")
+
+
 def check(case: str, app: App, lobby, notepad, number: int, report: Path) -> str:
     start_at = press(app, lobby, notepad)
     shown = app.wait(rf"Check {number} shown: [^\n]*", 180, lobby, start_at)
@@ -268,7 +390,7 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
         root.tk.deiconify()
         root.tk.attributes("-topmost", True)
         root.pump(1.0)
-    app = start(exe, work / case, likes)
+    app = start(exe, work / case, likes, "lace")
     try:
         ok = app.wait(r"Hotkeys registered", 30, root) is not None
         record(f"{case}: starts, hotkeys registered", ok, tail(app)[-200:])
@@ -279,13 +401,17 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
         bare = ImageGrab.grab(all_screens=True)
         topmost(f"{case}, before the first check", app.proc.pid)
 
+        if likes:
+            # The game is not topmost on a player's PC: the lobby in front, but under the scene and the marks.
+            lobby.tk.attributes("-topmost", False)
+            lobby.tk.lift()
+            root.pump(0.5)
+
         # 1. Marks up over the lobby, and click-through.
         line = check(case, app, lobby, notepad, 1, report)
         if likes:
             record(f"{case}: the 嘉宾 greets (Liked)", "Liked" in line, line)
-            played = app.wait(r"Scene [^\n]*(playing via|not played)[^\n]*", 20, root)
-            print(f"  scene: {played.group(0) if played else 'no scene line'}")
-            root.pump(8.0)  # the scene (玫瑰花边, 4.6 s) plays to its end with the lobby still up
+            scene_plays(case, app, root, report)  # to its end, with the lobby still up
             print(f"  after the scene: {errors_since(app, 0)[-300:]}")
         hwnd = marks_window(app.proc.pid)
         box = rect_of(hwnd) if hwnd else (0, 0, 1, 1)
@@ -411,6 +537,10 @@ def main() -> int:
             reason(exe, work, report, root, notepad)
         except Exception as error:  # noqa: BLE001
             record("reason: ran to the end", False, f"{type(error).__name__}: {error}")
+        try:
+            by_itself(exe, work, report, root, notepad)
+        except Exception as error:  # noqa: BLE001
+            record("auto: ran to the end", False, f"{type(error).__name__}: {error}")
     finally:
         notepad.kill()
     failed = [name for name, ok, _ in results if not ok]
