@@ -311,6 +311,8 @@ export component SceneManagerDialog inherits Window {
                                     width: 30px;
                                     if song.playing: SoundWave { y: 8px; levels: wave-levels; p: p; }
                                 }
+                                // Before the ✕, so every song's is at the row's right end.
+                                Rectangle { }
                                 if song.own: Rectangle {
                                     width: 18px;
                                     height: 18px;
@@ -321,7 +323,6 @@ export component SceneManagerDialog inherits Window {
                                     Text { text: "✕"; font-size: 12px; color: gone.has-hover ? p.red : p.muted; }
                                     gone := TouchArea { clicked => { root.remove-song(index); } }
                                 }
-                                Rectangle { }
                                 if index == 0: DialogButton {
                                     label: "上传";
                                     accessible-name: "上传配乐";
