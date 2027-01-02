@@ -64,7 +64,7 @@ pub struct Equation {
     heart: Heart,
     polar: Polar,
     spiral: Spiral,
-    symbols: Vec<Tile>,
+    symbols: Vec<air::Picture>,
     /// Where symbols fade: round every formula and drawing.
     boxes: Vec<Rect>,
 }

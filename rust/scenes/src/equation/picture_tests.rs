@@ -191,7 +191,7 @@ fn the_sheet_covers_the_whole_bottom() {
 }
 
 /// The wash that lay over the lobby before the scene was reworked, at a pixel of w x h, its graph lines on whole pixels:
-/// otherwise straight from the old code.
+/// otherwise straight from the old code. Its strong ones were two pixels wide on a player's screen.
 fn old_wash([x, y]: [f64; 2], (w, h): (f64, f64)) -> [f64; 4] {
     let u = (w / DESIGN[0]).min(h / DESIGN[1]);
     let mut out = [0.0f64; 4];
@@ -215,7 +215,7 @@ fn old_wash([x, y]: [f64; 2], (w, h): (f64, f64)) -> [f64; 4] {
     let oval = 1.0 - ((1.0 - ((x / w - 0.535) / 0.6).hypot((y / h - 0.565) / 0.5)) / 0.38).clamp(0.0, 1.0);
     for at in [x, y] {
         let n = (at / (22.0 * u)).round();
-        let (alpha, wide) = if n % 5.0 == 0.0 { (0.2, 1.1 * u) } else { (0.085, 0.8 * u) };
+        let (alpha, wide) = if n % 5.0 == 0.0 { (0.2, (1.1 * u).ceil()) } else { (0.085, 0.8 * u) };
         let solid = wide.round().max(1.0);
         let middle = (n * 22.0 * u - solid / 2.0 + 0.5).floor() + solid / 2.0;
         let cover = if (at - middle).abs() < solid / 2.0 { wide / solid } else { 0.0 };
@@ -380,16 +380,58 @@ fn nothing_pops_in_or_out() {
     }
 }
 
+/// A letter's box, symbol or formula, and whether two of them touch.
+type Box4 = [f64; 4];
+
+fn touch(a: Box4, b: Box4) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+#[test]
+fn the_symbols_never_come_over_each_other_or_a_formula() {
+    let Ok(fonts) = Fonts::load() else { return };
+    for (w, h) in [(1920.0, 1080.0), (1635.0, 848.0), (1366.0, 768.0)] {
+        let scene = Equation::sample(w, h, &fonts);
+        let formulas: Vec<Box4> = scene.formulas.iter().chain([&scene.readout.name]).map(|f| f.bbox).collect();
+        let formulas: Vec<Box4> = formulas.iter().map(|b| [b[0], b[1], b[0] + b[2], b[1] + b[3]]).collect();
+        for seed in (0..400).chain([0x1234_5678, u32::MAX]) {
+            let mut most = 0;
+            for i in 2..50 {
+                let t = f64::from(i) * 0.1;
+                let frame = scene.paint(t, Play { seed, ..STILL });
+                let symbols: Vec<Box4> = (frame.prims.iter())
+                    .filter(|p| p.kind[0] == prim::SYMBOL)
+                    .map(|p| {
+                        let picture = scene.symbols.iter().find(|s| [s.tile.x as f32, s.tile.y as f32] == [p.s1[0], p.s1[1]]);
+                        let half = picture.expect("one of the nine").half.map(|h| h * f64::from(p.s0[2] / p.s1[2]));
+                        let middle = [0, 1].map(|i| f64::from(p.s0[i] + p.s0[i + 2] / 2.0));
+                        [middle[0] - half[0], middle[1] - half[1], middle[0] + half[0], middle[1] + half[1]]
+                    })
+                    .collect();
+                most = most.max(symbols.len());
+                for (i, &a) in symbols.iter().enumerate() {
+                    assert!(!symbols[..i].iter().any(|&b| touch(a, b)), "{w}x{h}, seed {seed} at {t:.1} s: two symbols at {a:?}");
+                    assert!(!formulas.iter().any(|&b| touch(a, b)), "{w}x{h}, seed {seed} at {t:.1} s: on a formula at {a:?}");
+                }
+            }
+            assert!(most >= 10, "{w}x{h}, seed {seed}: only {most} symbols at once");
+        }
+    }
+}
+
 #[test]
 fn light_draws_less_and_is_still_all_there() {
     let Ok(fonts) = Fonts::load() else { return };
     let scene = Equation::sample(1920.0, 1080.0, &fonts);
     let area = |f: &Frame| f.prims.iter().map(|p| f64::from((p.bbox[2] - p.bbox[0]) * (p.bbox[3] - p.bbox[1]))).sum::<f64>();
     let count = |f: &Frame, kind: u32| f.prims.iter().filter(|p| p.kind[0] == kind).count();
-    for t in [1.0, 2.0, 3.0, 3.9, 4.4] {
+    // While the heart is traced Light leaves out only dust and symbols (it filled 0.974 and 0.968 of Full's pixels when this
+    // was written), then the heart's light on the paper too (0.687, 0.684 and 0.684).
+    for (t, most) in [(1.0, 0.985), (2.0, 0.985), (3.0, 0.72), (3.9, 0.72), (4.4, 0.72)] {
         let (full, light) = (scene.paint(t, STILL), scene.paint(t, LIGHT_STILL));
         assert!(light.prims.len() * 10 < full.prims.len() * 8, "{t} s: {} of {} shapes", light.prims.len(), full.prims.len());
-        assert!(area(&light) < area(&full), "{t} s: {} of {} pixels", area(&light), area(&full));
+        let share = area(&light) / area(&full);
+        assert!(share < most, "{t} s: it fills {share:.3} of Full's pixels");
         for kind in [prim::WRITE, prim::TRACE, prim::GLASS] {
             assert_eq!(count(&light, kind), count(&full, kind), "{t} s: the drawings themselves stay");
         }

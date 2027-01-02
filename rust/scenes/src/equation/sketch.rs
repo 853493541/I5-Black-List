@@ -53,14 +53,14 @@ impl Sketch {
                 super::formula::fall(f, self.at(way(born)), t - born, self.u, dice, FLOUR);
             }
         }
-        let k = win(t, 4.25, 4.95);
+        let k = win(t, play_times::BREAKS.0, 4.96);
         for j in (0..some(play, 72)).filter(|_| k > 0.0) {
             let dice = |ask: u32| roll(play.seed, index + j, ask);
             let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
             let from = self.at((j as f64 * 0.618_034 + dice(8) * 0.02).fract());
             let a = smooth(k / 0.15) * (1.0 - k * k);
-            let side = (4.0 + 28.0 * dice(9) * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k;
-            let p = [from[0] + side * self.u, from[1] + ((14.0 + 44.0 * dice(11)) * k.powf(1.7) - 4.0 * ease_out(k)) * self.u];
+            let side = (4.0 + 22.0 * dice(9) * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k;
+            let p = [from[0] + side * self.u, from[1] + ((12.0 + 34.0 * dice(11)) * k.powf(1.7) - 4.0 * ease_out(k)) * self.u];
             f.disc(p, (0.6 + 0.8 * dice(12) * dice(12)) * self.u, 0.4, FLOUR, 0.9 * a);
         }
     }
@@ -112,7 +112,7 @@ impl Polar {
         let after = smooth(win(t, when.1, when.1 + 0.3)) * (t - when.1).max(0.0);
         let turned = TAU * ease_in_out(win(t, when.0, when.1)) + after * 1.6;
         let theta = turned - PI / 2.0;
-        let there = smooth(win(t, when.0 - 0.1, when.0 + 0.1)) * (1.0 - smooth(win(t, 4.2, 4.6)));
+        let there = smooth(win(t, when.0 - 0.1, when.0 + 0.1)) * (1.0 - smooth(win(t, play_times::BREAKS.0 - 0.05, 4.75)));
         let pen = Pen { half: 0.55 * u, color: CREAM, alpha: 0.6 * there, reach: 0.0, glow: GOLD, shine: 0.0 };
         let point = Self::curve(o, s, theta);
         self.sketch.paint(f, t, play, when, a);

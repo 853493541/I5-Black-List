@@ -7,7 +7,7 @@ use super::atlas::{Atlas, Tile};
 use super::formula::{fall, figure, formula, it, Formula, Item, Lit, Style};
 use super::light::{blur, Image};
 use super::plate::Plate;
-use super::play_times::{roll, smooth, some, BEAT, FILL, LAP, RIPPLE};
+use super::play_times::{crumbled, roll, smooth, some, BEAT, BREAKS, FILL, LAP, RIPPLE};
 use super::prim::{Frame, Pen, GLASS, TRACE};
 use super::text::{Fonts, Shape};
 use super::{CHALK, INK, PINK, ROSE};
@@ -103,7 +103,7 @@ impl Heart {
     }
 
     pub fn paint(&self, f: &mut Frame, t: f64, play: Play) {
-        let gone = smooth(win(t, 4.25, 4.9));
+        let gone = crumbled(t);
         if gone >= 1.0 {
             return;
         }
@@ -149,7 +149,7 @@ impl Heart {
                 fall(f, self.tip(born), t - born, self.u, dice, "#f7d9e2");
             }
         }
-        let k = win(t, 4.22, 4.95);
+        let k = win(t, BREAKS.0 - 0.02, 4.96);
         if k <= 0.0 {
             return;
         }
@@ -159,8 +159,8 @@ impl Heart {
             let out = [at[0] - self.middle[0], at[1] - self.middle[1]];
             // A little outward, then down and off to the side like the letters' dust.
             let far = (0.02 + 0.2 * dice(8) * dice(8)) * ease_out(k);
-            let side = (4.0 + 30.0 * dice(11) * dice(11)) * k + 2.5 * (TAU * (dice(9) + 0.7 * k)).sin() * k;
-            let down = (14.0 + 50.0 * dice(12)) * k.powf(1.7) - 4.0 * ease_out(k);
+            let side = (4.0 + 24.0 * dice(11) * dice(11)) * k + 2.5 * (TAU * (dice(9) + 0.7 * k)).sin() * k;
+            let down = (12.0 + 38.0 * dice(12)) * k.powf(1.7) - 4.0 * ease_out(k);
             let p = [at[0] + out[0] * far + side * self.u, at[1] + out[1] * far + down * self.u];
             let a = smooth(k / 0.15) * (1.0 - k * k);
             f.disc(p, (0.6 + 1.0 * dice(10).powi(2)) * self.u, 0.4, "#f7d9e2", 0.9 * a);
@@ -342,9 +342,8 @@ impl Readout {
         }
         for (ch, (left, wide)) in format!("{value:.2}").chars().zip(self.cells) {
             if let Some((_, lit, advance)) = self.figures.iter().find(|c| c.0 == ch) {
-                let r = lit.rect;
-                let at = [r[0] + (left + (wide - advance) / 2.0).round(), r[1] + self.base, r[2], r[3]];
-                lit.paint(f, at, [1e6, 1.0, 0.0, 0.0], [(PINK, a), ("#fff2f7", 1.0)]);
+                let by = [(left + (wide - advance) / 2.0).round(), self.base];
+                lit.paint(f, by, [1e6, 1.0, 0.0, 0.0], [(PINK, a), ("#fff2f7", 1.0)]);
             }
         }
     }

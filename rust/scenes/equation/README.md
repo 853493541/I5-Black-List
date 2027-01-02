@@ -5,12 +5,12 @@ wgpu, every pixel shaded in WGSL. It is the Python scene of v1.0.1 place for pla
 
 | When | What |
 |---|---|
-| 0.3-3.6 s | the formulas are written stroke by stroke, dust falling from the nib; the cardioid and the spiral are drawn |
+| 0.3-3.5 s | the formulas are written stroke by stroke, dust falling from the nib; the cardioid and the spiral are drawn |
 | 0.6-2.45 s | the Fourier circles trace the heart, `t` counting along |
 | 2.45-3.3 s | the heart fills from its middle out |
 | 3.3 s | it beats once (the music's dip), and a line ripples away from it |
 | 3.9 s | the climax: the heart's light is at its fullest, still a calm one |
-| 4.06-5.0 s | everything crumbles and sinks away as dust; nothing is left at 5.0 s |
+| 4.5-5.0 s | everything crumbles and sinks away as dust; nothing is left at 5.0 s |
 
 - `play_times.rs`: all timing, and the dice (`roll`) of a play. The seed moves the symbols, dust, small time offsets, the
   chalk's grain and which formula on the left comes first; never the maths. Seed 0 is the arrangement of posters and tests.
@@ -23,7 +23,8 @@ wgpu, every pixel shaded in WGSL. It is the Python scene of v1.0.1 place for pla
 - `paper.wgsl` draws the paper once, `equation.wgsl` lays it over the lobby, `shapes.wgsl` draws the rest.
 - `beside` and `off_button` in `equation.wgsl` keep the drawings off the twelve players, the title and the button's own
   face. The sheet itself runs on under and beside the button to the bottom, thinner behind the line of 准备就绪.
-- `air.rs`: the symbols, each at its own depth. They keep off the players, the button and the marks beside it.
+- `air.rs`: the symbols, each at its own depth. They keep off the players, the button and the marks beside it, and never
+  come over each other or a formula, whatever the seed (a test tries 400).
 - `Level::Light`: no light of the heart's on the paper, half the dust and symbols.
 
 Letters: Cambria Math and KaiTi on Windows, FreeSerif and WenQuanYi Zen Hei here (`text.rs`, placed as Qt places them).

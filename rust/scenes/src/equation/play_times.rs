@@ -1,5 +1,5 @@
 //! When things happen: the circles trace the heart while the formulas are written, it fills and beats, the last formula
-//! is done by 3.6 s, the heart's light swells softly to the music's climax at 3.9 s, then it all crumbles.
+//! is done by 3.5 s, the heart's light swells softly to the music's climax at 3.9 s, then it all crumbles.
 
 use crate::draw::{ease_in, ease_out, win};
 use crate::play::Play;
@@ -17,7 +17,9 @@ pub const RIPPLE: (f64, f64) = (3.32, 4.1);
 pub const POLAR: (f64, f64) = (0.95, 2.6);
 pub const SPIRAL: (f64, f64) = (0.9, 3.0);
 /// How long a formula takes to crumble.
-pub const CRUMBLE: f64 = 0.58;
+pub const CRUMBLE: f64 = 0.4;
+/// The heart and the other big drawings do, a little after the first formulas.
+pub const BREAKS: (f64, f64) = (4.5, 4.9);
 pub const FORMULAS: usize = 9;
 /// Places in the list of formulas.
 pub const EULER: usize = 3;
@@ -62,17 +64,19 @@ pub fn times(seed: u32) -> [(f64, f64, f64, f64); FORMULAS] {
     let mut at = 0;
     out.map(|(start, end)| {
         let nudge = (roll(seed, at, 2) - 0.5) * 0.14;
-        let leaves = if at == NAME { LAP.1 } else { 4.06 + 0.035 * at as f64 + 0.05 * roll(seed, at, 3) };
+        let leaves = if at == NAME { LAP.1 } else { 4.47 + 0.008 * at as f64 + 0.02 * roll(seed, at, 3) };
         let gone = leaves + if at == NAME { 0.5 } else { CRUMBLE };
         at += 1;
-        (start + nudge, end + nudge, leaves, gone)
+        // The chalk of v1.0.1 came over the letters with an ease at both ends, the last of them by three quarters of its time.
+        let long = end - start;
+        (start + nudge + 0.07 * long, start + nudge + 0.75 * long, leaves, gone)
     })
 }
 
 /// How brightly the heart shines, 0..1: softly once it is full, and swelling to the climax.
 pub fn power(t: f64) -> f64 {
     let rise = 0.35 * smooth(win(t, FILL.0, FILL.1)) + 0.65 * smooth(win(t, FILL.1, CLIMAX));
-    rise * (1.0 - 0.4 * smooth(win(t, CLIMAX + 0.04, 4.35))) * (1.0 - smooth(win(t, 4.25, 4.9)))
+    rise * (1.0 - 0.4 * smooth(win(t, CLIMAX + 0.04, 4.35))) * (1.0 - smooth(win(t, BREAKS.0, BREAKS.1)))
 }
 
 /// How much of the paper is there.
@@ -87,7 +91,7 @@ pub fn stays(t: f64) -> f64 {
 
 /// The big drawings crumble a little after the formulas.
 pub fn crumbled(t: f64) -> f64 {
-    smooth(win(t, 4.25, 4.92))
+    smooth(win(t, BREAKS.0, BREAKS.1))
 }
 
 /// Half of `full` at the light level.

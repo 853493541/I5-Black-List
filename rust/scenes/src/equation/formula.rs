@@ -45,9 +45,10 @@ const SPECKS: usize = 64;
 /// their highest bit, whether it is the accent's; and their glow in another.
 pub struct Lit {
     pub tile: Tile,
-    /// Their glow, at half the size.
-    pub glow: Tile,
     pub rect: [f64; 4],
+    /// Their glow, at half the size, and the wider box it fills.
+    pub glow: Tile,
+    pub round: [f64; 4],
 }
 
 /// The chalk's way over the letters: each stroke's points, and when it is at each, 0..1.
@@ -90,9 +91,9 @@ impl Way {
         last.0
     }
 
-    /// For each pixel of the picture at x0, y0: when the chalk gets there, and how hard it presses, a little harder where
+    /// For each pixel of the picture `ink` at x0, y0: when the chalk gets there, and how hard it presses, a little harder where
     /// a stroke starts and lighter where it is lifted.
-    fn over(&self, px: f64, (x0, y0): (f64, f64), (w, h): (usize, usize)) -> Vec<(f32, f32)> {
+    fn over(&self, px: f64, (x0, y0): (f64, f64), (w, h): (usize, usize), ink: &[f32]) -> Vec<(f32, f32)> {
         let all: Vec<(Pt, f64)> = self.strokes.iter().flatten().copied().collect();
         // Far from any stroke (the glow's outer part) with the one above or below it.
         let column = |x: usize| {
@@ -102,7 +103,12 @@ impl Way {
         let row: Vec<(f32, f32)> = (0..w).map(|x| (column(x), 1.0)).collect();
         let mut out: Vec<(f32, f32)> = (0..h).flat_map(|_| row.iter().copied()).collect();
         let (far, core) = (0.4 * px, 0.05 * px);
-        let mut near = vec![far; w * h];
+        // Ink may be this much farther, as it is measured with what follows.
+        let mut near: Vec<f64> = ink.iter().map(|&c| if c > 0.02 { far + 0.08 * px } else { far }).collect();
+        let thick = |x: f64, y: f64| {
+            let inside = x >= 0.0 && y >= 0.0 && x < w as f64 && y < h as f64;
+            if inside { ink[y as usize * w + x as usize] } else { 0.0 }
+        };
         for stroke in &self.strokes {
             let (from, to) = (stroke[0].1, stroke[stroke.len() - 1].1);
             for s in stroke.windows(2) {
@@ -113,6 +119,7 @@ impl Way {
                 };
                 let ab = [b[0] - a[0], b[1] - a[1]];
                 let len = (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-12);
+                let step = [0, 1].map(|i| ab[i] / len.sqrt() * 0.03 * px);
                 for y in span(1, y0, h) {
                     for x in span(0, x0, w) {
                         let ap = [x0 + x as f64 + 0.5 - a[0], y0 + y as f64 + 0.5 - a[1]];
@@ -121,6 +128,17 @@ impl Way {
                         // Where strokes cross, the first one's.
                         let d = (d[0] * d[0] + d[1] * d[1]).sqrt().max(core);
                         let i = y * w + x;
+                        // Ink that does not go on this stroke's way for a bit is another one's that crosses it.
+                        let d = if ink[i] > 0.02 && d < near[i] {
+                            let goes_on = |way: f64| {
+                                let at = |n: usize, i: usize| [x, y][i] as f64 + 0.5 + step[i] * way * n as f64;
+                                (1..=4).take_while(|&n| thick(at(n, 0), at(n, 1)) > 0.4 * ink[i]).count()
+                            };
+                            let run = if d < 0.14 * px { goes_on(1.0).max(goes_on(-1.0)) } else { 0 };
+                            d + 0.02 * px * (4 - run) as f64
+                        } else {
+                            d
+                        };
                         if d < near[i] {
                             near[i] = d;
                             let t = ta + (tb - ta) * k;
@@ -130,6 +148,16 @@ impl Way {
                         }
                     }
                 }
+            }
+        }
+        // A pixel or two of ink on their own, out of turn with what is round them, go with their thickest neighbour.
+        let turn = 0.3 * px / self.long;
+        let first = out.clone();
+        for i in (0..w * h).filter(|&i| ink[i] > 0.02 && (1..w - 1).contains(&(i % w)) && (1..h - 1).contains(&(i / w))) {
+            let round = [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1];
+            let with = round.iter().filter(|&&j| ink[j] > 0.02 && f64::from((first[j].0 - first[i].0).abs()) < turn).count();
+            if with < 2 {
+                out[i] = round.into_iter().max_by(|&a, &b| ink[a].total_cmp(&ink[b])).map_or(first[i], |j| first[j]);
             }
         }
         out
@@ -156,10 +184,11 @@ pub struct Style {
 }
 
 impl Lit {
-    /// Its glow and then its letters, into `rect`.
-    pub fn paint(&self, f: &mut Frame, rect: [f64; 4], how: [f64; 4], colors: [(&str, f64); 2]) {
-        f.tile(HALO, self.glow, rect, how, colors);
-        f.tile(WRITE, self.tile, rect, how, colors);
+    /// Its glow and then its letters, moved by `by`.
+    pub fn paint(&self, f: &mut Frame, by: Pt, how: [f64; 4], colors: [(&str, f64); 2]) {
+        let moved = |r: [f64; 4]| [r[0] + by[0], r[1] + by[1], r[2], r[3]];
+        f.tile(HALO, self.glow, moved(self.round), how, colors);
+        f.tile(WRITE, self.tile, moved(self.rect), how, colors);
     }
 }
 
@@ -193,7 +222,7 @@ fn light_up(px: f64, ink: &Shape, accent: &Shape, way: &Way, atlas: &mut Atlas) 
         row(ya) * (1.0 - fy) + row(yb) * fy
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-    let over = way.over(px, (x0, y0), (w, h));
+    let over = way.over(px, (x0, y0), (w, h), &all);
     // The glow is a picture of its own, half the size: it comes evenly, whichever stroke is the nearest, and lies under
     // strokes not written yet as well.
     let early: Vec<f32> = (0..sw * sh).map(|i| over[i / sw * 2 * w + i % sw * 2].0).collect();
@@ -205,15 +234,21 @@ fn light_up(px: f64, ink: &Shape, accent: &Shape, way: &Way, atlas: &mut Atlas) 
         })
         .collect();
     let glow = atlas.add(&Image { w: sw, h: sh, rgba: glow });
-    let rgba = (0..w * h)
-        .flat_map(|i| {
+    // The letters themselves need little round them.
+    let edge = (px * 0.5) as usize;
+    let (tw, th) = (w - 2 * edge, h - 2 * edge);
+    let rgba = (0..tw * th)
+        .map(|i| (i % tw + edge, i / tw + edge))
+        .flat_map(|(x, y)| {
+            let i = y * w + x;
             let (when, press) = over[i];
             let bits = (when.clamp(0.0, 1.0) * 32767.0) as u32 | u32::from(green[i] > red[i]) << 15;
-            [byte(all[i] * press), (bits >> 8) as u8, byte(grown(&near, i % w, i / w)), (bits & 255) as u8]
+            [byte(all[i] * press), (bits >> 8) as u8, byte(grown(&near, x, y)), (bits & 255) as u8]
         })
         .collect();
-    let tile = atlas.add(&Image { w, h, rgba });
-    (Lit { tile, glow, rect: [x0, y0, w as f64, h as f64] }, all, over)
+    let tile = atlas.add(&Image { w: tw, h: th, rgba });
+    let rect = [x0 + edge as f64, y0 + edge as f64, tw as f64, th as f64];
+    (Lit { tile, rect, glow, round: [x0, y0, w as f64, h as f64] }, all, over)
 }
 
 /// One letter in the accent's color, there all at once: a figure that is swapped for the next.
@@ -228,7 +263,7 @@ pub fn lit(px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut Atlas
     let bbox = both.rect();
     let way = Way::new(&both.hand, px);
     let (lit, all, over) = light_up(px, ink, accent, &way, atlas);
-    let w = lit.rect[2] as usize;
+    let w = lit.round[2] as usize;
     let hits: Vec<usize> = (0..all.len()).filter(|&i| all[i] > 0.5).collect();
     let count = hits.len().min(SPECKS);
     // One in every stretch of the ink, in an order that leaves any first half of them spread out.
@@ -237,7 +272,7 @@ pub fn lit(px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut Atlas
     };
     let specks = (0..count)
         .map(pick)
-        .map(|i| ([lit.rect[0] + (i % w) as f64 + 0.5, lit.rect[1] + (i / w) as f64 + 0.5], f64::from(over[i].0)))
+        .map(|i| ([lit.round[0] + (i % w) as f64 + 0.5, lit.round[1] + (i / w) as f64 + 0.5], f64::from(over[i].0)))
         .collect();
     Formula { lit, way, bbox, specks, px, tint: style.tint, mark: style.mark, left: 0.0 }
 }
@@ -376,7 +411,7 @@ impl Formula {
             // The chalk's brightness goes out over the last strokes, not at once.
             let writing = 1.0 - smooth(win(t, end - 0.05, end + 0.25));
             let how = [hand(write) * (1.0 + fresh), 1.0 / fresh, gone, writing];
-            self.lit.paint(f, self.lit.rect, how, [(self.tint, 1.0), (self.mark, 1.0)]);
+            self.lit.paint(f, [0.0, 0.0], how, [(self.tint, 1.0), (self.mark, 1.0)]);
             f.nib(nib(t), u, self.tint, smooth(win(t, start, start + 0.08)) * (1.0 - smooth(win(t, end - 0.06, end + 0.06))));
         }
         let shed = some(play, 12);
@@ -403,10 +438,59 @@ impl Formula {
             let k = ((k - delay) / (1.0 - delay)).clamp(0.0, 1.0);
             let a = smooth(k / 0.15) * (1.0 - k * k);
             let p = [
-                at[0] + ((6.0 + 28.0 * dice(9) * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k) * s,
-                at[1] + (-7.0 * dice(11) * ease_out(k) + (16.0 + 42.0 * dice(8)) * k.powf(1.7)) * s,
+                at[0] + ((6.0 + 22.0 * dice(9) * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k) * s,
+                at[1] + (-7.0 * dice(11) * ease_out(k) + (14.0 + 32.0 * dice(8)) * k.powf(1.7)) * s,
             ];
             f.disc(p, (0.6 + 0.9 * dice(12) * dice(12)) * s.max(0.9 * u), 0.35, INK, 0.9 * a);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Written pixels nobody would take for a part of a stroke: one or two that touch no other written one.
+    fn alone(written: &[bool], w: usize) -> Vec<usize> {
+        let mut seen = vec![false; written.len()];
+        let mut out = Vec::new();
+        for first in (0..written.len()).filter(|&i| written[i]) {
+            let (mut all, mut next) = (Vec::new(), vec![first]);
+            while let Some(i) = next.pop() {
+                if seen[i] || !written[i] {
+                    continue;
+                }
+                seen[i] = true;
+                all.push(i);
+                next.extend([i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1]);
+            }
+            if (1..3).contains(&all.len()) {
+                out.extend(all);
+            }
+        }
+        out
+    }
+
+    /// Where strokes cross, the second one's ink beside the first once showed as beads on it before its turn.
+    #[test]
+    fn no_bead_shows_before_its_stroke() {
+        let Ok(fonts) = Fonts::load() else { return };
+        for (text, han) in [("心", true), ("动", true), ("4", false), ("5", false), ("t", false), ("+", false), ("θ", false)] {
+            for px in [31.0, 36.4] {
+                let mut shape = Shape::default();
+                shape.add_text(&fonts, han, px, [8.0, 50.0], text);
+                let (w, h) = (64, 72);
+                let ink = shape.raster(0.0, 0.0, w, h, 1.0);
+                let over = Way::new(&shape.hand, px).over(px, (0.0, 0.0), (w, h), &ink);
+                let written = |k: f32| (0..w * h).map(|i| ink[i] > 0.25 && over[i].0 < k).collect::<Vec<_>>();
+                // A letter takes some three frames, so what stands alone for a fifth of it is hardly seen.
+                let steps: Vec<Vec<usize>> = (1..=30).map(|i| alone(&written(i as f32 / 30.0), w)).collect();
+                for (i, some) in steps.windows(7).enumerate() {
+                    let stays: Vec<_> = some[0].iter().filter(|i| some.iter().all(|s| s.contains(i))).collect();
+                    let at: Vec<_> = stays.iter().map(|&i| (i % w, i / w)).collect();
+                    assert!(at.is_empty(), "{text} at {px} px: {at:?} stand alone from {i}/30 on");
+                }
+            }
         }
     }
 }

@@ -162,7 +162,7 @@ fn glass(in: Out, p: vec2<f32>) -> vec4<f32> {
     let rim = pow(1.0 - m.b, 1.7);
     var rose = mix(vec3(0.60, 0.27, 0.46), vec3(0.98, 0.56, 0.72), smoothstep(0.0, 0.75, rim));
     rose = mix(rose, vec3(1.0, 0.84, 0.90), clamp(1.1 * (m.a - 0.4), 0.0, 0.5)) * (1.0 - 0.35 * clamp(0.4 - m.a, 0.0, 0.4) / 0.4);
-    let thick = (0.155 + 0.42 * rim + 0.26 * clamp(m.a - 0.4, 0.0, 0.6) + 0.2 * power) * (0.97 + 0.06 * b.y)
+    let thick = (0.145 + 0.42 * rim + 0.26 * clamp(m.a - 0.4, 0.0, 0.6) + 0.235 * power) * (0.97 + 0.06 * b.y)
         * (1.0 - 0.05 * b.x);
     // Growing, its front is a fine lighter line.
     let front = 0.4 * exp(-pow((out - in.s2.x) / 0.03, 2.0)) * (1.0 - smoothstep(0.75, 1.0, in.s2.x));
