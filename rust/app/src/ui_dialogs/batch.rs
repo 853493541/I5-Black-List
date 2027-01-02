@@ -84,7 +84,14 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
                 let rows = rows.borrow();
                 models::fill_batch(&ui, &rows);
                 step(&ui, &rows);
-                ui.set_error(if rows.is_empty() && !text.trim().is_empty() { "没有读到名字" } else { "" }.into());
+                let error = if data::import::is_export(text) {
+                    "这是导出的数据文件，不能在这里导入"
+                } else if rows.is_empty() && !text.trim().is_empty() {
+                    "没有读到名字"
+                } else {
+                    ""
+                };
+                ui.set_error(error.into());
                 ui.set_note("".into());
             }
         }
