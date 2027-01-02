@@ -49,8 +49,10 @@ class SceneApp(cv.App):
         shutil.rmtree(home, ignore_errors=True)
         self.data = home / cv.FOLDER
         self.data.mkdir(parents=True)
+        # 环境测试 done already: on a slow PC its card, titled 模仿者小工具 too, is still up when the main window is looked for.
+        init = (cv.ROOT / "blacklist_detect" / "__init__.py").read_text(encoding="utf-8")
         settings = {"disclaimer_accepted": True, "consented": ["full"], "safe_mode": False, "auto_capture": False,
-                    "hotkey": "Alt+1"}
+                    "hotkey": "Alt+1", "env_checked": re.search(r'^__version__ = "(.+)"', init, re.M).group(1)}
         (self.data / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
         likes = {"likes": [{"name": "心动小鹿", "nickname": "", "reason": "", "added_at": "2026-11-19 08:00:00",
                             "scenes": ["lace"], "random": False}],
@@ -390,6 +392,7 @@ def main() -> int:
     folder, name, work, report = (Path(arg) for arg in sys.argv[1:5])
     report.mkdir(parents=True, exist_ok=True)
     run(folder / f"{name}.exe" if (folder / f"{name}.exe").exists() else next(folder.glob("*.exe")), work, report)
+    cv.write_failures(report)
     failed = [result for result in cv.results if not result[1]]
     print(f"{len(cv.results) - len(failed)} of {len(cv.results)} passed")
     return 1 if failed else 0

@@ -124,7 +124,7 @@ jobs:
     # The clicks run even when the models could not be fetched; only the marks step needs them.
     if: ${{ !cancelled() }}
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: rust
@@ -238,6 +238,17 @@ jobs:
         with:
           name: app-a11y-preview
           path: rust/target/release/blacklist-detect.exe
+          retention-days: 7
+      # The test programs with the Windows-only tests (rust/win, stage, overlay, data), for the same virtual machine: rust.yml
+      # runs them on Windows Server alone.
+      - name: Test programs for Windows 10
+        run: |
+          cargo test --no-run -p win -p stage -p overlay -p data --message-format=json > "$RUNNER_TEMP/tests-built.json"
+          python ../tools/win10/pack_tests.py "$RUNNER_TEMP/tests-built.json" "$RUNNER_TEMP/windows-tests"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-tests
+          path: ${{ runner.temp }}/windows-tests
           retention-days: 7
       - name: Screen
         shell: pwsh
