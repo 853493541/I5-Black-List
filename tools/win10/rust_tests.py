@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 
 LIMIT = 15 * 60
+# So many more times a failed test is run alone.
+AGAIN = 5
 # The folder that stands in for the build machine's drive.
 STAND_IN = Path(r"C:\i5d")
 # Tests this machine cannot run, by their exact name, each with the reason (shown in the report): none so far.
@@ -88,6 +90,24 @@ def said(output: str, test: str) -> str:
     return " / ".join(block.group(1).split("stack backtrace:")[0].split("\n")).strip(" /")[:600] if block else "nothing printed"
 
 
+def again(program: dict, checkout: Path, env: dict[str, str], output: str) -> list[str]:
+    """Each failed test alone, AGAIN times more: how often it fails tells a fault from a graphics driver's slip. It stays a
+    failure either way."""
+    lines = []
+    for test in re.findall(r"^test (\S+).*? \.\.\. FAILED", output, re.M):
+        codes = []
+        for _ in range(AGAIN):
+            try:
+                codes.append(subprocess.run([str(checkout / program["file"]), test, "--exact"], cwd=checkout / program["cwd"], env=env,
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                            timeout=60, check=False).returncode)
+            except subprocess.TimeoutExpired:
+                codes.append(None)
+                break
+        lines.append(f"AGAIN {test}: failed {sum(code != 0 for code in codes)} of {len(codes)} more times alone ({codes})")
+    return lines
+
+
 def run(program: dict, checkout: Path, env: dict[str, str]) -> tuple[int | None, str]:
     command = [str(checkout / program["file"]), "--show-output"]
     for test in CANNOT_RUN:
@@ -130,7 +150,7 @@ def main() -> int:
             result = next((line for line in output.splitlines() if line.startswith("test result:")), "no result")
             print(f"{'FAIL' if bad else 'PASS'}  {name} ({time.monotonic() - began:.0f} s): {result}", flush=True)
             # Which adapter and screen the scenes were drawn on, and how much of each reached the desktop.
-            for line in [*bad, *notes, *re.findall(r"^(?:SCENES?|STAGE) .*", output, re.M)]:
+            for line in [*bad, *notes, *again(program, checkout, env, output), *re.findall(r"^(?:SCENES?|STAGE) .*", output, re.M)]:
                 print(f"    {line}", flush=True)
     except OSError as error:
         failures.append(f"the packed tests: {error}")

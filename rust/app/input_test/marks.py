@@ -344,21 +344,24 @@ def scene_plays(case: str, app: App, root: Lobby, report: Path) -> None:
            playing.group(0) if playing else f"no scene line within 30 s; log: {tail(app)[-500:]}")
     if playing is None or "playing via" not in playing.group(0):
         return
-    # Looked at at once, saved after: 玫瑰花边 lasts 4.6 s, and check()'s picture took some of it.
+    # Looked at at once, saved after: 玫瑰花边 lasts 4.6 s, and check()'s picture took some of it. Looked at until it ends:
+    # without a graphics card its first frames come a second apart, and one early picture missed it (run 53251353949).
     root.pump(0.3)
     up = stage_windows(app.proc.pid)
-    mid = ImageGrab.grab(all_screens=True)
+    looks = [ImageGrab.grab(all_screens=True)]
     began = time.time()
     while stage_windows(app.proc.pid) and time.time() - began < 20:
         root.pump(0.4)
+        if len(looks) < 12:
+            looks.append(ImageGrab.grab(all_screens=True))
     left = stage_windows(app.proc.pid)
     record(f"{case}: the scene's window is up, and gone when it ends", bool(up) and not left,
            f"up mid-scene: {len(up)}; after {time.time() - began:.1f} s more: {len(left)} left; {errors_since(app, 0)[-300:]}")
     root.pump(1.0)
     after = ImageGrab.grab(all_screens=True)
+    share, mid = max(((changed_share(look, after), look) for look in looks), key=lambda each: each[0])
     mid.save(report / f"{case}-scene-mid.png")
     after.save(report / f"{case}-scene-after.png")
-    share = changed_share(mid, after)
     record(f"{case}: the scene is on screen over the game", share > 0.005,
            f"{share:.1%} of the pixels differ mid-scene and after it (玫瑰花边 is a border)")
 

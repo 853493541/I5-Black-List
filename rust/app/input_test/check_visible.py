@@ -301,7 +301,8 @@ def older_ort(folder: Path) -> Path | None:
 def dll_imports(dll: Path) -> str:
     try:
         import pefile
-        pe = pefile.PE(str(dll), fast_load=True)
+        # Its bytes, not its path: pefile keeps a file it opened open, and the DLL is moved later (win10-check 53253846336).
+        pe = pefile.PE(data=dll.read_bytes(), fast_load=True)
         pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
         return ", ".join(sorted(entry.dll.decode() for entry in pe.DIRECTORY_ENTRY_IMPORT))
     except Exception as error:  # noqa: BLE001

@@ -282,9 +282,10 @@ def back_by(path: str, app, hwnd: int) -> str:
     if path == "taskbar button":
         import uiautomation as auto
 
+        # Windows 10 names the button after the program: 模仿者小工具 in the release, the exe's file name in this bare build.
         title = cv.title(hwnd)
         bar = auto.PaneControl(ClassName="Shell_TrayWnd", searchDepth=1)
-        button = bar.ButtonControl(searchDepth=8, Compare=lambda c, d: c.Name.startswith(title[:6]))
+        button = bar.ButtonControl(searchDepth=8, Compare=lambda c, d: c.Name.startswith((title[:6], app.exe.name)))
         if not button.Exists(20):
             names = [c.Name for c, _ in auto.WalkControl(bar, maxDepth=8) if isinstance(c, auto.ButtonControl)]
             return f"no taskbar button named like {title[:6]!r} in 20 s, there are {names}"
