@@ -185,7 +185,12 @@ fn the_records_take_page_and_home_and_end() {
         (74..104).flat_map(|y: usize| p.rgb[(y * 900 + 24) * 3..(y * 900 + 190) * 3].to_vec()).collect()
     };
     assert_ne!(strip(&top), strip(&foot), "the column scrolled");
-    let up = key(Key::PageUp);
+    // A page up can end on a day, which leaves the check shown as it was; the next line down is that day's first check.
+    // Where the days fall among the made-up checks changes with the time of day.
+    let mut up = key(Key::PageUp);
+    if up == scans - 1 {
+        up = key(Key::DownArrow);
+    }
     assert!(up > 5 && up < scans - 5, "a page up: {up}");
     key(Key::Home);
     assert_eq!(key(Key::DownArrow), 0, "Home is the first day; its first check is under it");

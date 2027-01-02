@@ -66,7 +66,8 @@ fn every_scene_over_the_game_is_its_preview_less_the_lobby() {
             let (mine_again, theirs_again) = (bare.pixels(t).expect("pixels"), shown.pixels(t).unwrap());
             let (own, kept) = (psnr(&mine, &mine_again), psnr(&theirs, &theirs_again));
             let second = psnr(&over(&mine_again, &lobby), &theirs_again);
-            panic!("{key}: {p:.1} dB; drawn again: over the game {own:.1} dB from the first, the preview {kept:.1} dB, the two {second:.1} dB");
+            eprintln!("{key} drawn again: over the game {own:.1} dB from the first, the preview {kept:.1} dB");
+            panic!("{key}: {p:.1} dB, drawn again {second:.1} dB");
         }
     }
 }
