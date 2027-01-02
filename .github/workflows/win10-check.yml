@@ -32,6 +32,9 @@ on:
       input_run:
         description: "The rust-input run whose app-a11y-preview exe the parts at 150 % use; empty: the newest green one on this branch"
         default: ""
+      obs_version:
+        description: "The OBS that stream_obs.py drives (part stream); 32.0.4 is the one 直播姬 8.21.0 is built from; empty: get_obs.sh's"
+        default: ""
       parts:
         description: "Only these, by name with spaces between (update folder clicks stream scenes livehime); empty: all"
         default: ""
@@ -169,14 +172,17 @@ jobs:
           mkdir -p oem storage && cp tools/win10/install.bat tools/win10/test.ps1 tools/win10/oldfolder.ps1 oem/
           ls -la shared oem
       # livehime: bilibili's own 直播姬, one fixed version, installed by livehime.ps1 for its capture parts (never opened).
+      # Kept in this repository's Actions cache, so their server is asked once and not at every run.
+      - uses: actions/cache@v4
+        if: matrix.part == 'livehime'
+        with:
+          path: shared/livehime-setup.exe
+          key: livehime-8.21.0.11860
+          enableCrossOsArchive: true
       - name: 直播姬's installer
         if: matrix.part == 'livehime'
         run: |
-          url=https://dl.hdslb.com/bili/bililive/win/Livehime-Win-beta-8.21.0.11860-x64.exe
-          curl -sSfL --retry 3 -o shared/livehime-setup.exe "$url" \
-            || { echo "::error::bilibili did not give 直播姬 8.21.0.11860 ($url): refused here, or that version is gone"; exit 1; }
-          echo "07b225b341ab8f76b0f138b6da6bcb21  shared/livehime-setup.exe" | md5sum -c \
-            || { echo "::error::$url is not the installer this check was written for"; exit 1; }
+          bash tools/win10/get_livehime.sh shared/livehime-setup.exe
           cp tools/win10/livehime.ps1 oem/
       # upgrade: the private kit (v1.0.1 pointed at its own feed, and the signed 2.0 update) the same upgrade-check run made,
       # downloaded above.
@@ -205,7 +211,7 @@ jobs:
             -d shared/py/wheels uiautomation==2.0.20 pillow pefile websocket-client
           python3 -m pip download -q --no-deps --only-binary=:all: --platform win_amd64 --python-version 3.11 --implementation cp \
             -d shared/py/old-ort onnxruntime==1.22.0
-          case ' ${{ matrix.scripts }} ' in *' viewers '*) bash tools/win10/get_obs.sh shared/obs.zip ;; esac
+          case ' ${{ matrix.scripts }} ' in *' viewers '*) bash tools/win10/get_obs.sh shared/obs.zip ${{ inputs.obs_version }} ;; esac
           cp -r rust/app/input_test shared/repo/rust/app/
           cp -r blacklist_detect/assets blacklist_detect/__init__.py shared/repo/blacklist_detect/
           cp tools/win10/rust_tests.py shared/repo/tools/win10/

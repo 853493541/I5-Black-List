@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The portable OBS that stream_obs.py drives, from OBS's own release: get_obs.sh <zip to write>. Needs GH_TOKEN. One
+# The portable OBS that stream_obs.py drives, from OBS's own release: get_obs.sh <zip to write> [version]. Needs GH_TOKEN. One
 # version, so a check that passed does not start to fail because OBS changed.
 set -euo pipefail
-gh release download 33.1.0 -R obsproject/obs-studio -p '*Windows-x64.zip' -O "$1" \
-  || gh release download 33.1.0 -R obsproject/obs-studio -p '*Windows.zip' -O "$1"
+version=${2:-33.1.0}
+gh release download "$version" -R obsproject/obs-studio -p '*Windows-x64.zip' -O "$1" \
+  || gh release download "$version" -R obsproject/obs-studio -p '*Windows.zip' -O "$1"
 # OBS needs Microsoft's Visual C++ runtime, which a clean Windows 10 lacks (that is the point of win10-check): beside its
 # own exe, where nothing but OBS finds it. From PyPI's msvc-runtime, the same DLLs as in the redistributable.
 temp=$(mktemp -d)
