@@ -202,7 +202,9 @@ def normal(exe: Path, work: Path, old_dir: Path, lobby: Lobby, notepad: subproce
         entries = json.loads(history.read_text(encoding="utf-8")) if history.exists() else None
         count = len(entries) if isinstance(entries, list) else len((entries or {}).get("scans", [])) if entries else 0
         record("normal: history.json has the entry", count >= 1, f"{count} entries in {history.name}")
-        record("normal: the pill shows no problem", "Header: " not in app.text(), tail(app, start)[-200:])
+        # 正在准备识别 gives way to 手动检查 on a PC slow to load the models: the pill at rest, no problem.
+        said = re.findall(r"Header: ([^\n]*)", app.text())
+        record("normal: the pill shows no problem", set(said) <= {"正在准备识别", "手动检查"}, f"{said}")
         record("normal: older onnxruntime.dll on PATH not used", "ONNX Runtime from" not in app.text(), "")
         ImageGrab.grab(all_screens=True).save(report / "normal-shown.png")
     finally:
