@@ -210,7 +210,7 @@ export component ListPage inherits Rectangle {
             }
             // 游戏词 under the tags (it was a row of 设置): the words 批量导入 keeps out of the suggested tags belong
             // beside the tags they would have been.
-            Rectangle { height: 1px; background: p.border; }
+            Rectangle { height: 1phx; background: p.border; }
             Rectangle {
                 height: 50px;
                 accessible-role: button;
@@ -314,7 +314,7 @@ export component ListPage inherits Rectangle {
                             height: 40px;
                             background: i == hover ? p.hover : transparent;
                             width: col-width(0) + col-width(1) + col-width(2) + col-width(3);
-                            Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }
+                            Rectangle { y: parent.height - 1phx; height: 1phx; background: p.border; }
                             HorizontalLayout {
                                 for column in column-order: Rectangle {
                                     width: col-width(column);
@@ -327,7 +327,8 @@ export component ListPage inherits Rectangle {
                                         overflow: elide;
                                         text: column == 0 ? row.name : column == 2 ? row.reason : row.met;
                                         font-size: 14px;
-                                        color: column == 3 && !row.met-known ? p.muted : p.text;
+                                        // 最近遇到 in grey, as on the 嘉宾 page.
+                                        color: column == 3 ? p.muted : p.text;
                                     }
                                     if column == 1: HorizontalLayout {
                                         padding-left: 5px;

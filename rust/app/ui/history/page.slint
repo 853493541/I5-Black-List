@@ -184,6 +184,15 @@ component SeatTile inherits Rectangle {
             spacing: 8px;
             if seat.tone == "hit": LineIcon { y: (parent.height - 16px) / 2; name: "warning"; size: 16px; tone: p.red; }
             if seat.tone == "like": LineIcon { y: (parent.height - 16px) / 2; name: "heart"; size: 16px; tone: p.rose; }
+            // The player's own seat: a green 我 before the name, as on the 嘉宾 page.
+            if seat.tone == "me": Rectangle {
+                y: (parent.height - 22px) / 2;
+                height: 22px;
+                width: me-text.preferred-width + 16px;
+                border-radius: self.height / 2;
+                background: p.surface;
+                me-text := Text { text: "我"; color: p.green; font-size: Tokens.small; font-weight: 700; }
+            }
             Text {
                 text: seat.name;
                 color: tone;
@@ -200,15 +209,6 @@ component SeatTile inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
-            }
-            // The player's own seat: a 我 chip after the name.
-            if seat.tone == "me": Rectangle {
-                y: (parent.height - 20px) / 2;
-                height: 20px;
-                width: me-text.preferred-width + 16px;
-                border-radius: 9px;
-                background: p.chip-bg;
-                me-text := Text { text: "我"; color: p.chip-text; font-size: Tokens.small; }
             }
         }
     }
@@ -366,7 +366,7 @@ export component HistoryPage inherits Rectangle {
                 clicked => { menu-open = !menu-open; }
             }
         }
-        Rectangle { x: 1px; y: head-h + 1px; width: parent.width - 2px; height: 1px; background: p.border; }
+        Rectangle { x: 1px; y: head-h + 1px; width: parent.width - 2px; height: 1phx; background: p.border; }
         // The seats' keys: Enter opens the seat as a click does, the arrows go seat to
         // seat, two to a row.
         seat-keys := FocusScope {

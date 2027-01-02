@@ -47,7 +47,8 @@ export component TagSideRow inherits Rectangle {
         vertical-alignment: center;
         text: tag-row.count;
         font-size: 12px;
-        color: p.muted;
+        // Muted on the chosen row's blue is too faint to read.
+        color: chosen ? p.text : p.muted;
     }
     touch := TouchArea {
         mouse-cursor: pointer;

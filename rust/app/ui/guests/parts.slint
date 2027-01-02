@@ -14,25 +14,14 @@ export global GuestColors {
     };
 }
 
-// The line icons the page uses: search, heart, more (three dots), copy, delete.
+// The line icons the page uses: search, heart, copy, delete.
 export component GuestIcon inherits Rectangle {
     in property <string> name;
     in property <length> size: 16px;
     in property <color> tone;
     width: size;
     height: size;
-    if name == "more": HorizontalLayout {
-        alignment: center;
-        spacing: size / 8;
-        for i in 3: Rectangle {
-            y: (size - self.height) / 2;
-            width: size / 7;
-            height: size / 7;
-            border-radius: self.width / 2;
-            background: tone;
-        }
-    }
-    if name != "more": Path {
+    Path {
         width: 100%;
         height: 100%;
         viewbox-width: 24;
@@ -50,7 +39,7 @@ export component GuestIcon inherits Rectangle {
     }
 }
 
-// A toolbar button: outlined, or primary (dark blue, white words).
+// A toolbar button: outlined, or primary, filled with the accent, as 黑名单's.
 export component GuestButton inherits Rectangle {
     // UIAutomation (and screen readers) see it as a button named by its words.
     accessible-role: button;
@@ -65,13 +54,12 @@ export component GuestButton inherits Rectangle {
     border-radius: 6px;
     border-width: primary ? 0 : 1px;
     border-color: touch.has-hover && enabled ? p.accent-line : p.border;
-    background: primary ? (touch.has-hover ? p.accent-line : p.accent) : touch.has-hover && enabled ? p.hover : p.surface;
+    background: primary ? (touch.has-hover ? p.accent-hover : p.accent) : touch.has-hover && enabled ? p.hover : p.surface;
     opacity: enabled ? 1 : 0.5;
     words := Text {
         text: label;
         font-size: 14px;
-        font-weight: primary ? 600 : 400;
-        color: primary ? #ffffff : p.text;
+        color: primary ? p.on-accent : p.text;
     }
     touch := TouchArea {
         enabled: enabled;
