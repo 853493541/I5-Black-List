@@ -20,9 +20,9 @@ pub fn shake_at(ms: u64) -> f32 {
     (8.0 * (progress * std::f64::consts::PI * 6.0).sin() * (1.0 - progress)).round() as f32
 }
 
-/// Whether a key closes the dialog: Esc, pressed, not held down.
-pub fn closes(key: &Key, pressed: bool, repeat: bool) -> bool {
-    pressed && !repeat && *key == Key::Named(NamedKey::Escape)
+/// Whether a key closes the dialog: Esc, pressed, not held down, and no text box's right-click menu open (it is for that).
+pub fn closes(key: &Key, pressed: bool, repeat: bool, menu: bool) -> bool {
+    pressed && !repeat && !menu && *key == Key::Named(NamedKey::Escape)
 }
 
 /// Wires Esc and the click outside for `ui`: `close` does what its × does; `changed` says whether closing now would lose
@@ -33,7 +33,8 @@ where
     for<'a> Modal<'a>: Global<'a, C>,
 {
     let close: Rc<dyn Fn()> = Rc::new(close);
-    on_escape(ui.window(), close.clone());
+    let menu = ui.as_weak();
+    escape(ui.window(), move || menu.upgrade().is_some_and(|ui| ui.global::<Modal>().get_menu_open()), close.clone());
     let (weak, timer) = (ui.as_weak(), Rc::new(slint::Timer::default()));
     ui.global::<Modal>().on_outside(move || {
         if changed() {
@@ -48,8 +49,12 @@ where
 
 /// Esc on the dialog's own window, whatever has the focus in it.
 pub fn on_escape(window: &slint::Window, close: Rc<dyn Fn()>) {
+    escape(window, || false, close);
+}
+
+fn escape(window: &slint::Window, menu: impl Fn() -> bool + 'static, close: Rc<dyn Fn()>) {
     window.on_winit_window_event(move |_, event| match event {
-        WindowEvent::KeyboardInput { event, .. } if closes(&event.logical_key, event.state.is_pressed(), event.repeat) => {
+        WindowEvent::KeyboardInput { event, .. } if closes(&event.logical_key, event.state.is_pressed(), event.repeat, menu()) => {
             close();
             EventResult::PreventDefault
         }
@@ -145,10 +150,11 @@ mod tests {
     #[test]
     fn only_esc_pressed_closes() {
         let esc = Key::Named(NamedKey::Escape);
-        assert!(closes(&esc, true, false));
-        assert!(!closes(&esc, false, false), "letting go");
-        assert!(!closes(&esc, true, true), "held down");
-        assert!(!closes(&Key::Named(NamedKey::Enter), true, false));
+        assert!(closes(&esc, true, false, false));
+        assert!(!closes(&esc, true, false, true), "a text box's menu is open");
+        assert!(!closes(&esc, false, false, false), "letting go");
+        assert!(!closes(&esc, true, true, false), "held down");
+        assert!(!closes(&Key::Named(NamedKey::Enter), true, false, false));
     }
 
     #[test]

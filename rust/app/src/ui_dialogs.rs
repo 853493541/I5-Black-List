@@ -46,6 +46,8 @@ pub struct Opened {
     pub close: Box<dyn Fn()>,
     /// The preview's picture, on the dialogs that have one (嘉宾, 组合, 场景管理).
     pub frame: Option<Rc<dyn Fn(slint::Image)>>,
+    /// Who 编辑 / 编辑嘉宾 / 编辑组合 opened on, by name (a 组合's 嘉宾): 保存 and 删除 find them again by it.
+    pub was: Vec<String>,
     _keep: Box<dyn std::any::Any>,
 }
 
@@ -61,17 +63,30 @@ impl Opened {
     }
 }
 
-fn opened<C: ComponentHandle + 'static>(ui: C, about: About) -> Result<Opened, PlatformError> {
-    opened_at(ui, about, None)
+fn opened<C: ComponentHandle + 'static>(ui: C, bus: &Bus, about: About) -> Result<Opened, PlatformError> {
+    opened_at(ui, bus, about, None)
 }
 
 /// A dialog whose card can be taller than the main window (添加嘉宾, 添加组合, 场景管理), opened at its own natural
 /// size (logical width, height) when that is bigger than the main window's client area.
-fn opened_natural<C: ComponentHandle + 'static>(ui: C, about: About, natural: (f32, f32)) -> Result<Opened, PlatformError> {
-    opened_at(ui, about, Some(natural))
+fn opened_natural<C: ComponentHandle + 'static>(ui: C, bus: &Bus, about: About, natural: (f32, f32)) -> Result<Opened, PlatformError> {
+    opened_at(ui, bus, about, Some(natural))
 }
 
-fn opened_at<C: ComponentHandle + 'static>(ui: C, about: About, natural: Option<(f32, f32)>) -> Result<Opened, PlatformError> {
+/// What a dialog's × sends.
+fn closing(about: &About) -> UiEvent {
+    use crate::guestedit::{ComboAction, GuestAction, SceneAction};
+    match about {
+        About::Guest(_) | About::Me => UiEvent::GuestEdit(GuestAction::Close),
+        About::Combo(_) => UiEvent::Combo(ComboAction::Close),
+        About::Scenes => UiEvent::Scenes(SceneAction::Close),
+        _ => UiEvent::Dialog(DialogAction::Closed),
+    }
+}
+
+fn opened_at<C: ComponentHandle + 'static>(ui: C, bus: &Bus, about: About, natural: Option<(f32, f32)>) -> Result<Opened, PlatformError> {
+    let (bus, shut) = (bus.clone(), closing(&about));
+    shut_as_x(ui.window(), move || bus.send(shut.clone()));
     // After show: placing first made the native window before `no-frame` applied, so it kept its caption and border
     // (CI run 44490460111, style 0x16cf0000).
     // The dimmed main window is set before the first frame, and the dialog stays out of sight until it lies over the
@@ -82,13 +97,116 @@ fn opened_at<C: ComponentHandle + 'static>(ui: C, about: About, natural: Option<
     show_or_reveal(&ui)?;
     place_at(ui.window(), natural);
     into_sight(&ui, natural);
+    now_open(&ui);
     let weak = ui.as_weak();
     let close = Box::new(move || {
         if let Some(ui) = weak.upgrade() {
-            let _ = ui.hide();
+            close(&ui);
         }
     });
-    Ok(Opened { about, close, frame: None, _keep: Box::new(ui) })
+    Ok(Opened { about, close, frame: None, was: Vec::new(), _keep: Box::new(ui) })
+}
+
+/// Alt+F4 does what the dialog's × does. Left to itself Slint only hides the window, and the app went on as if it were
+/// open: 使用声明 never answered, 场景管理's song playing on.
+fn shut_as_x(window: &slint::Window, x: impl Fn() + 'static) {
+    window.on_close_requested(move || {
+        x();
+        slint::CloseRequestResponse::KeepWindowShown
+    });
+}
+
+/// A dialog shown: which one, and its window now (None once it is closed, 0 until Windows has made it).
+type Shown = (*const slint::Window, Box<dyn Fn() -> Option<isize>>);
+
+thread_local! {
+    /// The dialogs open now, in the order they opened.
+    static OPEN: RefCell<Vec<Shown>> = const { RefCell::new(Vec::new()) };
+    /// The main window takes no clicks or keys: a dialog lies over it.
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `ui` is on screen: the main window takes no clicks or keys until it closes (`close`).
+fn now_open<C: ComponentHandle + 'static>(ui: &C) {
+    let (own, weak) = (std::ptr::from_ref(ui.window()), ui.as_weak());
+    let look = move || weak.upgrade().filter(|ui| ui.window().is_visible()).map(|ui| made(ui.window()));
+    OPEN.with(|open| open.borrow_mut().push((own, Box::new(look))));
+    hold_main();
+}
+
+/// The windows of the dialogs open now, as `Shown` has them.
+fn open_now() -> Vec<isize> {
+    OPEN.with(|open| {
+        let mut windows = Vec::new();
+        open.borrow_mut().retain(|(_, look)| look().inspect(|window| windows.push(*window)).is_some());
+        windows
+    })
+}
+
+/// Whether a dialog is open.
+pub fn dialog_open() -> bool {
+    !open_now().is_empty()
+}
+
+/// The main window off while a dialog is on screen and on when none is. Looked at every turn too, so it never stays off
+/// after a dialog that went some other way. A dialog whose window is still to come does not count: with the main window
+/// off and nothing else of the app to go to, Windows brings another program to the front.
+pub fn hold_main() {
+    set_held(open_now().iter().any(|&window| window != 0));
+}
+
+/// Closes a dialog. The main window is on again before it goes (or the dialog under it has the front), else Windows
+/// brings another program to the front.
+pub fn close<C: ComponentHandle + 'static>(ui: &C) {
+    let own = std::ptr::from_ref(ui.window());
+    OPEN.with(|open| open.borrow_mut().retain(|(window, _)| *window != own));
+    let under = open_now().into_iter().rfind(|&window| window != 0);
+    if let Some(under) = under {
+        pass_front(made(ui.window()), under);
+    }
+    set_held(under.is_some());
+    let _ = ui.hide();
+}
+
+#[cfg(all(windows, not(test)))]
+fn made(window: &slint::Window) -> isize {
+    hwnd_of(window).unwrap_or(0)
+}
+
+/// Windows made for tests have no handle: any number stands for one.
+#[cfg(not(all(windows, not(test))))]
+fn made(_window: &slint::Window) -> isize {
+    1
+}
+
+fn set_held(on: bool) {
+    HELD.with(|held| held.set(on));
+    #[cfg(all(windows, not(test)))]
+    if let Some(main) = MAIN.with(|kept| kept.borrow().as_ref().and_then(slint::Weak::upgrade)).and_then(|main| hwnd_of(main.window())) {
+        win::float::enable(main, !on);
+    }
+}
+
+/// Whether the main window is off now.
+#[cfg(test)]
+pub fn main_held() -> bool {
+    HELD.with(std::cell::Cell::get)
+}
+
+#[cfg(all(windows, not(test)))]
+fn pass_front(from: isize, to: isize) {
+    win::float::pass_front(from, to);
+}
+
+#[cfg(not(all(windows, not(test))))]
+fn pass_front(_from: isize, _to: isize) {}
+
+/// The main window came back to the front (the tray's 显示, a second launch): the dialog open over it takes the keys.
+pub fn raise_open() {
+    #[cfg(windows)]
+    if let Some(dialog) = open_now().into_iter().rfind(|&window| window != 0) {
+        win::float::bring_back(dialog);
+    }
 }
 
 thread_local! {
@@ -114,13 +232,15 @@ pub fn behind() -> Option<slint::Image> {
 }
 
 /// Shows a dialog laid over the main window (`place`), with the window dimmed behind its card, kept out of sight until
-/// it lies there drawn, as `opened` does.
-pub fn show_laid<C: ComponentHandle + 'static>(ui: &C) -> Result<(), PlatformError> {
+/// it lies there drawn, as `opened` does. `x` is what its × does, for Alt+F4; `close` closes it.
+pub fn show_laid<C: ComponentHandle + 'static>(ui: &C, x: impl Fn() + 'static) -> Result<(), PlatformError> {
+    shut_as_x(ui.window(), x);
     crate::modal::dim(ui, behind());
     out_of_sight(ui.window());
     show_or_reveal(ui)?;
     place(ui.window());
     into_sight(ui, None);
+    now_open(ui);
     Ok(())
 }
 
@@ -445,7 +565,8 @@ pub fn add_name(store: &Store, bus: &Bus, tag: &str, edit: Option<usize>) -> Res
         let name = held_ways.borrow().clone().unwrap_or_else(|| ui.get_name().to_string());
         (name, ticked_ways.borrow().clone(), ui.get_detail().to_string()) != before
     });
-    opened(ui, About::Name(edit))
+    let was = entry.map(|entry| entry.name.clone()).into_iter().collect();
+    opened(ui, bus, About::Name(edit)).map(|opened| Opened { was, ..opened })
 }
 
 /// The suggestions for `records`, or None when there are none (import at once).
@@ -500,7 +621,7 @@ pub fn suggest(bus: &Bus, records: Vec<Record>, found: Vec<TagSuggestion>) -> Re
     ui.on_back(send(bus, DialogAction::BackToPaste));
     ui.on_closed(send(bus, DialogAction::Closed));
     plain_ways(&ui, bus);
-    opened(ui, About::Suggest(records, found))
+    opened(ui, bus, About::Suggest(records, found))
 }
 
 /// The data crate's scenes as the dialogs hold them, and back.
@@ -551,11 +672,12 @@ pub fn guest(store: &Store, bus: &Bus, index: Option<usize>, me: bool) -> Result
     let ui = edit::guest(fields, bus.sender(UiEvent::GuestEdit))?;
     let weak = ui.as_weak();
     let natural = (ui.get_natural_width(), ui.get_natural_height());
-    with_frame(opened_natural(ui, if me { About::Me } else { About::Guest(index) }, natural), move |image| {
+    with_frame(opened_natural(ui, bus, if me { About::Me } else { About::Guest(index) }, natural), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
     })
+    .map(|opened| Opened { was: like.map(|like| like.name.clone()).into_iter().collect(), ..opened })
 }
 
 /// 添加组合 (None) or 编辑组合 (Some).
@@ -568,11 +690,12 @@ pub fn combo(store: &Store, bus: &Bus, index: Option<usize>) -> Result<Opened, P
     let ui = edit::combo_among(&people(store), held, &others, bus.sender(UiEvent::Combo))?;
     let weak = ui.as_weak();
     let natural = (ui.get_natural_width(), ui.get_natural_height());
-    with_frame(opened_natural(ui, About::Combo(index), natural), move |image| {
+    with_frame(opened_natural(ui, bus, About::Combo(index), natural), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
     })
+    .map(|opened| Opened { was: index.and_then(|index| store.combos.get(index)).map(|c| c.names.clone()).unwrap_or_default(), ..opened })
 }
 
 /// 场景管理 as the store has it for the 场景 `shown`: ♪ on every scene playing a
@@ -619,7 +742,7 @@ pub fn scenes(store: &Store, bus: &Bus, assets: &std::path::Path) -> Result<Open
     let ui = edit::scene_manager(&state, bus.sender(UiEvent::Scenes))?;
     let weak = ui.as_weak();
     let natural = (ui.get_natural_width(), ui.get_natural_height());
-    with_frame(opened_natural(ui, About::Scenes, natural), move |image| {
+    with_frame(opened_natural(ui, bus, About::Scenes, natural), move |image| {
         if let Some(ui) = weak.upgrade() {
             ui.set_frame(image);
         }
@@ -673,7 +796,7 @@ pub fn game_words(store: &Store, bus: &Bus) -> Result<Opened, PlatformError> {
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     plain_ways(&ui, bus);
-    opened(ui, About::GameWords)
+    opened(ui, bus, About::GameWords)
 }
 
 /// 显示 › ⓘ: the two modes in pictures.
@@ -684,7 +807,7 @@ pub fn display_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     plain_ways(&ui, bus);
-    opened(ui, About::Info)
+    opened(ui, bus, About::Info)
 }
 
 /// 直播模式 › ⓘ: a picture guide of one page, the same card as 显示's, laid over
@@ -696,7 +819,7 @@ pub fn stream_guide(bus: &Bus, dark: bool) -> Result<Opened, PlatformError> {
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     plain_ways(&ui, bus);
-    opened(ui, About::Info)
+    opened(ui, bus, About::Info)
 }
 
 /// 欢迎使用: shown once on a new PC, after 使用声明 and 环境测试; `how` is how a check starts
@@ -707,7 +830,7 @@ pub fn guide(bus: &Bus, how: &str) -> Result<Opened, PlatformError> {
     ui.on_start(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     plain_ways(&ui, bus);
-    opened(ui, About::Info)
+    opened(ui, bus, About::Info)
 }
 
 thread_local! {
@@ -736,7 +859,7 @@ pub fn flow_report(bus: &Bus, test: &data::diag::FlowTest) -> Result<Opened, Pla
     ui.on_done(send(bus, DialogAction::Closed));
     ui.on_closed(send(bus, DialogAction::Closed));
     plain_ways(&ui, bus);
-    opened(ui, About::Info)
+    opened(ui, bus, About::Info)
 }
 
 /// FlowReportDialog's headline, bars, facts (only with a cause or a name misread) and causes.

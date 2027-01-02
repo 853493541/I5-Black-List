@@ -94,12 +94,12 @@ fn on_the_stages_device_frames_are_copied_not_read_back() {
         let (frame, pixels) = shoot_into(shared.as_mut(), 1.5, painter.still_texture());
         assert!(pixels.is_none(), "{key}: nothing read back");
         painter.render(&gpu, &frame, &off.view);
-        let copied = off.read(&gpu);
+        let copied = off.read(&gpu).expect("the frame");
         let mut own = make_own(key, &stage).expect(key);
         let (frame, pixels) = shoot(&mut own, 1.5);
         painter.set_still_pixels(&gpu, &pixels.expect("pixels"));
         painter.render(&gpu, &frame, &off.view);
-        let read = off.read(&gpu);
+        let read = off.read(&gpu).expect("the frame");
         assert!(psnr(&copied, &read) > 60.0, "{key}: {:.1} dB", psnr(&copied, &read));
         assert!(copied.chunks(4).any(|p| p[3] > 0), "{key}: drawn");
     }
@@ -157,4 +157,27 @@ fn the_installed_folders_pictures_are_found() {
     std::fs::create_dir_all(&beside).unwrap();
     assert_eq!(super::assets_from(Some(&exe)), Some(beside), "assets beside the exe come first");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A driver update or reset, or a call the chip refuses: said by `check` and `read`, where wgpu alone panics.
+#[test]
+fn a_lost_or_failing_device_says_so_and_never_panics() {
+    use crate::paint::{Adapter, Offscreen, Painter};
+    let Ok(gpu) = Gpu::new(Adapter::Default) else { return };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let off = Offscreen::new(&gpu, 64, 36, format);
+    let painter = Painter::new(&gpu, 64, 36, format, None);
+    assert!(gpu.works() && off.read(&gpu).is_ok());
+    gpu.device.destroy();
+    painter.render(&gpu, &picture([64.0, 36.0]), &off.view);
+    assert!(off.read(&gpu).is_err());
+    assert!(!gpu.works(), "lost: a new one is needed");
+    assert_eq!(scenes::render::read(&gpu.device, &gpu.queue, &off.texture), vec![0; 64 * 36 * 4], "a clear frame");
+
+    // A picture of another device's (what the WARP fallback drew with until now) is refused.
+    let (one, other) = (Gpu::new(Adapter::Default).expect("again"), Gpu::new(Adapter::Default).expect("another"));
+    let (theirs, ours) = (Offscreen::new(&one, 64, 36, format), Painter::new(&other, 64, 36, format, None));
+    ours.render(&other, &picture([64.0, 36.0]), &theirs.view);
+    assert!(other.check().is_err(), "said, not a panic");
+    assert!(one.works());
 }

@@ -7,7 +7,7 @@ import { Palette, Tokens } from "../theme.slint";
 import { LineIcon } from "../kit/icons.slint";
 import { IconButton } from "../kit/buttons.slint";
 import { EmptyState } from "../kit/frames.slint";
-import { MenuItem, MenuCard } from "../list/parts.slint";
+import { MenuItem, MenuCard, RowKeys } from "../list/parts.slint";
 
 // A line of the left column: a day ("day") or one check's time under it ("time").
 export struct HistoryItem {
@@ -31,7 +31,7 @@ export struct HistorySeat {
     tone: string,
     // A seat on neither list: ♥ (加入嘉宾) and 🚫 (加入黑名单) under the pointer.
     adds: bool,
-    // Its right-click: 编辑 or 加入黑名单 / 加入嘉宾列表, then 复制名字; none for 未识别.
+    // Its right-click: 编辑 or 加入黑名单 / 加入嘉宾, then 复制名字; none for 未识别.
     menu: [string],
 }
 
@@ -275,8 +275,9 @@ export component HistoryPage inherits Rectangle {
                 return reject;
             }
             key-row = HistoryData.next-row(key-row, 0);
-            if event.text == Key.UpArrow || event.text == Key.DownArrow {
-                key-row = HistoryData.next-row(key-row, event.text == Key.UpArrow ? -1 : 1);
+            let by = RowKeys.step(event.text, floor((root.height - 13px) / 32px), HistoryData.items.length);
+            if by != 0 {
+                key-row = HistoryData.next-row(key-row, by);
                 if HistoryData.items[key-row].kind == "time" {
                     HistoryData.picked-scan(HistoryData.items[key-row].scan);
                 }
@@ -295,7 +296,7 @@ export component HistoryPage inherits Rectangle {
         }
     }
 
-    if !HistoryData.empty: Flickable {
+    if !HistoryData.empty: days := Flickable {
         x: 0px;
         y: 13px;
         width: 168px;
@@ -307,6 +308,15 @@ export component HistoryPage inherits Rectangle {
             for item[row] in HistoryData.items: Rectangle {
                 height: item.kind == "time" && !item.open ? 0px : 30px;
                 visible: item.kind == "day" || item.open;
+                // The line the keys are on stays in view.
+                property <bool> current: key-row == row;
+                changed current => {
+                    if self.current && self.y + days.content-y < 0 {
+                        days.content-y = -self.y;
+                    } else if self.current && self.y + self.height + days.content-y > days.height {
+                        days.content-y = days.height - self.y - self.height;
+                    }
+                }
                 if item.kind == "day": DayRow {
                     item: item;
                     p: p;
@@ -376,6 +386,11 @@ export component HistoryPage inherits Rectangle {
                     HistoryData.seat-clicked(key-seat);
                     return accept;
                 }
+                // A page is all six rows; Home and End are the first seat and the last.
+                if event.text == Key.PageUp { key-seat = mod(key-seat, 2); return accept; }
+                if event.text == Key.PageDown { key-seat += 2 * floor((HistoryData.seats.length - 1 - key-seat) / 2); return accept; }
+                if event.text == Key.Home { key-seat = 0; return accept; }
+                if event.text == Key.End { key-seat = HistoryData.seats.length - 1; return accept; }
                 if event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.UpArrow
                     || event.text == Key.DownArrow {
                     // Left and right stay in the row (a table's cells).

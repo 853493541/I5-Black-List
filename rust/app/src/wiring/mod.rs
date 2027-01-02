@@ -19,6 +19,7 @@ pub mod records;
 pub mod runner;
 pub mod scene_feed;
 pub mod scene_music;
+pub mod scene_timer;
 pub mod scenes;
 pub mod startup;
 pub mod stubs;

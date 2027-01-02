@@ -62,9 +62,9 @@ impl Status {
     pub fn words(self) -> &'static str {
         match self {
             Status::Ok => "✓ 已连上直播姬",
-            Status::Missing => "直播姬场景里还没有「直播画面」",
-            Status::Hidden => "「直播画面」被隐藏了，显示后切换一次直播姬场景",
-            Status::Behind => "「直播画面」被游戏挡住了，置顶后切换一次直播姬场景",
+            Status::Missing => "直播姬里还没加「直播画面」",
+            Status::Hidden => "「直播画面」被隐藏了，让它显示，再切换一次直播姬场景",
+            Status::Behind => "「直播画面」要放在游戏上面，拖上去，再切换一次直播姬场景",
             Status::Closed => "直播姬没有打开",
         }
     }

@@ -3,6 +3,7 @@
 
 import { Palette } from "../theme.slint";
 import { Icon } from "../kit.slint";
+import { TextMenu } from "../list/parts.slint";
 
 // Tab reaches a header control and Space or Enter presses it; its ring shows only when the
 // keyboard brought the focus, as _KeyboardRing's, so a click never leaves one behind. Clicks keep the focus where it is.
@@ -247,6 +248,17 @@ export component ProfileChip inherits Rectangle {
         border-color: p.accent-line;
         background: p.surface;
     }
+    menu := TextMenu {
+        p: p;
+        enabled: editing;
+        filled: box.text != "";
+        selected: box.has-selection;
+        grab => { if !box.has-focus { box.focus(); } }
+        cut => { box.cut(); }
+        copy => { box.copy(); }
+        paste => { box.paste(); }
+        pick-all => { box.select-all(); }
+    }
     box := TextInput {
         visible: editing;
         x: 10px;
@@ -261,6 +273,6 @@ export component ProfileChip inherits Rectangle {
             if event.text == Key.Escape { editing = false; return accept; }
             reject
         }
-        changed has-focus => { if !self.has-focus && editing { editing = false; renamed(self.text); } }
+        changed has-focus => { if !self.has-focus && editing && !menu.open { editing = false; renamed(self.text); } }
     }
 }

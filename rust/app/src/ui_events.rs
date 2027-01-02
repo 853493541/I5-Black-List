@@ -94,7 +94,7 @@ pub enum Yes {
 
 /// The question before 完整模式 is first used (heading, body, confirm, cancel).
 pub const FULL_CONSENT: (&str, &str, &str, &str) =
-    ("开启完整模式", "提醒和场景直接显示在游戏窗口，可能被游戏当成异常。", "开启完整模式", "保持基础模式");
+    ("开启完整模式", "提醒和场景会直接显示在游戏上，可能被游戏判定为异常。", "开启完整模式", "保持基础模式");
 
 impl Yes {
     /// Whether the yes button is red: the questions that throw something away.

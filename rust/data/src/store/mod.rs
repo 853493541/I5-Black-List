@@ -13,6 +13,7 @@ pub mod settings;
 pub mod share;
 pub mod sounds;
 pub mod text;
+mod unsaved;
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, Utc};
 pub use ops::TagRename;
@@ -20,9 +21,11 @@ use scans::Scan;
 use serde::Serialize;
 use settings::Settings;
 use sounds::Scenes;
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use unsaved::{File, Unsaved};
 
 /// A 黑名单 entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -88,6 +91,8 @@ pub struct Store {
     pub load_warning: String,
     /// Files not read at open and still there (another program held them): not saved over until the next open.
     unread: HashSet<PathBuf>,
+    /// Changes in memory that did not reach the disk yet, tried again (unsaved.rs).
+    unsaved: RefCell<Unsaved>,
 }
 
 impl Store {
@@ -112,50 +117,26 @@ impl Store {
         !self.settings.welcomed
     }
 
+    // The saves below never return an error: what cannot be written stays in memory and is tried again, and the player is
+    // told (watch_unsaved). A change must not stop halfway because a file was held.
+
     pub fn save_likes(&self) -> io::Result<()> {
-        #[derive(Serialize)]
-        struct Saved<'a> {
-            likes: &'a [Like],
-            combos: &'a [Combo],
-            me: &'a Scenes,
-        }
-        self.save_list(&self.likes_path(), &Saved { likes: &self.likes, combos: &self.combos, me: &self.me })
+        self.save(File::Likes);
+        Ok(())
     }
 
     pub fn save_entries(&self) -> io::Result<()> {
-        #[derive(Serialize)]
-        struct Saved<'a> {
-            entries: &'a [Entry],
-        }
-        self.save_list(&self.blacklist_path(), &Saved { entries: &self.entries })
-    }
-
-    /// A list, after a copy of it as it was before today's first change.
-    fn save_list(&self, path: &Path, saved: &impl Serialize) -> io::Result<()> {
-        if self.unread.contains(path) {
-            return Ok(());
-        }
-        files::daily_backup(path, self.clock.naive());
-        files::atomic_write(path, saved)
+        self.save(File::Blacklist);
+        Ok(())
     }
 
     pub fn save_settings(&self) -> io::Result<()> {
-        let path = self.settings_path();
-        if self.unread.contains(&path) {
-            return Ok(());
-        }
-        files::atomic_write(&path, &self.settings)
+        self.save(File::Settings);
+        Ok(())
     }
 
-    /// Never fails: 记录 are the least of the files, and one that cannot be saved must not cost a check its marks.
-    /// False when the file could not be written (a file left unread on purpose is no failure).
+    /// False when the file could not be written now (a file left unread on purpose is no failure).
     pub fn save_scans(&self) -> bool {
-        #[derive(Serialize)]
-        struct Saved<'a> {
-            scans: &'a [Scan],
-        }
-        let path = self.history_path();
-        let scans = &self.scans[..self.scans.len().min(scans::MAX_SCANS)];
-        self.unread.contains(&path) || files::atomic_write(&path, &Saved { scans }).is_ok()
+        self.save(File::History)
     }
 }

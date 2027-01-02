@@ -108,5 +108,5 @@ fn a_key_taken_in_the_box_follows_the_python_rules() {
     assert_eq!(take_key(Some("1"), &[Ctrl, Alt], ""), Err("最多两个键，比如 Alt+1"));
     assert_eq!(take_key(Some("Q"), &[Shift], ""), Err("加上 Ctrl 或 Alt，比如 Alt+1"));
     assert_eq!(take_key(Some("C"), &[Ctrl], ""), Err("这是常用的键，换一个"));
-    assert_eq!(take_key(Some("F12"), &[Alt], "Alt+F12"), Err("场景已在用这个键，换一个"));
+    assert_eq!(take_key(Some("F12"), &[Alt], "Alt+F12"), Err("这个键已经给场景用了，换一个"));
 }

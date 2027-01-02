@@ -8,7 +8,7 @@
 //! | action | what the app does |
 //! |---|---|
 //! | `ManageScenes` | opens 场景管理 (ui-guest-edit) |
-//! | `AddGuest` | opens 添加嘉宾; on 添加: store.add_like, toast 「名字」加进嘉宾了 with 撤销 |
+//! | `AddGuest` | opens 添加嘉宾; on 添加: store.add_like, toast 已加入嘉宾「名字」 with 撤销 |
 //! | `AddCombo` | opens 添加组合; on 添加: store.set_combos(combos + new) |
 //! | `Say(text)` | a toast (TOO_FEW when 添加组合 is asked for with fewer than two 嘉宾) |
 //! | `EditGuest(i)` / `EditCombo(n)` / `EditMe` | opens 编辑嘉宾 / 编辑组合 / 我的场景 on that one |

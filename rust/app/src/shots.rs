@@ -11,10 +11,11 @@ use std::path::Path;
 use std::rc::Rc;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, WindowAdapter, WindowEvent};
+use slint::platform::{Clipboard, Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalSize, PhysicalSize, Rgb8Pixel};
 
 thread_local! {
+    static CLIPBOARD: RefCell<String> = const { RefCell::new(String::new()) };
     static NEWEST: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
 }
 
@@ -25,6 +26,16 @@ impl Platform for Headless {
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         NEWEST.with(|slot| *slot.borrow_mut() = Some(window.clone()));
         Ok(window)
+    }
+
+    fn set_clipboard_text(&self, text: &str, clipboard: Clipboard) {
+        if matches!(clipboard, Clipboard::DefaultClipboard) {
+            CLIPBOARD.with(|slot| *slot.borrow_mut() = text.into());
+        }
+    }
+
+    fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
+        matches!(clipboard, Clipboard::DefaultClipboard).then(|| CLIPBOARD.with(|slot| slot.borrow().clone()))
     }
 }
 
@@ -39,6 +50,17 @@ pub fn init() {
 /// The window of the component made last on this thread.
 pub fn newest() -> Rc<MinimalSoftwareWindow> {
     NEWEST.with(|slot| slot.borrow().clone()).expect("a component was made after shots::init")
+}
+
+/// What the headless clipboard holds, and putting words there (each thread its own; Windows' is not touched).
+#[cfg(test)]
+pub fn clipboard() -> String {
+    CLIPBOARD.with(|slot| slot.borrow().clone())
+}
+
+#[cfg(test)]
+pub fn set_clipboard(text: &str) {
+    CLIPBOARD.with(|slot| *slot.borrow_mut() = text.into());
 }
 
 /// A drawn window: physical pixels, RGB.

@@ -8,6 +8,7 @@
 import { Palette, Theme, Tokens, Motion } from "../theme.slint";
 import { LineIcon } from "icons.slint";
 import { IconButton } from "buttons.slint";
+import { TextMenu } from "../list/parts.slint";
 
 export component TextField inherits Rectangle {
     in-out property <string> text <=> input.text;
@@ -25,7 +26,17 @@ export component TextField inherits Rectangle {
     border-color: !enabled ? p.border : input.has-focus ? p.accent : hover.has-hover ? p.accent-line : p.field-line;
     background: enabled ? p.surface : p.surface-alt;
     animate border-color { duration: Motion.hover; easing: cubic-bezier(0.33, 1, 0.68, 1); }
-    hover := TouchArea { mouse-cursor: MouseCursor.text; }
+    hover := TextMenu {
+        p: p;
+        enabled: root.enabled;
+        filled: input.text != "";
+        selected: input.has-selection;
+        grab => { if !input.has-focus { input.focus(); } }
+        cut => { input.cut(); }
+        copy => { input.copy(); }
+        paste => { input.paste(); }
+        pick-all => { input.select-all(); }
+    }
     if input.text == "": Text {
         x: 10px + lead;
         width: parent.width - 20px - lead - trail;

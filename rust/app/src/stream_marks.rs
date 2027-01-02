@@ -300,7 +300,7 @@ impl WithStream {
         // As big as on the game's screen: at 150 % the marks there are drawn half as big again.
         let ratio = screen_ratio(MirrorRect::new(game.x, game.y, game.w, game.h));
         let style = overlay::Style { look: &self.look, face: self.face.as_ref(), at, ratio };
-        // Never the 黑名单 names: viewers see 玩家一, 玩家二 and the tags on the card, or no card (设置 › 直播画面 不显示).
+        // Never the 黑名单 names: viewers see 玩家一, 玩家二 and the tags on the card, or no card (设置 › 直播黑名单 不显示).
         let card_off = self.store.borrow().settings.stream_card_off;
         let left_out: &[&str] = if card_off { &["hit_card"] } else { &[] };
         let frame = overlay::render_without(&for_viewers(result), extras, ltrb(game), &style, left_out);
@@ -584,8 +584,8 @@ impl Overlay for WithStream {
         self.screen.checking(button, target);
         self.checking_mirror();
     }
-    fn follow(&mut self) {
-        self.screen.follow();
+    fn follow(&mut self) -> app::wiring::stubs::Followed {
+        self.screen.follow()
     }
     fn show(&mut self, game_rect: Rect, result: &CheckResult, look: Look, target: Target) {
         if target == Target::Screen {
@@ -875,7 +875,7 @@ mod tests {
         // The marks' picture, not the glow round the whole screen.
         let width = |stream: &WithStream| marks(stream).iter().map(|mark| mark.width).fold(f32::MAX, f32::min);
         let with_card = width(&stream);
-        // 设置 › 直播画面 不显示: v1.0.1's way, the ring alone.
+        // 设置 › 直播黑名单 不显示: v1.0.1's way, the ring alone.
         stream.store.borrow_mut().settings.stream_card_off = true;
         stream.show(button, &hit_lobby(true), Look::Hit, Target::Stream);
         let ring_only = width(&stream);

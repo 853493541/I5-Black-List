@@ -82,7 +82,7 @@ fn a_file_that_is_no_list_is_set_aside_whole() {
     for saved in odd {
         let work = tempfile::tempdir().unwrap();
         let store = open(work.path(), "blacklist.json", &saved);
-        assert_eq!(store.load_warning, "黑名单文件坏了，已备份，先用空名单", "{saved}");
+        assert_eq!(store.load_warning, "黑名单文件坏了，已备份", "{saved}");
         assert!(store.entries.is_empty());
         let kept = std::fs::read_dir(work.path()).unwrap().filter_map(|e| e.ok()?.file_name().into_string().ok()).find(|n| n.contains("unreadable"));
         assert_eq!(std::fs::read(work.path().join(kept.unwrap())).unwrap(), serde_json::to_vec(&saved).unwrap());

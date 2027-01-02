@@ -2,7 +2,7 @@
 //! marks, the corner message, the 嘉宾 scene and its music. A state machine with time passed in, so it is tested
 //! with fakes; the runner does the jobs it asks for on a worker thread and hands back what they found.
 
-use super::stubs::{CheckError, CheckResult, Look, Rect, Notice, NoticeKind, Overlay, Player, ScenePlayer, Stage, Target};
+use super::stubs::{CheckError, CheckResult, Followed, Look, Rect, Notice, NoticeKind, Overlay, Player, ScenePlayer, Stage, Target};
 use super::watch::LobbyWatch;
 use data::store::scans::Recorded;
 
@@ -13,13 +13,22 @@ pub enum Job {
     Check,
     /// Copy the top band and look for 推演成功.
     Glance,
+    /// The same on the screen of this game only, whose marks are up.
+    GlanceOn(Rect),
 }
+
+/// What a player can do when Windows gives only a black picture of the game (exclusive full screen).
+pub const BLACK: &str = "截到的画面是黑的，把游戏改成窗口或无边框模式再试";
+/// How long 自动检查 sees black before it says so: a game's loading screen is black for a moment too.
+const BLACK_S: f64 = 5.0;
 
 /// What a job brought back.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Done {
     Checked(Result<CheckResult, CheckError>),
     Glanced(Result<bool, CheckError>),
+    /// No 推演成功, and the screen in use is black in the copy.
+    GlancedBlack,
 }
 
 /// The 设置 the flow reads: 方式, 显示, 直播模式, and whether 使用声明 was agreed to.
@@ -81,7 +90,7 @@ pub enum Status {
     Shown(Look),
 }
 
-/// What went wrong, for the header pill: 识别还没准备好, 读不到屏幕 or 检查失败, with the plain reason
+/// What went wrong, for the header pill: 识别还没准备好, 截屏失败 or 检查失败, with the plain reason
 /// as its tip. It stays until a glance or a check works again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
@@ -93,19 +102,19 @@ pub struct Problem {
 
 impl Problem {
     pub fn of(error: &CheckError) -> Problem {
-        // 识别还没准备好 and 读不到屏幕 name their step already; 检查失败 says which.
+        // 识别还没准备好 and 截屏失败 name their step already; 检查失败 says which.
         let label = if error.step == "unzip" {
             error.message.clone()
         } else if error.models {
             "识别还没准备好".to_string()
         } else if error.capture {
-            "读不到屏幕".to_string()
+            "截屏失败".to_string()
         } else {
             match error.step {
-                "read" => "检查失败：读名字",
+                "read" => "检查失败：没读出名字",
                 "crash" => "检查失败：程序出错",
                 "worker" => "检查失败：没能开始",
-                "record write" => "检查失败：记录没存上",
+                "record write" => "已检查，记录没存上",
                 _ => "检查失败",
             }
             .to_string()
@@ -159,6 +168,11 @@ pub struct Flow {
     pub(super) quick_until: Option<f64>,
     /// Whether a Direct3D game holds the screen in exclusive full screen.
     pub exclusive_fullscreen: fn() -> bool,
+    /// The program in front, by its process number.
+    pub front_program: fn() -> u32,
+    /// Since when every glance was black, and the programs in front as 自动检查 said so: once per start of the game.
+    black_since: Option<f64>,
+    black_told: Vec<u32>,
     /// The music of a scene still being made, started once it shows.
     tune_waiting: Option<String>,
     /// The music's turn as that music was asked for: moved on, ▶ on 场景管理 took the music meanwhile.
@@ -201,6 +215,9 @@ impl Flow {
             last_frame: None,
             quick_until: None,
             exclusive_fullscreen: pipeline::game_area::exclusive_fullscreen,
+            front_program: pipeline::game_area::front_program,
+            black_since: None,
+            black_told: Vec::new(),
             tune_waiting: None,
             tune_turn: None,
             tune_greets: false,
@@ -336,13 +353,51 @@ impl Flow {
             self.quick_over(now);
         }
         if self.panel_shown {
-            self.ports.overlay.follow();
+            self.follow(now);
         }
         if !self.watching() || now < self.glance_pause_until || self.ports.scenes.covers_screen() || self.busy {
             return None;
         }
         self.busy = true;
-        Some(Job::Glance)
+        Some(match self.last_game.filter(|_| self.panel_shown) {
+            Some((game, _)) => Job::GlanceOn(game),
+            None => Job::Glance,
+        })
+    }
+
+    /// The marks and the glance go with the game's window. Resized, the old places are wrong: the marks are away until
+    /// the next check, which 自动检查 makes once the window had a moment.
+    fn follow(&mut self, now: f64) {
+        match self.ports.overlay.follow() {
+            Followed::Stayed => {}
+            Followed::Moved(dx, dy) => {
+                let moved = |rect: Rect| Rect { x: rect.x + dx, y: rect.y + dy, ..rect };
+                self.last_game = self.last_game.map(|(game, button)| (moved(game), moved(button)));
+                self.last_frame = self.last_frame.map(moved);
+            }
+            Followed::Resized => {
+                self.say("The game's window was resized: its marks are away until the next check.");
+                self.ports.overlay.hide();
+                if self.mode.auto {
+                    self.watch.retry_after(now);
+                }
+            }
+        }
+    }
+
+    /// 自动检查 cannot see the game: said once the copy stayed black, and once per start of the game.
+    fn glanced_black(&mut self, now: f64) {
+        let since = *self.black_since.get_or_insert(now);
+        if !self.mode.auto || self.panel_shown || now - since < BLACK_S {
+            return;
+        }
+        let program = (self.front_program)();
+        if !self.black_told.contains(&program) {
+            self.black_told.push(program);
+            self.say("Auto check: the copy of the screen is black.");
+            self.ports.notice.pressed();
+            self.show_notice(NoticeKind::Failed(BLACK.into()));
+        }
     }
 
     /// A check may start: not before 使用声明, nor while a check or a glance runs.
@@ -375,7 +430,14 @@ impl Flow {
     pub fn done(&mut self, done: Done, now: f64) -> Option<Job> {
         self.busy = false;
         match done {
-            Done::Glanced(seen) => self.glanced(seen, now),
+            Done::Glanced(seen) => {
+                self.black_since = None;
+                self.glanced(seen, now)
+            }
+            Done::GlancedBlack => {
+                self.glanced_black(now);
+                self.glanced(Ok(false), now)
+            }
             Done::Checked(found) => self.checked(found, now),
         }
     }
@@ -480,7 +542,9 @@ impl Flow {
                 self.watch.retry_after(now);
             }
             self.hide_marks();
-            if manual {
+            if manual && (result.message == BLACK || (self.exclusive_fullscreen)()) {
+                self.show_notice(NoticeKind::Failed(BLACK.into()));
+            } else if manual {
                 self.show_notice(NoticeKind::Missing);
             } else if self.notice_checking {
                 self.hide_notice();

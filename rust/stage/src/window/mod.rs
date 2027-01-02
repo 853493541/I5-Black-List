@@ -249,14 +249,14 @@ impl Overlay {
     }
 
     /// The frame as read_back gives it, in GDI's BGRA order (to compare with `capture`).
-    pub fn read_back_bgra(&self, gpu: &Gpu, frame: &Frame) -> Vec<u8> {
-        let mut px = self.read_back(gpu, frame);
+    pub fn read_back_bgra(&self, gpu: &Gpu, frame: &Frame) -> Result<Vec<u8>, String> {
+        let mut px = self.read_back(gpu, frame)?;
         if let Target::Composition(c) = &self.target {
             if c.format == wgpu::TextureFormat::Rgba8Unorm {
                 crate::seen::swap_red_blue(&mut px);
             }
         }
-        px
+        Ok(px)
     }
 
     pub fn hide(&self) {
@@ -273,10 +273,10 @@ impl Overlay {
 
     /// The last frame's premultiplied BGRA bytes, where this path keeps them (Layered: always;
     /// Composition: drawn again offscreen in the swap chain's format).
-    pub fn read_back(&self, gpu: &Gpu, frame: &Frame) -> Vec<u8> {
+    pub fn read_back(&self, gpu: &Gpu, frame: &Frame) -> Result<Vec<u8>, String> {
         match &self.target {
             Target::Composition(c) => c.read_back(gpu, &self.painter, frame, self.area),
-            Target::Layered(l) => l.last().to_vec(),
+            Target::Layered(l) => Ok(l.last().to_vec()),
         }
     }
 }

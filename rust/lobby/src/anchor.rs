@@ -151,8 +151,8 @@ pub fn ready_strip(anchor: &Anchor) -> Option<Rect> {
     ])
 }
 
-const NOT_FOUND: &str = "没找到「推演成功」大厅";
-const NOT_WHOLE: &str = "没找到「推演成功」大厅，请用完整的大厅截图";
+const NOT_FOUND: &str = "没有找到「推演成功」大厅";
+const NOT_WHOLE: &str = "没有找到「推演成功」大厅，画面里要有整个大厅";
 
 /// Require 推演成功, 模仿者狂欢（12人狂欢）, and 倒计时 <seconds> 秒, stacked in that order.
 pub fn find_anchor(lines: &[OcrLine], image_width: i64, image_height: i64) -> Anchor {

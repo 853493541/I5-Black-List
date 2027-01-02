@@ -96,6 +96,13 @@ pub struct MainUi {
     setup: RefCell<Option<(crate::SetupWindow, crate::settings::setup::SetupModel)>>,
     /// 场景管理's 配乐: its ▶s, 上传 and 选择片段.
     sound: scene_music::SceneSound,
+    /// The name on the 黑名单 that the 编辑 being saved opened on (移到黑名单 may ask in between).
+    edited: RefCell<String>,
+    /// 清空数据 was done: 使用声明 is asked again on the next turn.
+    ask_again: std::cell::Cell<bool>,
+    /// The day the pages were last drawn on and their words for the time passed, and whether to look at them again.
+    time_said: RefCell<(chrono::NaiveDate, Vec<(String, String)>)>,
+    time_due: std::cell::Cell<bool>,
 }
 
 /// 有更新, 发现新版本 and 检查更新 as the runner has them.
@@ -187,6 +194,10 @@ impl MainUi {
             notes: RefCell::default(),
             setup: RefCell::default(),
             sound: scene_music::SceneSound::new(assets),
+            edited: RefCell::default(),
+            ask_again: std::cell::Cell::new(false),
+            time_said: RefCell::default(),
+            time_due: std::cell::Cell::new(false),
         };
         ui.sound.key_held.set(!scene_key_note.is_empty());
         *ui.sound.key_note.borrow_mut() = scene_key_note;
@@ -196,7 +207,12 @@ impl MainUi {
 
     /// Every page from the store as it is now.
     pub fn refresh(&self) {
+        self.refresh_at(now());
+    }
+
+    fn refresh_at(&self, now: DateTime<FixedOffset>) {
         let store = self.store.borrow();
+        *self.time_said.borrow_mut() = (now.date_naive(), history::time_words(&store, now));
         let mut model = ShellModel::from_settings(&store.settings);
         model.dark = store.settings.appearance.is_dark(|| self.system_dark.get());
         model.version = self.version.clone();
@@ -210,9 +226,9 @@ impl MainUi {
         model.show_warming(self.warming.get());
         model.show_problem(self.problem.borrow().as_ref());
         model.stream = crate::shell::stream_state(model.stream_on, self.livehime.borrow().as_ref());
-        history::fill(&self.window, &store, &self.history.borrow(), now());
+        history::fill(&self.window, &store, &self.history.borrow(), now);
         self.list.refresh(&self.window, &store);
-        self.guests.show(&self.window, &lists(&store), now());
+        self.guests.show(&self.window, &lists(&store), now);
         let update = self.update.borrow();
         model.has_update = update.offered.is_some() && !update.updating;
         if let Some(release) = &update.offered {
@@ -229,6 +245,28 @@ impl MainUi {
         state.update_waiting = update.offered.is_some() && !update.updating;
         crate::settings::model::show_settings_main(&self.window, &state);
         self.paint_dialogs();
+    }
+
+    /// 今天 / 昨天 and 5分钟前 kept right: looked at when the day changes and when the window comes to the front
+    /// (`returned`), and drawn again only when one of them reads otherwise now. Called each turn.
+    pub fn time_passed(&self, returned: bool) {
+        self.time_passed_at(returned, crate::shortcuts::mouse_down(), now());
+    }
+
+    fn time_passed_at(&self, returned: bool, mouse_down: bool, now: DateTime<FixedOffset>) {
+        if returned || self.time_said.borrow().0 != now.date_naive() {
+            self.time_due.set(true);
+        }
+        // The click that brought the window to the front ends first.
+        if mouse_down || !self.time_due.replace(false) {
+            return;
+        }
+        let words = history::time_words(&self.store.borrow(), now);
+        if self.time_said.borrow().1 != words {
+            self.refresh_at(now);
+        } else {
+            self.time_said.borrow_mut().0 = now.date_naive();
+        }
     }
 
     /// Every dialog open now as 深色 or 浅色 as the main window.
@@ -320,14 +358,14 @@ impl MainUi {
         card.on_answered(move |yes| {
             bus.send(UiEvent::Shell(ShellAction::AnswerDisclaimer(yes)));
             if let Some(card) = weak.upgrade() {
-                let _ = card.hide();
+                ui_dialogs::close(&card);
             }
         });
         let (bus, weak) = (self.bus.clone(), card.as_weak());
         card.on_closed(move || {
             bus.send(UiEvent::Shell(ShellAction::AnswerDisclaimer(false)));
             if let Some(card) = weak.upgrade() {
-                let _ = card.hide();
+                ui_dialogs::close(&card);
             }
         });
         // Esc and a click outside decline, as × does (不同意).
@@ -335,7 +373,8 @@ impl MainUi {
         crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
         ui_dialogs::set_host(self.window.window());
         crate::modal::paint(&card, self.window.get_dark());
-        if ui_dialogs::show_laid(&card).is_ok() {
+        let weak = card.as_weak();
+        if ui_dialogs::show_laid(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }).is_ok() {
             self.keep_dialog(Box::new(card));
         }
         true
@@ -348,7 +387,7 @@ impl MainUi {
         let mut shown = self.setup.borrow_mut();
         if model.state == State::Idle {
             if let Some((card, _)) = shown.take() {
-                let _ = card.hide();
+                ui_dialogs::close(&card);
             }
             return;
         }
@@ -364,7 +403,14 @@ impl MainUi {
             card.on_dismiss(move || bus.send(UiEvent::Settings(crate::settings::Action::CloseEnvironmentTest)));
             crate::settings::model::show_setup(&card, model);
             ui_dialogs::set_host(self.window.window());
-            if ui_dialogs::show_laid(&card).is_err() {
+            // The card's 关闭 is there only once the test failed: until then Alt+F4 does nothing.
+            let weak = card.as_weak();
+            let shut = move || {
+                if let Some(card) = weak.upgrade().filter(|card| card.get_state() == "failed") {
+                    card.invoke_dismiss();
+                }
+            };
+            if ui_dialogs::show_laid(&card, shut).is_err() {
                 return;
             }
             *shown = Some((card, model.clone()));
@@ -598,7 +644,7 @@ impl MainUi {
         true
     }
 
-    /// A toast at the foot of 设置 that goes after a few seconds: 已存到桌面：…, 开机启动没设上.
+    /// A toast at the foot of 设置 that goes after a few seconds: 已存到桌面：…, 开机启动没设置成功.
     pub fn say_settings(&self, text: &str) {
         self.settings_toast_for(text, false);
     }
@@ -762,8 +808,14 @@ impl MainUi {
     /// Drains what the player did: the store-side part is done here and the dialogs opened; what is left (the
     /// header's and 检查's actions, the app-side settings, sounds, the update) goes back to the runner.
     pub fn pump(&self) -> Vec<UiEvent> {
+        ui_dialogs::hold_main();
+        // Without a yes to 使用声明 no check starts, so it is not left for the next start of the app.
+        if self.ask_again.take() {
+            self.ask_disclaimer();
+        }
         self.scenes_tick();
         self.follow_system();
+        self.watch_saves();
         let mut events = self.bus.drain();
         let mut changed = false;
         let listed = {
@@ -823,6 +875,15 @@ impl MainUi {
         left
     }
 
+    /// A change that did not reach the disk: tried again, and said once when it still does not go.
+    fn watch_saves(&self) {
+        let failed = self.store.borrow().watch_unsaved(std::time::Instant::now());
+        if let Some(line) = failed {
+            self.notes.borrow_mut().push(line);
+            self.say("没存上，稍后会再试");
+        }
+    }
+
     /// The store's part of an event: Some(changed) when done here, None for the runner.
     fn apply(&self, event: &UiEvent) -> Option<bool> {
         if let UiEvent::SaveMoved(save) = event {
@@ -837,6 +898,10 @@ impl MainUi {
             return Some(self.seat_act(action));
         }
         let mut store = self.store.borrow_mut();
+        if *event == UiEvent::Settings(crate::settings::Action::Reset) {
+            // Before the reset is saved: a disk that refuses it leaves the app without a yes all the same.
+            self.ask_again.set(true);
+        }
         match event {
             UiEvent::History(HistoryAction::Pick(scan)) => self.history.borrow_mut().picked = *scan,
             UiEvent::History(HistoryAction::ToggleDay(day)) => {
@@ -866,9 +931,15 @@ impl MainUi {
                     _ => {}
                 }
             }
-            UiEvent::Settings(action) => match crate::settings::apply(&mut store, action.clone()).ok()? {
-                crate::settings::Applied::Saved => {}
-                crate::settings::Applied::ForApp(crate::settings::Action::Reset) => {
+            UiEvent::Settings(action) => match crate::settings::apply(&mut store, action.clone()) {
+                Err(error) => {
+                    // Only 清空数据 fails: the store put everything back, and the runner's side is not done.
+                    self.notes.borrow_mut().push(format!("清空数据: not done, everything kept: {error}"));
+                    self.say_settings("清空失败，数据都还在，再试一次");
+                    return Some(true);
+                }
+                Ok(crate::settings::Applied::Saved) => {}
+                Ok(crate::settings::Applied::ForApp(crate::settings::Action::Reset)) => {
                     // 清空数据: the store is new; nothing older can be put back. The runner does the app's side.
                     self.undo.borrow_mut().drop_it();
                     // Nor can a toast's 撤销 from just before: a 嘉宾 one would put the old 黑名单 back whole.
@@ -891,7 +962,7 @@ impl MainUi {
                     return None;
                 }
                 // 静音 / 播放 reach the runner's player too (it redraws the pages after).
-                crate::settings::Applied::SavedForApp(_) | crate::settings::Applied::ForApp(_) => return None,
+                Ok(crate::settings::Applied::SavedForApp(_) | crate::settings::Applied::ForApp(_)) => return None,
             },
             UiEvent::Shell(ShellAction::RenamePlayer(name)) => {
                 store.settings.player_name = crate::shell::stored_player_name(name);
@@ -961,7 +1032,7 @@ impl MainUi {
             Dialog::Confirm { heading, body, confirm, yes } => (|| {
                 let ask = ConfirmDialog::new()?;
                 ask.set_heading(heading.into());
-                ask.set_body(body.into());
+                ask.set_body(crate::dialogs::models::ask_lines(&body).into());
                 ask.set_confirm(confirm.into());
                 ask.set_danger(yes.danger());
                 if yes == Yes::FullMode {
@@ -976,19 +1047,20 @@ impl MainUi {
                         bus.send(event);
                     }
                     if let Some(ask) = weak.upgrade() {
-                        let _ = ask.hide();
+                        ui_dialogs::close(&ask);
                     }
                 });
                 let weak = ask.as_weak();
                 ask.on_closed(move || {
                     if let Some(ask) = weak.upgrade() {
-                        let _ = ask.hide();
+                        ui_dialogs::close(&ask);
                     }
                 });
                 // Esc and a click outside: as ×, the safe choice.
                 let weak = ask.as_weak();
                 crate::modal::ways_out(&ask, move || if let Some(ask) = weak.upgrade() { ask.invoke_closed() }, || false);
-                ui_dialogs::show_laid(&ask)?;
+                let weak = ask.as_weak();
+                ui_dialogs::show_laid(&ask, move || if let Some(ask) = weak.upgrade() { ask.invoke_closed() })?;
                 Ok(Box::new(ask) as Box<dyn std::any::Any>)
             })(),
             Dialog::Disclaimer => (|| {
@@ -998,18 +1070,19 @@ impl MainUi {
                 let answered = card.as_weak();
                 card.on_answered(move |_| {
                     if let Some(card) = answered.upgrade() {
-                        let _ = card.hide();
+                        ui_dialogs::close(&card);
                     }
                 });
                 let weak = card.as_weak();
                 card.on_closed(move || {
                     if let Some(card) = weak.upgrade() {
-                        let _ = card.hide();
+                        ui_dialogs::close(&card);
                     }
                 });
                 let weak = card.as_weak();
                 crate::modal::ways_out(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() }, || false);
-                ui_dialogs::show_laid(&card)?;
+                let weak = card.as_weak();
+                ui_dialogs::show_laid(&card, move || if let Some(card) = weak.upgrade() { card.invoke_closed() })?;
                 Ok(Box::new(card) as Box<dyn std::any::Any>)
             })(),
             other => {
@@ -1092,6 +1165,11 @@ impl MainUi {
         self.current.borrow().as_ref().map(|opened| opened.about.clone())
     }
 
+    /// Whom the open dialog edits, by the name they had when it opened.
+    fn was(&self) -> Vec<String> {
+        self.current.borrow().as_ref().map(|opened| opened.was.clone()).unwrap_or_default()
+    }
+
     /// What happened that the log should keep (each preview click's outcome), taken once.
     pub fn notes(&self) -> Vec<String> {
         let mut notes = std::mem::take(&mut *self.notes.borrow_mut());
@@ -1154,6 +1232,7 @@ impl MainUi {
         };
         match (event, about) {
             (UiEvent::Dialog(D::SaveName { name, tags, detail }), About::Name(edit)) => {
+                *self.edited.borrow_mut() = self.was().concat();
                 self.close_current();
                 let save = NameSave { name: name.clone(), tags: tags.clone(), detail: detail.clone(), edit };
                 if self.store.borrow().like_index(name).is_some() {
@@ -1166,7 +1245,12 @@ impl MainUi {
                 return Some(self.save_name(&save));
             }
             (UiEvent::Dialog(D::DeleteName), About::Name(Some(index))) => {
+                let was = self.was().concat();
                 self.close_current();
+                let Some(index) = find_again(&self.store.borrow().entries, index, |entry| entry.name == was) else {
+                    self.say(GONE);
+                    return Some(false);
+                };
                 return self.apply(&UiEvent::List(ListAction::Delete(index)));
             }
             (UiEvent::Dialog(D::ImportChecked(records)), About::Batch(rows, paste, _)) => {
@@ -1187,7 +1271,7 @@ impl MainUi {
                 });
                 let made = ui_dialogs::batch(&self.store.borrow(), &self.bus, &text);
                 if let Ok(opened) = &made {
-                    ui_dialogs::tick(opened, &ticks);
+                    ui_dialogs::tick(&self.store.borrow(), opened, &ticks);
                 }
                 self.show_current(made);
                 return Some(false);
@@ -1206,13 +1290,22 @@ impl MainUi {
                 match about {
                     About::Me => saved(store.set_me(scenes)),
                     // 编辑嘉宾 says nothing and leaves an older toast and its 撤销 for its eight seconds.
-                    About::Guest(Some(index)) => saved(store.update_like(index, name, nickname, reason, scenes).map(drop)),
-                    // 添加嘉宾: 「昵称 or name」加进嘉宾了, with 撤销.
+                    About::Guest(Some(index)) => {
+                        let was = self.was().concat();
+                        match find_again(&store.likes, index, |like| like.name == was) {
+                            Some(index) => saved(store.update_like(index, name, nickname, reason, scenes).map(drop)),
+                            None => {
+                                drop(store);
+                                self.say(GONE);
+                            }
+                        }
+                    }
+                    // 添加嘉宾: 已加入嘉宾「昵称 or name」, with 撤销.
                     _ => match store.add_like(name, nickname, reason, scenes) {
                         Ok(Some(like)) => {
                             drop(store);
                             let shown = if like.nickname.is_empty() { like.name } else { like.nickname };
-                            self.say_guests_undo(&format!("「{shown}」加进嘉宾了"), before);
+                            self.say_guests_undo(&format!("已加入嘉宾「{shown}」"), before);
                         }
                         Ok(None) => {}
                         Err(error) => eprintln!("save: {error}"),
@@ -1221,22 +1314,37 @@ impl MainUi {
             }
             (UiEvent::GuestEdit(G::Delete), About::Guest(Some(index))) => {
                 // 删除 in 编辑嘉宾 is the list's 删除: its toast and 撤销.
+                let was = self.was().concat();
                 self.close_current();
+                let Some(index) = find_again(&self.store.borrow().likes, index, |like| like.name == was) else {
+                    self.say(GONE);
+                    return Some(false);
+                };
                 return self.apply(&UiEvent::Guests(crate::guests::GuestAction::DeleteGuest(index)));
             }
             (UiEvent::Combo(C::Delete), About::Combo(Some(at))) => {
+                let was = self.was();
                 self.close_current();
+                let Some(at) = find_again(&self.store.borrow().combos, at, |combo| combo.names == was) else {
+                    self.say(GONE);
+                    return Some(false);
+                };
                 return self.apply(&UiEvent::Guests(crate::guests::GuestAction::DeleteCombo(at)));
             }
-            (UiEvent::Combo(action @ (C::Save { .. } | C::Delete)), About::Combo(index)) => {
+            (UiEvent::Combo(C::Save { names, scenes }), About::Combo(index)) => {
                 let mut store = self.store.borrow_mut();
                 let mut combos = store.combos.clone();
-                match (action, index) {
-                    (C::Save { names, scenes }, None) => combos.push(data::store::Combo { names: names.clone(), scenes: ui_dialogs::to_store(scenes) }),
-                    (C::Save { names, scenes }, Some(at)) if at < combos.len() => {
-                        combos[at] = data::store::Combo { names: names.clone(), scenes: ui_dialogs::to_store(scenes) };
+                let combo = data::store::Combo { names: names.clone(), scenes: ui_dialogs::to_store(scenes) };
+                let was = self.was();
+                match index.map(|at| find_again(&combos, at, |combo| combo.names == was)) {
+                    None => combos.push(combo),
+                    Some(Some(at)) => combos[at] = combo,
+                    Some(None) => {
+                        drop(store);
+                        self.close_current();
+                        self.say(GONE);
+                        return Some(false);
                     }
-                    _ => {}
                 }
                 // As 编辑嘉宾: an older toast and its 撤销 stay.
                 saved(store.set_combos(combos));
@@ -1251,28 +1359,40 @@ impl MainUi {
     /// 撤销 (which puts the 嘉宾 back too); 编辑 says nothing and drops an older 撤销, which would put this edit back too.
     fn save_name(&self, save: &NameSave) -> bool {
         let mut store = self.store.borrow_mut();
+        let edit = save.edit.map(|index| find_again(&store.entries, index, |entry| entry.name == *self.edited.borrow()));
+        if edit == Some(None) {
+            // Before the 嘉宾 of that name is moved: nothing is changed.
+            drop(store);
+            self.say(GONE);
+            return false;
+        }
         let mut kept = ops::Undo::default();
         kept.keep(&store);
         kept.keep_likes(&store);
+        // On the 黑名单 first, then off 嘉宾: whatever happens between, the name is on one of them.
+        let edit = edit.flatten();
+        let saved = match edit {
+            None => store.add(&save.name, &save.detail, &save.tags),
+            Some(index) => store.update_at(index, &save.name, &save.tags, &save.detail).map(|_| None),
+        };
         if let Some(at) = store.like_index(&save.name) {
-            if let Err(error) = store.remove_like(at) {
+            if let Err(error) = store.move_like_out(at) {
                 eprintln!("save: {error}");
-                return false;
             }
         }
-        match save.edit {
-            None => match store.add(&save.name, &save.detail, &save.tags) {
+        match edit {
+            None => match saved {
                 Ok(Some(entry)) => {
                     *self.undo.borrow_mut() = kept;
-                    let say = format!("已添加「{}」", ops::listed(&store, &entry.name));
+                    let say = format!("已加入黑名单「{}」", ops::listed(&store, &entry.name));
                     drop(store);
                     self.say_list(&ops::Outcome { say, undo: true, pick_tag: None });
                 }
                 Ok(None) => {}
                 Err(error) => eprintln!("save: {error}"),
             },
-            Some(index) => {
-                if let Err(error) = store.update_at(index, &save.name, &save.tags, &save.detail) {
+            Some(_) => {
+                if let Err(error) = saved {
                     eprintln!("save: {error}");
                 }
                 self.undo.borrow_mut().drop_it();
@@ -1302,6 +1422,17 @@ impl MainUi {
             }
         }
     }
+}
+
+/// Said when 保存 or 删除 in a dialog finds what it opened on gone from its list.
+const GONE: &str = "已经被删掉了，没有改动";
+
+/// Where the person or 组合 a dialog opened on is now: at `index` as then, or wherever the list has it since.
+fn find_again<T>(list: &[T], index: usize, same: impl Fn(&T) -> bool) -> Option<usize> {
+    if list.get(index).is_some_and(&same) {
+        return Some(index);
+    }
+    list.iter().position(same)
 }
 
 /// Which list a seat on 记录 went onto, for its toast's 撤销.
@@ -1370,7 +1501,7 @@ fn dropped_note(what: &str, dropped: &str, now: &str) -> String {
 
 /// 检查 had the 场景 hotkey's key before there was one: why 场景 has none, until 检查 moves.
 fn held_scene_note() -> String {
-    format!("检查已在用 {DEFAULT_EFFECT_HOTKEY}，场景快捷键未设置")
+    format!("{DEFAULT_EFFECT_HOTKEY} 已经给检查用了，场景快捷键要另设一个")
 }
 
 /// What the hotkey box in 设置 and the 场景 hotkey's in 场景管理 say from the start.
@@ -1420,8 +1551,16 @@ mod tests;
 #[path = "ui_app_lists_tests.rs"]
 mod lists_tests;
 
+#[cfg(test)]
+#[path = "ui_app_dialogs_tests.rs"]
+mod dialogs_tests;
+
 #[path = "ui_app_scene_music.rs"]
 mod scene_music;
+
+#[cfg(test)]
+#[path = "ui_app_keys_tests.rs"]
+mod keys_tests;
 
 #[cfg(test)]
 #[path = "ui_app_proof_tests.rs"]

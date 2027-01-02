@@ -2,7 +2,7 @@
 //! 准备好了 when all pass, 环境测试没通过 with which step and why when one fails.
 
 /// The steps, in order.
-pub const STEPS: [&str; 5] = ["屏幕截图", "识别功能", "识别测试", "自动检查", "手动检查"];
+pub const STEPS: [&str; 5] = ["截屏", "识别功能", "识别测试", "自动检查", "手动检查"];
 pub const RUNNING: &str = "正在测试环境";
 pub const OK: &str = "准备好了";
 pub const FAILED: &str = "环境测试没通过";

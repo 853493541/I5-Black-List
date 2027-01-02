@@ -69,7 +69,7 @@ fn played(gpu: &Gpu, key: &str, path: Path, area: [i32; 4]) -> Result<f64, Strin
     wait(250);
     let after = capture(area)?;
     let frame = last.ok_or("no frame")?;
-    let expected = window.read_back_bgra(gpu, &frame);
+    let expected = window.read_back_bgra(gpu, &frame).expect("the frame");
     save(&format!("{key}-{path:?}.png"), area, &after);
     window.hide();
     drop(window);

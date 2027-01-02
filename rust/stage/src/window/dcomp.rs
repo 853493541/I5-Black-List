@@ -92,7 +92,7 @@ impl Composition {
         painter: &Painter,
         frame: &Frame,
         area: ScreenRect,
-    ) -> Vec<u8> {
+    ) -> Result<Vec<u8>, String> {
         let off = Offscreen::new(gpu, area[2] as u32, area[3] as u32, self.format);
         painter.render(gpu, frame, &off.view);
         off.read(gpu)

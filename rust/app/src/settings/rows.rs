@@ -68,9 +68,9 @@ pub const ROWS: [RowSpec; 11] = [
     RowSpec {
         section: "general",
         key: STREAM_CARD,
-        name: "直播画面",
-        description: "观众看到的黑名单卡片",
-        control: Control::Choice(&[("players", "玩家一、玩家二"), ("off", "不显示")]),
+        name: "直播黑名单",
+        description: "观众看到的黑名单名字",
+        control: Control::Choice(&[("players", "显示为玩家一"), ("off", "不显示")]),
     },
     RowSpec { section: "help", key: ENV_TEST, name: "环境测试", description: "", control: Control::Button("开始") },
     RowSpec { section: "help", key: EXPORT_LOGS, name: "导出日志", description: "", control: Control::Button("导出") },
@@ -81,7 +81,7 @@ pub const ROWS: [RowSpec; 11] = [
 ];
 
 /// 清空数据's question before anything is dropped: the text, the title, the button.
-pub const RESET_CONFIRM: (&str, &str, &str) = ("清空数据后无法恢复，是否确定清空？", "清空数据", "清空");
+pub const RESET_CONFIRM: (&str, &str, &str) = ("清空后无法恢复，确定清空吗？", "清空数据", "清空");
 /// The button 检查更新 turns into while a new version waits.
 pub const UPDATE_WAITING: &str = "有更新";
 /// 检查更新 while its look runs.

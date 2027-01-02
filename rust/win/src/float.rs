@@ -49,6 +49,30 @@ pub fn owned_by(hwnd: isize, owner: isize) -> bool {
     }
 }
 
+/// The main window takes clicks and keys, or none while a dialog lies over it. Windows is asked how it is now: its
+/// own dialogs (上传's open-file one) turn their owner on again as they close.
+pub fn enable(hwnd: isize, on: bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: reads and sets whether a window handle the caller owns takes input.
+    unsafe {
+        if IsWindowEnabled(hwnd).as_bool() != on {
+            let _ = EnableWindow(hwnd, on);
+        }
+    }
+}
+
+/// The front goes from the window `from`, about to close, to the app's window `to`; nothing when `from` has not got it.
+pub fn pass_front(from: isize, to: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: reads which window is in front and raises a window handle the caller owns.
+    unsafe {
+        if GetForegroundWindow().0 as isize == from {
+            let _ = SetForegroundWindow(HWND(to as *mut core::ffi::c_void));
+        }
+    }
+}
+
 /// Makes the window `hwnd` topmost, never activated, and a tool window (no taskbar button).
 pub fn float_window(hwnd: isize) -> bool {
     let hwnd = HWND(hwnd as *mut core::ffi::c_void);
@@ -326,6 +350,22 @@ mod tests {
         assert!(!unsafe { IsIconic(hwnd) }.as_bool());
         // A window already up stays up.
         assert!(bring_back(hwnd.0 as isize));
+        let _ = unsafe { DestroyWindow(hwnd) };
+    }
+
+    /// The main window is off while a dialog is open and on again after, also when it was already so.
+    #[test]
+    fn a_window_is_turned_off_and_on_again() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+        // SAFETY: a plain window of the system's STATIC class, made here and destroyed below.
+        let hwnd = unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("main"), WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None)
+        }
+        .expect("a window");
+        for on in [false, false, true, true] {
+            enable(hwnd.0 as isize, on);
+            assert_eq!(unsafe { IsWindowEnabled(hwnd) }.as_bool(), on);
+        }
         let _ = unsafe { DestroyWindow(hwnd) };
     }
 

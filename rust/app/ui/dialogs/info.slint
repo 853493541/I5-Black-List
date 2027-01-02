@@ -12,7 +12,7 @@ export component DisclaimerDialog inherits Stage {
     in property <bool> asking: true;
     in property <[string]> points: [
         "玩家自制的免费工具，和网易、第五人格官方无关。",
-        "本工具会进行截图并且在工具内分析，然后展示结果，无注入游戏。",
+        "工具只截取屏幕，在你的电脑上识别名字并显示结果，不注入游戏。",
         "使用第三方工具可能违反游戏用户协议，由此带来的任何后果（包括账号处罚）由使用者自行承担。",
     ];
     out property <length> card-height: card.preferred-height;
@@ -81,7 +81,7 @@ export component GuideDialog inherits Stage {
         p: root.p;
         close => { root.closed(); }
         DialogBody {
-            Step { icon: "edit"; words: "右上角填写游戏名称"; p: root.p; }
+            Step { icon: "edit"; words: "点右上角，填写你的游戏名"; p: root.p; }
             Step { icon: "users"; words: "在「黑名单」里加上不想遇到的人"; p: root.p; }
             Step { icon: "search"; words: how; p: root.p; }
             Step { icon: "warning"; words: "遇到黑名单会提醒你"; p: root.p; }
@@ -152,7 +152,7 @@ export component PictureGuideDialog inherits Stage {
                 spacing: 14px;
                 if which == "display": GuideRow {
                     heading: "发现黑名单";
-                    words: "基础模式只在右下角提示，完整模式直接标在游戏上";
+                    words: "基础模式：右下角提示\n完整模式：直接标在游戏上";
                     picture: @image-url("../../../../blacklist_detect/assets/display-diff-1.jpg");
                     picture-width: 465px;
                     picture-height: 130px;
@@ -161,7 +161,7 @@ export component PictureGuideDialog inherits Stage {
                 }
                 if which == "display": GuideRow {
                     heading: "遇到嘉宾";
-                    words: "完整模式还有花边";
+                    words: "完整模式还会播放场景";
                     picture: @image-url("../../../../blacklist_detect/assets/display-diff-2.jpg");
                     picture-width: 465px;
                     picture-height: 130px;
@@ -170,7 +170,7 @@ export component PictureGuideDialog inherits Stage {
                 }
                 if which != "display": GuideRow {
                     heading: "观众看到什么";
-                    words: "观众看不到黑名单，能看到嘉宾";
+                    words: "观众看不到黑名单的名字，\n能看到嘉宾";
                     picture: @image-url("../../../../blacklist_detect/assets/stream-diff-1.jpg");
                     picture-width: 465px;
                     picture-height: 130px;
@@ -179,7 +179,7 @@ export component PictureGuideDialog inherits Stage {
                 }
                 if which != "display": GuideRow {
                     heading: "怎么设置";
-                    words: "在直播姬添加窗口捕捉";
+                    words: "在直播姬添加「窗口」，\n放到游戏上面";
                     picture: @image-url("../../../../blacklist_detect/assets/stream-setup-2.png");
                     picture-width: 311px;
                     picture-height: 150px;

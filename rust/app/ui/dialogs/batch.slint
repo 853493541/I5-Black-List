@@ -5,19 +5,21 @@ import { Palette } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Stage, Tones, DialogCard, DialogBody, DialogFooter, DialogButton, Spread } from "frame.slint";
 import { Modal } from "modal.slint";
+import { TextMenu } from "../list/parts.slint";
 import { PreviewRow } from "names.slint";
 import { Badge, PeopleTable, ScrollMark } from "batch_table.slint";
 
 // How many people of the paste have one status, for the badges over the table.
 export struct KindCount { kind: string, count: int }
 
-// 1 粘贴名单, 2 核对每个人, 3 选标签并导入 (确认导入): the step shown in the accent.
+// 1 粘贴名单, 2 核对每个人, 3 选标签并导入 (确认导入), or 2 核对并导入 with no 标签 to choose: the step shown in the accent.
 component Steps inherits HorizontalLayout {
     in property <int> at;
+    in property <bool> tags;
     in property <Palette> p;
     spacing: 8px;
     alignment: start;
-    for step[i] in ["粘贴名单", "核对每个人", "选标签并导入"]: HorizontalLayout {
+    for step[i] in tags ? ["粘贴名单", "核对每个人", "选标签并导入"] : ["粘贴名单", "核对并导入"]: HorizontalLayout {
         spacing: 8px;
         if i > 0: VerticalLayout {
             alignment: center;
@@ -85,6 +87,16 @@ component PasteBox inherits Rectangle {
         height: parent.height - 16px;
         content-width: self.visible-width;
         content-height: max(self.visible-height, input.preferred-height);
+        TextMenu {
+            p: root.p;
+            filled: input.text != "";
+            selected: input.has-selection;
+            grab => { if !input.has-focus { input.focus(); } }
+            cut => { input.cut(); }
+            copy => { input.copy(); }
+            paste => { input.paste(); }
+            pick-all => { input.select-all(); }
+        }
         input := TextInput {
             accessible-label: "名单";
             accessible-placeholder-text: "把名单粘贴到这里";
@@ -158,8 +170,8 @@ component HowTo inherits Rectangle {
     border-radius: 10px;
     background: p.bg;
     VerticalLayout {
-        padding: 16px;
-        spacing: 7px;
+        padding: 14px;
+        spacing: 5px;
         Text { text: "怎么写"; font-size: 14px; font-weight: 600; color: p.text; }
         Rectangle {
             height: 76px;
@@ -186,6 +198,7 @@ component HowTo inherits Rectangle {
             { k: "合并", v: "已经有，补上新原因" },
             { k: "已在黑名单", v: "一模一样，不用再加" },
             { k: "可能不是名字", v: "看一眼再决定" },
+            { k: "已在嘉宾列表", v: "不会导入" },
         ]: HorizontalLayout {
             spacing: 8px;
             alignment: start;
@@ -207,6 +220,8 @@ export component BatchAddDialog inherits Stage {
     // The people ticked, and those who can be ticked.
     in property <int> count;
     in property <int> free;
+    // 导入 opens 确认导入 first (标签 to choose), instead of importing at once.
+    in property <bool> tags-next;
     in property <[KindCount]> kinds;
     out property <length> card-height: card.preferred-height;
     out property <length> card-width: card.width;
@@ -230,7 +245,7 @@ export component BatchAddDialog inherits Stage {
         close => { root.closed(); }
         DialogBody {
             spacing: 14px;
-            Steps { at: root.filled ? 2 : 1; p: root.p; }
+            Steps { at: root.filled ? 2 : 1; tags: count == 0 || tags-next; p: root.p; }
             // Both looks take the same room, so the card never changes its size.
             Rectangle {
                 height: 316px;
@@ -291,14 +306,14 @@ export component BatchAddDialog inherits Stage {
         DialogFooter {
             p: root.p;
             Text {
-                text: rows.length > 0 ? "导入后下一步可以给他们加标签" : "还没有名字";
+                text: error != "" ? "" : rows.length == 0 ? "还没有名字" : count == 0 ? "先勾选要导入的人" : tags-next ? "下一步可以选标签" : "导入后可以撤销";
                 font-size: 12px;
                 color: root.p.muted;
                 vertical-alignment: center;
             }
             Spread { }
             DialogButton {
-                label: count > 0 ? "导入 \{count} 人" : "导入";
+                label: count == 0 ? "导入" : tags-next ? "下一步（\{count} 人）" : "导入 \{count} 人";
                 kind: "primary";
                 enabled: count > 0;
                 tabbed: true;

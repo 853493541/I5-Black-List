@@ -72,12 +72,6 @@ impl UpdatePort {
             return;
         }
         let Ok(window) = UpdateDialogWindow::new() else { return };
-        // The window's own × or Alt+F4 is the card's ×: the dialog decides, and 有更新 opens it again after.
-        let presses = self.presses.clone();
-        window.window().on_close_requested(move || {
-            presses.borrow_mut().push(Press::Close);
-            slint::CloseRequestResponse::KeepWindowShown
-        });
         for (press, hook) in [(Press::Close, 0), (Press::Skip, 1), (Press::Act, 2), (Press::Outside, 3), (Press::Close, 4)] {
             let presses = self.presses.clone();
             let push = move || presses.borrow_mut().push(press);
@@ -95,7 +89,9 @@ impl UpdatePort {
         let first = dialog.start(None);
         window.set_dark(self.dark);
         // Over the main window, as every dialog, not a window of its own somewhere else.
-        let _ = crate::ui_dialogs::show_laid(&window);
+        // Alt+F4 is the card's ×: the dialog decides, and 有更新 opens it again after.
+        let presses = self.presses.clone();
+        let _ = crate::ui_dialogs::show_laid(&window, move || presses.borrow_mut().push(Press::Close));
         self.open = Some((dialog, window));
         self.carry(runner, first);
         self.fill();
@@ -105,6 +101,10 @@ impl UpdatePort {
     pub fn pump(&mut self, runner: &mut Runner) {
         let presses: Vec<Press> = std::mem::take(&mut *self.presses.borrow_mut());
         let events = std::mem::take(&mut runner.install_events);
+        if crate::ui_wiring::restart_failed() {
+            runner.log.warn("Update: the launcher could not be started; not restarted.");
+            self.not_restarted(runner, crate::ui_wiring::NOT_STARTED);
+        }
         if self.quiet {
             for event in &events {
                 match event {
@@ -154,6 +154,18 @@ impl UpdatePort {
         }
     }
 
+    /// The restart did not happen: 正在重启… has no way out, so the dialog says why, with 重试 and 跳过. Without a dialog
+    /// (in the tray) the toast says it, and 有更新 tries again.
+    fn not_restarted(&mut self, runner: &mut Runner, why: &str) {
+        if let Some((dialog, _)) = self.open.as_mut() {
+            dialog.failed(why);
+            self.fill();
+        } else {
+            self.said.push(why.into());
+            runner.offer_again();
+        }
+    }
+
     fn fill(&mut self) {
         if let Some((dialog, window)) = &self.open {
             fill_update(window, dialog, self.dark);
@@ -171,16 +183,15 @@ impl UpdatePort {
                 }
             }
             Effect::RestartAfter(ms) => {
-                // Restarted into this version too often already and it did not go in: the toast says so, and
-                // 正在重启… stays as it is.
+                // Restarted into this version too often already and it did not go in.
                 if !(self.restart.0)(runner, ms, self.in_tray) {
-                    self.said.push(crate::ui_wiring::UPDATE_STUCK.into());
+                    self.not_restarted(runner, crate::ui_wiring::UPDATE_STUCK);
                 }
             }
             Effect::OpenUrl(url) => crate::ui_wiring::open_url(&url),
             Effect::Close => {
                 if let Some((_, window)) = self.open.take() {
-                    let _ = window.hide();
+                    crate::ui_dialogs::close(&window);
                     // 跳过 or 前往下载: this version goes on, with 有更新 to try again.
                     runner.log.info("Update: not installed: the window was closed (跳过 or 前往下载).");
                     runner.offer_again();
@@ -197,7 +208,7 @@ impl UpdatePort {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use app::wiring::flow::Ports;
     use app::wiring::runner::{NoKeys, Parts};
@@ -217,10 +228,9 @@ mod tests {
         }
     }
 
-    /// A runner offering v9.9.9, as 有更新 has it.
-    fn offering() -> (Runner, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Rc::new(RefCell::new(Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default())));
+    /// A runner on `store` that reads, shows and plays nothing.
+    pub(crate) fn runner_on(store: Rc<RefCell<Store>>) -> Runner {
+        let root = store.borrow().root.clone();
         let ports = Ports {
             overlay: Box::new(Quiet),
             notice: Box::new(Quiet),
@@ -240,7 +250,14 @@ mod tests {
             placed: None,
             tester: None,
         };
-        let mut runner = Runner::new(dir.path().to_path_buf(), AppLog::none(), None, store, parts);
+        Runner::new(root, AppLog::none(), None, store, parts)
+    }
+
+    /// A runner offering v9.9.9, as 有更新 has it.
+    fn offering() -> (Runner, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Rc::new(RefCell::new(Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default())));
+        let mut runner = runner_on(store);
         runner.offer = Some(data::update::Release { version: "v9.9.9".into(), ..Default::default() });
         (runner, dir)
     }
@@ -260,6 +277,7 @@ mod tests {
         #[cfg(not(windows))]
         assert_eq!(window.window().size(), slint::PhysicalSize::new(1100, 700));
         assert!(window.get_dark());
+        assert!(crate::ui_dialogs::main_held(), "the main window takes no clicks meanwhile");
         port.dark = false;
         port.pump(&mut runner);
         assert!(!port.open.as_ref().unwrap().1.get_dark(), "the theme follows the app");
@@ -267,6 +285,7 @@ mod tests {
         port.open.as_ref().unwrap().1.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
         port.pump(&mut runner);
         assert!(port.open.is_none(), "a copy run from source closes on ×");
+        assert!(!crate::ui_dialogs::main_held(), "the main window works again");
         port.open(&mut runner);
         assert!(port.open.is_some(), "有更新 works again");
     }
@@ -306,6 +325,39 @@ mod tests {
             assert!(!port.quiet);
         }
         assert_eq!(BACKGROUND.with(|seen| seen.take()), [true, false]);
+    }
+
+    #[test]
+    fn a_restart_that_does_not_happen_gives_the_dialog_its_buttons_back() {
+        // 正在重启… stayed over the app for good: no button, and ×, Esc and a click outside do nothing there.
+        crate::shots::init();
+        let main = crate::MainWindow::new().unwrap();
+        crate::ui_dialogs::set_host(main.window());
+        fn refused(_: &mut Runner, _: u64, _: bool) -> bool {
+            false
+        }
+        fn no_launcher(_: &mut Runner, _: u64, _: bool) -> bool {
+            crate::ui_wiring::note_not_restarted();
+            true
+        }
+        for (restart, says) in
+            [(Restart(refused), crate::ui_wiring::UPDATE_STUCK), (Restart(no_launcher), crate::ui_wiring::NOT_STARTED)]
+        {
+            let (mut runner, _dir) = offering();
+            let mut port = UpdatePort { restart, ..UpdatePort::default() };
+            port.open(&mut runner);
+            let (dialog, _) = port.open.as_mut().unwrap();
+            // As an installed copy downloads (a test runs from source).
+            *dialog = UpdateDialog::new(runner.offer.as_ref().unwrap(), app::wiring::startup::VERSION, false);
+            runner.install_events.push(Install::Staged);
+            port.pump(&mut runner);
+            port.pump(&mut runner);
+            let (dialog, _) = port.open.as_ref().unwrap();
+            assert_eq!((dialog.status.as_str(), dialog.band_visible, dialog.action.as_str()), (says, true, "重试"));
+            port.presses.borrow_mut().push(Press::Skip);
+            port.pump(&mut runner);
+            assert!(port.open.is_none(), "跳过 closes it");
+        }
     }
 
     #[test]

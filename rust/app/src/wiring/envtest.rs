@@ -68,7 +68,7 @@ pub const HOTKEY: usize = 4;
 pub const RIGHT_ENOUGH: u32 = 10;
 
 /// Runs the test (on a thread of its own: it takes seconds), saying each step to `say` as v1.0.1's card shows it:
-/// 屏幕截图, 识别功能 (the models load), 识别测试 (the full-size sample, 10 of 12 names right or it fails), then
+/// 截屏, 识别功能 (the models load), 识别测试 (the full-size sample, 10 of 12 names right or it fails), then
 /// 自动检查 and 手动检查 timed on the sample laid in the screen. A failed step ends it.
 pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame, rounds: usize, say: &mut dyn FnMut(EnvNews)) -> FlowTest {
     fn fail(say: &mut dyn FnMut(EnvNews), index: usize, test: FlowTest) -> FlowTest {
@@ -80,8 +80,8 @@ pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame
     let started = Instant::now();
     let frames = match screen.displays() {
         Ok(frames) if !frames.is_empty() => frames,
-        Ok(_) => return fail(say, CAPTURE, FlowTest { error: "无法截屏：没有屏幕".into(), ..test }),
-        Err(error) => return fail(say, CAPTURE, FlowTest { error: format!("无法截屏：{}", error.message), ..test }),
+        Ok(_) => return fail(say, CAPTURE, FlowTest { error: "没有找到屏幕".into(), ..test }),
+        Err(error) => return fail(say, CAPTURE, FlowTest { error: error.message, ..test }),
     };
     test.capture = started.elapsed().as_secs_f64();
     test.screens = frames.len() as u32;
@@ -98,7 +98,7 @@ pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame
     checker.forget_spot();
     let sample = match checker.read_plain(std::slice::from_ref(lobby)) {
         Ok(sample) => sample,
-        Err(error) => return fail(say, SAMPLE, FlowTest { error: format!("无法识别：{}", error.message), ..test }),
+        Err(error) => return fail(say, SAMPLE, FlowTest { error: format!("识别失败：{}", error.message), ..test }),
     };
     test.right = right(&sample);
     if !sample.header_found || test.right < RIGHT_ENOUGH {
@@ -110,7 +110,7 @@ pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame
     say(EnvNews::Step(AUTO, Step::Run, String::new()));
     let laid = match lay_in(&frames[0], lobby) {
         Ok(laid) => laid,
-        Err(error) => return fail(say, AUTO, FlowTest { error: format!("无法识别：{error}"), ..test }),
+        Err(error) => return fail(say, AUTO, FlowTest { error: format!("识别失败：{error}"), ..test }),
     };
     let band_height = ((laid.height as f64 * win::frame::TITLE_BAND_FRACTION) as usize).max(1);
     let band = Frame { width: laid.width, height: band_height, rgb: laid.rgb[..laid.width * band_height * 3].to_vec() };
@@ -118,7 +118,7 @@ pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame
     let started = Instant::now();
     match checker.glance(&band) {
         Ok(found) => test.glance_found = found,
-        Err(error) => return fail(say, AUTO, FlowTest { error: format!("无法识别：{}", error.message), ..test }),
+        Err(error) => return fail(say, AUTO, FlowTest { error: format!("识别失败：{}", error.message), ..test }),
     }
     test.glance = started.elapsed().as_secs_f64();
     let frame = std::slice::from_ref(&laid);
@@ -138,7 +138,7 @@ pub fn run(checker: &mut PipelineChecker, screen: &mut dyn Screen, lobby: &Frame
     })();
     checker.forget_spot();
     if let Err(error) = outcome {
-        test.error = format!("无法识别：{}", error.message);
+        test.error = format!("识别失败：{}", error.message);
         return fail(say, AUTO, test);
     }
     say(EnvNews::Step(AUTO, Step::Ok, format!("{:.1} 秒", test.auto_total())));
@@ -182,8 +182,8 @@ mod tests {
         let lobby = Frame { width: 1, height: 1, rgb: vec![0; 3] };
         let mut said = Vec::new();
         let test = run(&mut checker, &mut Blind, &lobby, 3, &mut |news| said.push(news));
-        assert_eq!(test.error, "无法截屏：没有权限");
-        assert_eq!(said, [EnvNews::Step(CAPTURE, Step::Run, String::new()), EnvNews::Failed(CAPTURE, "无法截屏：没有权限".into())]);
+        assert_eq!(test.error, "没有权限");
+        assert_eq!(said, [EnvNews::Step(CAPTURE, Step::Run, String::new()), EnvNews::Failed(CAPTURE, "没有权限".into())]);
     }
 
     /// The 2.0 package has no assets folder: 环境测试 still has its sample lobby, so 设置's 开始 runs it.

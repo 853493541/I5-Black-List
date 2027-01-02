@@ -115,10 +115,10 @@ pub fn install(release: Release, data_root: PathBuf, install_root: PathBuf, conn
         };
         let folder = data_root.join("updates");
         let done = data::update::fetch::download(&release, &folder, Some(&mut progress), http.as_mut(), &data_root).and_then(|zip| {
-            let staged = data::update::stage::stage(&zip, &install_root, &release.version)?;
-            // update.new holds it all now: the zip (up to 100 MB) goes.
+            let staged = data::update::stage::stage(&zip, &install_root, &release.version);
+            // The zip (up to 100 MB) goes, unpacked or not: a next try fetches its own, and a full disk needs the room.
             let _ = std::fs::remove_file(&zip);
-            Ok(staged)
+            staged
         });
         let _ = sender.send(match done {
             Ok(_) => Install::Staged,
@@ -238,6 +238,24 @@ mod tests {
         assert!(dir.path().join("app").join("update.new").join("使用说明.txt").is_file());
         let left: Vec<_> = std::fs::read_dir(dir.path().join("data").join("updates")).unwrap().flatten().map(|e| e.file_name()).collect();
         assert!(left.is_empty(), "left behind: {left:?}");
+    }
+
+    #[test]
+    fn an_update_that_does_not_unpack_leaves_no_zip_and_says_what_went_wrong() {
+        // A file where the release folder should be: nothing can be written there, and the zip itself is whole.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("app"), "").unwrap();
+        let payload = update_zip();
+        let release = Release {
+            version: "9.9.9".into(),
+            url: "a.zip".into(),
+            sha256: data::update::sha256_hex(&payload),
+            size: payload.len() as i64,
+            ..Release::default()
+        };
+        let events = install(release, dir.path().join("data"), dir.path().join("app"), Box::new(move || Box::new(Serves(payload.clone()))));
+        assert!(matches!(events.iter().last(), Some(Install::Failed(UpdateError::Io(_)))));
+        assert_eq!(std::fs::read_dir(dir.path().join("data").join("updates")).unwrap().count(), 0);
     }
 
     #[test]

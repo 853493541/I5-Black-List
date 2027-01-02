@@ -30,7 +30,7 @@ export component GameWordsDialog inherits Stage {
         close => { root.closed(); }
         DialogBody {
             Text {
-                text: "BWIKI 里的游戏词已经内置。新出的说法可以加在这里，导入时它们不会被推荐成标签。";
+                text: "BWIKI 上的游戏词已经自带，有新词加在这里，导入时不会当成标签";
                 font-size: 12px;
                 color: root.p.muted;
                 wrap: word-wrap;
@@ -54,7 +54,7 @@ export component GameWordsDialog inherits Stage {
             if count == 0: Text { text: "还没有加过游戏词"; font-size: 12px; color: root.p.muted; }
             if count > 0: VerticalLayout {
                 spacing: 8px;
-                Text { text: "已加 \{count} 个，点一个可以删掉"; font-size: 12px; color: root.p.muted; }
+                Text { text: "已加 \{count} 个，点一下就能删掉"; font-size: 12px; color: root.p.muted; }
                 Flickable {
                     height: min(words.preferred-height, 220px);
                     content-height: words.preferred-height;

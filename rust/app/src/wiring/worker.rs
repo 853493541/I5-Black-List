@@ -1,13 +1,13 @@
 //! The worker thread: one job at a time, the screen copied and read off the window's thread.
 
-use super::flow::{Done, Job};
-use super::stubs::{CheckError, CheckResult, Checker};
+use super::flow::{Done, Job, BLACK};
+use super::stubs::{CheckError, CheckResult, Checker, Rect};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use win::frame::Frame;
+use win::frame::{Frame, VirtualScreen};
 
 /// Where the pictures come from: the real screens, or a fixed frame in tests.
 pub trait Screen: Send {
@@ -15,6 +15,15 @@ pub trait Screen: Send {
     fn displays(&mut self) -> Result<Vec<Frame>, CheckError>;
     /// The top band of the screens, where 推演成功 shows.
     fn top_band(&mut self) -> Result<Frame, CheckError>;
+    /// The same of the one screen `game` is on, while its marks are up.
+    fn game_band(&mut self, _game: Rect) -> Result<Frame, CheckError> {
+        self.top_band()
+    }
+    /// Whether the screen in use is black all over in a copy (`band`: the top band's): a game in exclusive full
+    /// screen, or one Windows keeps out of every copy.
+    fn black(&mut self, picture: &Frame, _band: bool) -> bool {
+        picture.black(VirtualScreen { left: 0, top: 0, width: picture.width as i32, height: picture.height as i32 })
+    }
     /// The windows front to back, noted just before the copy; none in tests.
     fn window_order(&mut self) -> Vec<isize> {
         Vec::new()
@@ -39,7 +48,15 @@ impl Screen for RealScreen {
         win::capture::capture_displays().map_err(capture_failed)
     }
     fn top_band(&mut self) -> Result<Frame, CheckError> {
-        win::capture::capture_top_band().map_err(capture_failed)
+        win::capture::capture_top_band(None).map_err(capture_failed)
+    }
+    fn game_band(&mut self, game: Rect) -> Result<Frame, CheckError> {
+        let game = VirtualScreen { left: game.x, top: game.y, width: game.w, height: game.h };
+        win::capture::capture_top_band(Some(game)).map_err(capture_failed)
+    }
+    fn black(&mut self, picture: &Frame, band: bool) -> bool {
+        let part = pipeline::game_area::cursor_pos().and_then(|at| win::frame::part_under(at, &win::capture::screens(), band));
+        part.is_some_and(|part| picture.black(part))
     }
     fn window_order(&mut self) -> Vec<isize> {
         pipeline::game_area::window_order()
@@ -62,13 +79,13 @@ impl Screen for RealScreen {
 
 #[cfg(windows)]
 fn capture_failed(error: win::capture::CaptureError) -> CheckError {
-    CheckError { message: "截图失败，再试一次".into(), plain: true, capture: true, detail: format!("{error:?}"), step: "capture", ..CheckError::default() }
+    CheckError { message: "截屏失败，再试一次".into(), plain: true, capture: true, detail: format!("{error:?}"), step: "capture", ..CheckError::default() }
 }
 
 #[cfg(not(windows))]
 impl Screen for RealScreen {
     fn displays(&mut self) -> Result<Vec<Frame>, CheckError> {
-        Err(CheckError { message: "这台电脑不能截图".into(), plain: true, capture: true, step: "capture", ..CheckError::default() })
+        Err(CheckError { message: "这台电脑不能截屏".into(), plain: true, capture: true, step: "capture", ..CheckError::default() })
     }
     fn top_band(&mut self) -> Result<Frame, CheckError> {
         self.displays().map(|_| Frame { width: 0, height: 0, rgb: Vec::new() })
@@ -82,7 +99,7 @@ pub fn run(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done
     ran.unwrap_or_else(|panic| {
         let error = CheckError { message: "检查失败".into(), detail: format!("panic: {}", panic_text(&*panic)), step: "crash", ..CheckError::default() };
         match job {
-            Job::Glance => Done::Glanced(Err(error)),
+            Job::Glance | Job::GlanceOn(_) => Done::Glanced(Err(error)),
             Job::Check => Done::Checked(Err(error)),
         }
     })
@@ -99,10 +116,24 @@ pub fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
 
 fn run_job(job: Job, screen: &mut dyn Screen, checker: &mut dyn Checker) -> Done {
     match job {
-        Job::Glance => Done::Glanced(screen.top_band().and_then(|band| checker.glance(&band))),
+        Job::Glance => {
+            let band = screen.top_band();
+            let seen = band.as_ref().map_err(CheckError::clone).and_then(|band| checker.glance(band));
+            match (&seen, &band) {
+                (Ok(false), Ok(band)) if screen.black(band, true) => Done::GlancedBlack,
+                _ => Done::Glanced(seen),
+            }
+        }
+        Job::GlanceOn(game) => Done::Glanced(screen.game_band(game).and_then(|band| checker.glance(&band))),
         Job::Check => {
             let order = screen.window_order();
-            let checked = screen.displays().and_then(|frames| check_frames(&frames, checker));
+            let checked = screen.displays().and_then(|frames| {
+                let mut found = check_frames(&frames, checker)?;
+                if !found.header_found && frames.iter().any(|frame| screen.black(frame, false)) {
+                    found.message = BLACK.into();
+                }
+                Ok(found)
+            });
             Done::Checked(checked.map(|mut result| {
                 result.game_area = screen.game_area(&result, &order).or(result.game_area);
                 result.window_frame = screen.window_frame(&result, &order).or(result.window_frame);
@@ -128,6 +159,8 @@ pub struct Worker {
     warming: Arc<AtomicBool>,
     /// Why they would not load, once, for the pill.
     warm_failed: Arc<Mutex<Option<CheckError>>>,
+    /// They loaded: names can be read on this PC.
+    reads: Arc<AtomicBool>,
 }
 
 impl Worker {
@@ -137,7 +170,8 @@ impl Worker {
         let answer = outbox.clone();
         let warming = Arc::new(AtomicBool::new(true));
         let warm_failed = Arc::new(Mutex::new(None));
-        let (warmed, failed) = (warming.clone(), warm_failed.clone());
+        let reads = Arc::new(AtomicBool::new(false));
+        let (warmed, failed, loaded) = (warming.clone(), warm_failed.clone(), reads.clone());
         let thread = std::thread::Builder::new()
             .name("CheckWorker".into())
             .spawn(move || {
@@ -145,6 +179,7 @@ impl Worker {
                 let warm = warm.unwrap_or_else(|panic| {
                     Err(CheckError { message: "检查失败".into(), detail: format!("panic: {}", panic_text(&*panic)), step: "crash", ..CheckError::default() })
                 });
+                loaded.store(warm.is_ok(), Ordering::SeqCst);
                 if let Err(error) = warm {
                     *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
                 }
@@ -160,12 +195,17 @@ impl Worker {
         if thread.is_none() {
             warming.store(false, Ordering::SeqCst);
         }
-        Worker { jobs: Some(jobs), no_thread, results, thread, warming, warm_failed }
+        Worker { jobs: Some(jobs), no_thread, results, thread, warming, warm_failed, reads }
     }
 
     /// The models are still loading (正在准备识别).
     pub fn warming(&self) -> bool {
         self.warming.load(Ordering::SeqCst)
+    }
+
+    /// The models loaded: names can be read here.
+    pub fn reads(&self) -> bool {
+        self.reads.load(Ordering::SeqCst)
     }
 
     /// Why the models would not load, once.
@@ -177,7 +217,7 @@ impl Worker {
         let error = || CheckError { message: "检查失败".into(), detail: "the check thread did not start".into(), step: "worker", ..CheckError::default() };
         if let Some(outbox) = &self.no_thread {
             let _ = outbox.send(match job {
-                Job::Glance => Done::Glanced(Err(error())),
+                Job::Glance | Job::GlanceOn(_) => Done::Glanced(Err(error())),
                 Job::Check => Done::Checked(Err(error())),
             });
             return;
@@ -265,6 +305,30 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
     }
 
+    /// A game in exclusive full screen: every copy black.
+    struct Dark(u8);
+
+    impl Screen for Dark {
+        fn displays(&mut self) -> Result<Vec<Frame>, CheckError> {
+            self.top_band().map(|frame| vec![frame])
+        }
+        fn top_band(&mut self) -> Result<Frame, CheckError> {
+            Ok(Frame { width: 4, height: 2, rgb: vec![self.0; 24] })
+        }
+    }
+
+    #[test]
+    fn a_black_copy_is_told_from_a_screen_without_a_lobby() {
+        let message = |screen: &mut Dark| match run(Job::Check, screen, &mut Nothing) {
+            Done::Checked(Ok(result)) => result.message,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(message(&mut Dark(0)), BLACK);
+        assert_eq!(message(&mut Dark(9)), "");
+        assert_eq!(run(Job::Glance, &mut Dark(0), &mut Nothing), Done::GlancedBlack);
+        assert_eq!(run(Job::Glance, &mut Dark(9), &mut Nothing), Done::Glanced(Ok(false)));
+    }
+
     /// Models that take a while to load, and then will not.
     struct SlowModels;
 
@@ -291,6 +355,7 @@ mod tests {
         let done = worker.results.recv_timeout(Duration::from_secs(5)).expect("the job ran after the load");
         assert!(matches!(done, Done::Glanced(Ok(true))), "{done:?}");
         assert!(!worker.warming());
+        assert!(!worker.reads(), "the old version is kept while names cannot be read");
         let failed = worker.take_warm_failure().expect("the load's failure is kept for the pill");
         assert!(failed.models);
         assert!(worker.take_warm_failure().is_none(), "said once");

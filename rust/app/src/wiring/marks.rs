@@ -1,7 +1,7 @@
 //! The marks over the game (drawn by the overlay crate): the check's seats as the overlay draws them,
 //! dressed in the look of the scene that greets the lobby.
 
-use super::stubs::{CheckResult, MarkKind, Rect};
+use super::stubs::{CheckResult, Followed, MarkKind, Rect};
 
 /// (left, top, right, bottom), as the overlay crate takes boxes.
 pub fn ltrb(rect: Rect) -> [i32; 4] {
@@ -62,17 +62,16 @@ impl OnceEach {
     }
 }
 
-/// How far the game's window moved, from the window found under a point of the game before and now; None when it did
-/// not move, or when what is there now is another window (one brought over the game, or the desktop when the game is
-/// minimised): the game's window keeps its size as it is dragged, so a window of another size is not it, and the marks
-/// stay where the game is instead of jumping onto that window.
-pub fn moved_by(before: [i64; 4], now: [i64; 4]) -> Option<(i32, i32)> {
+/// Where the game's window went, from its place as the marks were laid out and now: the same window, asked by its
+/// handle, so one brought over the game is never taken for it. None now: closed, hidden or minimised.
+pub fn followed(before: [i64; 4], now: Option<[i64; 4]>) -> Followed {
     let size = |rect: [i64; 4]| (rect[2] - rect[0], rect[3] - rect[1]);
-    if size(before) != size(now) {
-        return None;
+    match now {
+        None => Followed::Stayed,
+        Some(now) if now == before => Followed::Stayed,
+        Some(now) if size(now) != size(before) => Followed::Resized,
+        Some(now) => Followed::Moved((now[0] - before[0]) as i32, (now[1] - before[1]) as i32),
     }
-    let (dx, dy) = ((now[0] - before[0]) as i32, (now[1] - before[1]) as i32);
-    ((dx, dy) != (0, 0)).then_some((dx, dy))
 }
 
 #[cfg(windows)]
@@ -80,7 +79,7 @@ pub use self::windows::ScreenMarks;
 
 #[cfg(windows)]
 mod windows {
-    use super::super::stubs::{CheckResult, Look, Overlay, Rect, Target};
+    use super::super::stubs::{CheckResult, Followed, Look, Overlay, Rect, Target};
     use super::super::startup::AppLog;
     use super::{fade_opacity, glows, look_of, ltrb, overlay_result, OnceEach};
     use std::time::Instant;
@@ -92,18 +91,18 @@ mod windows {
         glow: Option<overlay::window::Glow>,
         look: overlay::Look,
         fading: Option<Instant>,
-        /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
         tracked: Option<Tracked>,
         log: AppLog,
         said: OnceEach,
     }
 
-    /// The game's rect the marks were laid out for, a point inside the game, and the window found there.
-    type Tracked = ([i32; 4], (i32, i32), [i64; 4]);
+    /// The game's rect the marks were laid out for, the window the game is drawn in, and where that was then.
+    type Tracked = ([i32; 4], isize, [i64; 4]);
 
-    /// The game's window at a point (the innermost one).
-    fn window_at((x, y): (i32, i32)) -> Option<[i64; 4]> {
-        pipeline::game_area::window_rect_at(x, y, &pipeline::game_area::window_order(), true)
+    /// The marks laid out for `game` go with the window at a point inside it (the innermost one).
+    fn track(game: [i32; 4], (x, y): (i32, i32)) -> Option<Tracked> {
+        let window = pipeline::game_area::window_at(x, y)?;
+        Some((game, window, pipeline::game_area::window_rect(window)?))
     }
 
     impl ScreenMarks {
@@ -162,7 +161,7 @@ mod windows {
             let game = ltrb(result.game_area.or(result.game_box).unwrap_or(game_rect));
             let button = result.button_box.unwrap_or(game_rect);
             let inside = (button.x + button.w / 2, button.y + button.h / 2);
-            self.tracked = window_at(inside).map(|found| (game, inside, found));
+            self.tracked = track(game, inside);
             // The glow first: the marks shown after it stay over it.
             self.glow(game, glows(result));
             let dress = self.look.clone();
@@ -188,20 +187,22 @@ mod windows {
             self.fading = None;
             // The glint is laid out for the button: the game moving moves it from there, not from the last lobby's game.
             let inside = (button.x + button.w / 2, button.y + button.h / 2);
-            self.tracked = window_at(inside).map(|found| (at, inside, found));
+            self.tracked = track(at, inside);
         }
 
-        fn follow(&mut self) {
-            let Some((game, inside, before)) = self.tracked else { return };
-            let Some(now) = window_at(inside) else { return };
-            let Some((dx, dy)) = super::moved_by(before, now) else { return };
+        fn follow(&mut self) -> Followed {
+            let Some((game, window, before)) = self.tracked else { return Followed::Stayed };
+            let now = pipeline::game_area::window_rect(window);
+            let went = super::followed(before, now);
+            let (Followed::Moved(dx, dy), Some(now)) = (went, now) else { return went };
             let moved = [game[0] + dx, game[1] + dy, game[2] + dx, game[3] + dy];
-            self.tracked = Some((moved, (inside.0 + dx, inside.1 + dy), now));
+            self.tracked = Some((moved, window, now));
             let glow = self.glow.as_mut().map(|glow| glow.follow(moved));
             let moved = self.window.as_mut().map(|window| window.follow(moved));
             for error in [glow, moved].into_iter().flatten().filter_map(Result::err) {
                 self.failed(format!("Overlay: not moved: {error}"));
             }
+            went
         }
 
         fn tick(&mut self) {
@@ -240,12 +241,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_marks_follow_the_game_and_not_a_window_brought_over_it() {
+    fn the_marks_follow_the_games_window_and_know_when_it_was_resized() {
         let game = [200, 100, 1738, 1014];
-        assert_eq!(moved_by(game, [260, 140, 1798, 1054]), Some((60, 40)), "the game was dragged");
-        assert_eq!(moved_by(game, game), None, "it stayed");
-        assert_eq!(moved_by(game, [0, 0, 1920, 1040]), None, "a browser brought over the game");
-        assert_eq!(moved_by(game, [0, 0, 1920, 1080]), None, "the desktop, the game minimised");
+        assert_eq!(followed(game, Some([260, 140, 1798, 1054])), Followed::Moved(60, 40), "the game was dragged");
+        assert_eq!(followed(game, Some([-1720, -900, -182, 14])), Followed::Moved(-1920, -1000), "far, within one look");
+        assert_eq!(followed(game, Some(game)), Followed::Stayed);
+        assert_eq!(followed(game, Some([200, 100, 1800, 1014])), Followed::Resized);
+        assert_eq!(followed(game, None), Followed::Stayed, "minimised: the next glance no longer sees the lobby");
     }
 
     #[test]

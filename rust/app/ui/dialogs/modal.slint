@@ -7,6 +7,8 @@ export global Modal {
     in property <bool> dark;
     // The main window as it looked when the dialog opened, set by the app: the dialog lies over it and shows it dimmed.
     in property <image> behind;
+    // A text box's right-click menu is open: Esc is for it, not for the dialog.
+    in-out property <bool> menu-open;
     callback outside();
 }
 

@@ -5,12 +5,33 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use stage::paint::{Gpu, Offscreen, Painter};
 use stage::scene::{shoot_into, Scene};
 
 /// How often 直播画面 takes a new frame.
 pub const EVERY_MS: u128 = 45;
+
+/// When 直播画面 takes its next frame: `EVERY_MS` apart taken together, as the scene draws every 33 ms. Counted from the
+/// last frame taken it would be every second one, 15 a second.
+#[derive(Default)]
+pub struct Pace {
+    next: Option<Instant>,
+}
+
+impl Pace {
+    pub fn due(&self, now: Instant) -> bool {
+        self.next.is_none_or(|next| now >= next)
+    }
+
+    pub fn took(&mut self, now: Instant) {
+        let every = Duration::from_millis(EVERY_MS as u64);
+        // A frame that came late is not made up for by two at once.
+        let from = self.next.filter(|&next| now < next + every).unwrap_or(now);
+        self.next = Some(from + every);
+    }
+}
 
 /// One frame of the scene: where it plays on the screen (x, y, width, height in screen pixels) and its premultiplied
 /// RGBA pixels, `width` by `height`.
@@ -86,15 +107,17 @@ impl Headless {
         self.scene.duration()
     }
 
-    /// The scene at t, as 直播画面 shows it.
-    pub fn shot(&mut self, gpu: &Gpu, t: f64) -> SceneShot {
+    /// The scene at t, as 直播画面 shows it; Err when the device failed.
+    pub fn shot(&mut self, gpu: &Gpu, t: f64) -> Result<SceneShot, String> {
         let (frame, pixels) = shoot_into(self.scene.as_mut(), t, self.painter.still_texture());
         if let Some(pixels) = pixels {
             self.painter.set_still_pixels(gpu, &pixels);
         }
         self.painter.render(gpu, &frame, &self.off.view);
         let (width, height) = (self.area[2].max(1) as u32, self.area[3].max(1) as u32);
-        SceneShot { area: self.area, width, height, rgba: self.off.read(gpu) }
+        let rgba = self.off.read(gpu)?;
+        gpu.check()?;
+        Ok(SceneShot { area: self.area, width, height, rgba })
     }
 }
 
@@ -131,12 +154,45 @@ mod tests {
         let scene = stage::scene::make_on("stars", &stage, &gpu).expect("stars is made on any chip");
         let mut headless = Headless::new(&gpu, scene, area);
         assert!(headless.duration() > 2.0);
-        let early = headless.shot(&gpu, 1.0);
-        let late = headless.shot(&gpu, 2.0);
+        let early = headless.shot(&gpu, 1.0).expect("a frame");
+        let late = headless.shot(&gpu, 2.0).expect("a frame");
         assert_eq!((early.area, early.width, early.height), (area, 320, 180));
         assert_eq!(early.rgba.len(), 320 * 180 * 4);
         let seen = |shot: &SceneShot| shot.rgba.chunks(4).filter(|p| p[3] > 0).count();
         assert!(seen(&early) > 320 * 180 / 50, "the scene draws nothing");
         assert_ne!(early.rgba, late.rgba, "the scene does not move");
+        gpu.device.destroy();
+        assert!(headless.shot(&gpu, 2.1).is_err(), "a lost device: said, not a panic");
+    }
+
+    /// 直播画面's frames when a scene ticks every `tick` ms for 5 s, `work` ms going into each: the seconds they come at.
+    fn taken(tick: u64, work: u64) -> Vec<f64> {
+        let start = Instant::now();
+        let (mut pace, mut at, mut frames) = (Pace::default(), 0, Vec::new());
+        while at < 5000 {
+            let now = start + Duration::from_millis(at);
+            let due = pace.due(now);
+            if due {
+                pace.took(now);
+                frames.push(at as f64 / 1000.0);
+            }
+            at += tick + if due { work } else { 0 };
+        }
+        frames
+    }
+
+    #[test]
+    fn the_stream_gets_its_frames_from_a_scene_that_ticks_every_33_ms() {
+        use scenes::play::{Level, Turn};
+        let level = |frames: &[f64]| {
+            let mut turn = Turn::new(false, false);
+            frames.iter().fold(Level::Full, |_, &t| turn.at(t, t).level)
+        };
+        for tick in [33, 34, 35, 47] {
+            let frames = taken(tick, 0);
+            assert!((100..=115).contains(&frames.len()), "{} frames in 5 s at {tick} ms", frames.len());
+            assert_eq!(level(&frames), Level::Full, "a PC that keeps up, at {tick} ms");
+        }
+        assert_eq!(level(&taken(33, 60)), Level::Light, "a frame every 93 ms: slow");
     }
 }

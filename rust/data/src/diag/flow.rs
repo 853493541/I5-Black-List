@@ -122,7 +122,7 @@ impl FlowTest {
         }
         let (first, warm) = (self.first_total(), self.hotkey_total());
         if !self.runs.is_empty() && first > 1.5 * warm.max(0.1) && first > 1.0 {
-            out.push(format!("第一次检查要先找大厅（{first:.1} 秒）；窗口不动，之后每次约 {warm:.1} 秒"));
+            out.push(format!("第一次要先找大厅，用了 {first:.1} 秒；游戏窗口不动的话，之后每次约 {warm:.1} 秒"));
         }
         out
     }

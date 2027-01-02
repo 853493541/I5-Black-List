@@ -1,5 +1,5 @@
 //! The main window's own keys: Ctrl+1 to Ctrl+4 the pages (记录, 黑名单, 嘉宾, 设置), Ctrl+F
-//! 黑名单's search, Ctrl+N 添加, Ctrl+I 批量导入. Not while the hotkey box waits: the key is for it.
+//! 黑名单's search, Ctrl+N 添加, Ctrl+I 批量导入. Not while the hotkey box waits: the key is for it. Nor with a dialog open.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -63,6 +63,13 @@ pub fn run(window: &MainWindow, shortcut: Shortcut) {
 thread_local! {
     /// The main window came to the front since the last look.
     static ACTIVATED: Cell<bool> = const { Cell::new(false) };
+    /// A mouse button is down on the main window.
+    static MOUSE_DOWN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a click or a drag is under way on the main window: rows drawn again in the middle of it would lose it.
+pub fn mouse_down() -> bool {
+    MOUSE_DOWN.with(Cell::get)
 }
 
 /// Whether the main window came to the front since this was last asked: the look for an update on return
@@ -78,10 +85,12 @@ pub fn listen(window: &MainWindow) {
         match event {
             WindowEvent::ModifiersChanged(modifiers) => held.set(modifiers.state()),
             WindowEvent::Focused(true) => ACTIVATED.with(|activated| activated.set(true)),
+            WindowEvent::Focused(false) => MOUSE_DOWN.with(|down| down.set(false)),
+            WindowEvent::MouseInput { state, .. } => MOUSE_DOWN.with(|down| down.set(state.is_pressed())),
             WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() && !event.repeat => {
                 let PhysicalKey::Code(code) = event.physical_key else { return EventResult::Propagate };
                 if let (Some(found), Some(window)) = (shortcut(code, held.get()), weak.upgrade()) {
-                    if !window.get_hotkey_waiting() {
+                    if !window.get_hotkey_waiting() && !crate::ui_dialogs::dialog_open() {
                         run(&window, found);
                         return EventResult::PreventDefault;
                     }

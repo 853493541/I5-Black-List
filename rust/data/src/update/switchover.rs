@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use super::stage::{self, PARTIAL, PENDING, STAGED};
+use super::stage::{self, BACKUP, PARTIAL, PENDING, STAGED, STARTING};
 
 /// The list of the release's files, one folder-relative path per line with `/` between parts.
 pub const FILES_LIST: &str = "blacklist_detect/files.txt";
@@ -65,15 +65,16 @@ pub fn release_files(root: &Path) -> Option<HashSet<String>> {
     (files.contains(APP_EXE) && files.contains(FILES_LIST) && files.contains(MARKER)).then_some(files)
 }
 
-/// The app started well: tell the launcher (stage::confirm_started), then delete what the release does
-/// not ship. Nothing is deleted while an update is waiting or unconfirmed, so a failed start can still
+/// The app started well and reads names: tell the launcher (stage::confirm_started), then delete the old version
+/// (update.old) and what the release does not ship. Nothing is deleted while an update is waiting or unconfirmed, so a failed start can still
 /// be rolled back. Safe to call on every start; it does nothing once the folder is clean.
 pub fn after_good_start(root: &Path, current: &str) -> Cleaned {
     let mut done = Cleaned { confirmed: stage::confirm_started(Some(root), current), ..Cleaned::default() };
-    let busy = [STAGED, PARTIAL, PENDING].iter().any(|name| root.join(name).exists());
+    let busy = [STAGED, PARTIAL, PENDING, STARTING].iter().any(|name| root.join(name).exists());
     if busy {
         return done;
     }
+    let _ = std::fs::remove_dir_all(root.join(BACKUP));
     if let Some(keep) = release_files(root) {
         // Windows' names ignore case: a file kept under another case than the list's is still the release's.
         let keep: HashSet<String> = keep.iter().map(|rel| rel.to_lowercase()).collect();

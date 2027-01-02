@@ -34,12 +34,12 @@ fn masked_name_keeps_one_star_at_least() {
 fn zh_ago_as_python() {
     let cases = [
         ("2026-11-18T11:59:30+08:00", "刚刚"),
-        ("2026-11-18T11:55:00+08:00", "5分钟前"),
-        ("2026-11-18T01:00:00+00:00", "3小时前"),
-        ("2026-11-16T12:00:00+08:00", "2天前"),
-        ("2026-07-18T12:00:00+08:00", "4个月前"),
-        ("2024-11-18T12:00:00+08:00", "2年前"),
-        ("2026-11-18T09:00:00", "3小时前"),
+        ("2026-11-18T11:55:00+08:00", "5 分钟前"),
+        ("2026-11-18T01:00:00+00:00", "3 小时前"),
+        ("2026-11-16T12:00:00+08:00", "2 天前"),
+        ("2026-07-18T12:00:00+08:00", "4 个月前"),
+        ("2024-11-18T12:00:00+08:00", "2 年前"),
+        ("2026-11-18T09:00:00", "3 小时前"),
         ("not a time", ""),
     ];
     for (stamp, want) in cases {
@@ -86,7 +86,7 @@ fn sorts_by_name_then_back_and_by_met_newest_first() {
     view.click_sort(SortColumn::Met);
     let rows = model::rows(&entries, &met, &view, false, now());
     assert_eq!(names(&rows), ["夜猫子", "示例坏人", "abc", "阿狸"]);
-    assert_eq!((rows[0].met.as_str(), rows[2].met.as_str(), rows[2].met_known), ("2小时前", model::NEVER_MET, false));
+    assert_eq!((rows[0].met.as_str(), rows[2].met.as_str(), rows[2].met_known), ("2 小时前", model::NEVER_MET, false));
     view.click_sort(SortColumn::Met);
     assert_eq!(names(&model::rows(&entries, &met, &view, false, now())), ["示例坏人", "夜猫子", "abc", "阿狸"]);
 }
@@ -106,7 +106,7 @@ fn tag_counts_and_remove_question() {
     let catalog: Vec<String> = ["炸房", "挂机", "送人头"].iter().map(|t| t.to_string()).collect();
     let rows = model::tag_rows(&entries, &catalog);
     assert_eq!(rows, [("".into(), 2), ("炸房".into(), 1), ("挂机".into(), 2), ("送人头".into(), 0)]);
-    assert_eq!(model::remove_tag_question(&entries, "挂机"), "「挂机」2 人正在使用，是否确定删除？");
+    assert_eq!(model::remove_tag_question(&entries, "挂机"), "有 2 人用了标签「挂机」，确定删除吗？");
     assert_eq!(model::remove_tag_question(&entries, "送人头"), "确定删除标签「送人头」吗？");
 }
 
@@ -131,7 +131,7 @@ fn delete_clear_and_undo_with_toasts() {
     assert_eq!((done.say.as_str(), done.undo, store.entries.len()), ("已删除「示例坏人」", true, 4));
     let back = ops::apply(&mut store, &mut undo, &ListAction::Undo).unwrap().unwrap();
     assert_eq!((back.say.as_str(), store.entries[0].name.as_str()), ("已撤销", "示例坏人"));
-    assert_eq!(ops::clear_question(&store), "将删除 5 条黑名单，确定清空吗？");
+    assert_eq!(ops::clear_question(&store), "将删除黑名单里的 5 人，确定清空吗？");
     let cleared = ops::apply(&mut store, &mut undo, &ListAction::Clear).unwrap().unwrap();
     assert_eq!((cleared.say.as_str(), store.entries.len()), ("已清空 5 人", 0));
     ops::apply(&mut store, &mut undo, &ListAction::Undo).unwrap();

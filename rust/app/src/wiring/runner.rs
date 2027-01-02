@@ -203,6 +203,11 @@ impl Runner {
         self.worker.warming()
     }
 
+    /// The models loaded: names can be read on this PC.
+    pub fn reads(&self) -> bool {
+        self.worker.reads()
+    }
+
     /// 立即检查: the hotkey, the tray's item.
     pub fn check_now(&mut self) {
         if self.worker.warming() {
@@ -252,8 +257,10 @@ impl Runner {
         if let Some(look) = self.updates.tick(now) {
             self.look_for_update(look);
         }
-        self.flow.ports.scenes.tick();
-        self.flow.scenes_ticked();
+        // One that plays has its own faster timer (main.rs), so no frame is drawn twice.
+        if !self.scene_running() {
+            self.scene_turn();
+        }
         {
             let stream = self.store.borrow().settings.stream_mode;
             self.flow.warm_ahead_when_due(seconds, || quick_place(stream).0);
@@ -306,6 +313,18 @@ impl Runner {
         }
         self.flush_log();
         asks
+    }
+
+    /// A 嘉宾 scene plays or is being made: `scene_turn` runs every 33 ms until it has ended.
+    pub fn scene_running(&self) -> bool {
+        self.flow.ports.scenes.running()
+    }
+
+    /// The scene's next frame, then the music that waited for it. True while there is more to draw.
+    pub fn scene_turn(&mut self) -> bool {
+        self.flow.ports.scenes.tick();
+        self.flow.scenes_ticked();
+        self.scene_running()
     }
 
     fn look_for_update(&mut self, look: UpdateLook) {
@@ -436,10 +455,10 @@ impl Runner {
             Err(EnvRefused::Running) => {
                 // The first open's test still runs: it goes on and ends in the report.
                 self.env.force_report();
-                Some("环境测试正在进行，测完会显示结果")
+                Some("正在测试，测完会显示结果")
             }
-            Err(EnvRefused::NoChecker) => Some("环境测试没开始：识别功能没准备好"),
-            Err(EnvRefused::NoSample) => Some("环境测试没开始：缺少示例图，请重新下载完整版"),
+            Err(EnvRefused::NoChecker) => Some("识别还没准备好，等会儿再测"),
+            Err(EnvRefused::NoSample) => Some("缺少示例图，请重新下载完整版"),
             Err(EnvRefused::NoThread) => Some("环境测试没开始，再试一次"),
         }
     }
@@ -469,14 +488,12 @@ impl Runner {
             use super::envrun::Message;
             let news = sender.clone();
             let mut say = move |said| drop(news.send(Message::News(said)));
-            // A panic inside (OpenCV, the models) fails the test with why, instead of leaving it running forever.
+            // A panic inside (OpenCV, the models) fails the test instead of leaving it running forever; the panic hook
+            // (main.rs) puts why in the log.
             let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 super::envtest::run(&mut checker, &mut super::worker::RealScreen, &lobby, 3, &mut say)
             }));
-            let test = ran.unwrap_or_else(|panic| {
-                let why = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
-                data::diag::FlowTest { error: format!("环境测试出错：{}", why.unwrap_or_default()), ..Default::default() }
-            });
+            let test = ran.unwrap_or_else(|_| data::diag::FlowTest { error: "环境测试出错，再试一次".into(), ..Default::default() });
             let _ = sender.send(Message::Done(test));
         });
         if started.is_err() {
@@ -567,6 +584,9 @@ impl Runner {
     pub fn quit(&mut self, code: i32) {
         self.flow.hide_marks();
         self.flow.ports.scenes.stop();
+        if let Some(line) = self.store.borrow().save_before_exit() {
+            self.log.warn(&line);
+        }
         if !self.worker.stop() {
             self.log.warn("The check thread was still running at exit.");
         }

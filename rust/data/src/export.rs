@@ -228,7 +228,7 @@ impl FullExport {
 pub fn export_words(written: &io::Result<PathBuf>) -> String {
     match written {
         Ok(path) => format!("已存到桌面：{}", path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default()),
-        Err(_) => "桌面存不了文件，数据没导出".to_string(),
+        Err(_) => "没能存到桌面，看看磁盘是不是满了，再试一次".to_string(),
     }
 }
 
@@ -341,6 +341,6 @@ mod tests {
     #[test]
     fn the_words_name_the_file_or_say_it_failed() {
         assert_eq!(export_words(&Ok(PathBuf::from("/d/模仿者小工具_数据_x.json"))), "已存到桌面：模仿者小工具_数据_x.json");
-        assert_eq!(export_words(&Err(io::Error::other("no"))), "桌面存不了文件，数据没导出");
+        assert_eq!(export_words(&Err(io::Error::other("no"))), "没能存到桌面，看看磁盘是不是满了，再试一次");
     }
 }

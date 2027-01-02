@@ -21,8 +21,9 @@ pub struct Play {
 /// The play the pictures are taken of.
 pub const STILL: Play = Play { seed: 0, level: Level::Full };
 
-/// The tick is 33 ms: a frame this long after the one before it came late.
-const LATE_S: f64 = 0.05;
+/// A frame this long after the one before it came late. In time is 33 ms (the scenes' tick), 47 where Windows' timers
+/// keep to its 15.6 ms steps (before 10 1803), and 33 and 67 in turn for 直播画面 alone, which skips a tick now and then.
+const LATE_S: f64 = 0.07;
 /// This long without a frame is a pause, not a slow PC.
 const PAUSE_S: f64 = 1.0;
 /// So many more late frames than frames in time, and the rest is drawn Light.
@@ -101,14 +102,21 @@ mod tests {
 
     #[test]
     fn a_pc_that_keeps_up_is_drawn_everything() {
-        assert_eq!(played(&mut Turn::new(false, false), 0.033), Level::Full);
+        // The 33 ms tick as it comes, and on a Windows whose timers keep to 15.6 ms steps, a step late too.
+        for step in [0.033, 0.035, 0.047, 0.0625] {
+            assert_eq!(played(&mut Turn::new(false, false), step), Level::Full, "{step}");
+        }
     }
 
     #[test]
     fn a_slow_pc_gets_the_light_level_within_a_second_and_keeps_it() {
+        for step in [0.072, 0.08, 0.1] {
+            let mut turn = Turn::new(false, false);
+            let first = (0..60).map(|i| f64::from(i) * step).find(|&t| turn.at(t, t).level == Level::Light);
+            assert!(first.is_some_and(|t| t < 1.0), "{step}: {first:?}");
+        }
         let mut turn = Turn::new(false, false);
-        let first = (0..60).map(|i| f64::from(i) * 0.08).find(|&t| turn.at(t, t).level == Level::Light);
-        assert!(first.is_some_and(|t| t < 1.0), "{first:?}");
+        assert_eq!(played(&mut turn, 0.08), Level::Light);
         assert_eq!(played(&mut turn, 0.033), Level::Light, "no going back and forth");
     }
 
@@ -118,7 +126,7 @@ mod tests {
         let mut now = 0.0;
         for i in 0..150 {
             now += match i % 10 {
-                0..3 => 0.07,
+                0..3 => 0.09,
                 9 => 1.5,
                 _ => 0.033,
             };

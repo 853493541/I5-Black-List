@@ -3,7 +3,7 @@
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { GuestTones, GuestColors, GuestIcon, GuestButton, GuestTag, SceneCell, MenuLine } from "parts.slint";
-import { ClearMark } from "../list/parts.slint";
+import { ClearMark, RowKeys, TextMenu } from "../list/parts.slint";
 
 export struct GuestPerson { name: string, present: bool }
 
@@ -24,6 +24,8 @@ export struct GuestRow {
 export global GuestsBridge {
     // Where the list was scrolled to, for when the page is made again on a tab switch.
     in-out property <length> scroll;
+    // The columns' widths as dragged, kept while the app runs (as v1.0.1); 原因's is what the others leave.
+    in-out property <[length]> widths: [200px, 140px, 178px, 0px, 120px];
     // A word for the player at the foot of the page, e.g. why 添加组合 does not open yet; "" for none.
     in-out property <string> notice;
     // 撤销 beside the words, while the change can be taken back.
@@ -53,7 +55,6 @@ export component GuestsPage inherits Rectangle {
     in property <string> empty-text;
     in property <bool> empty-buttons;
     in property <bool> drag-enabled;
-    in property <length> scene-width: 178px;
     in-out property <string> search;
     in-out property <int> current: -1;
 
@@ -62,13 +63,60 @@ export component GuestsPage inherits Rectangle {
     property <length> pad: 24px;
     property <length> row-h: 40px;
     property <length> head-h: 41px;
-    property <[length]> cols: [200px, 140px, scene-width, list.width - 2px - 460px - scene-width, 120px];
+    property <length> least: 72px;
+    property <length> room: list.width - 2px;
+    // Too narrow for the widths dragged: the columns give way from the right, none under `least`.
+    property <[length]> own: GuestsBridge.widths;
+    property <length> over: max(0px, own[0] + own[1] + own[2] + least + own[4] - room);
+    property <length> cut-met: min(over, own[4] - least);
+    property <length> cut-scene: min(over - cut-met, own[2] - least);
+    property <length> cut-nickname: min(over - cut-met - cut-scene, own[1] - least);
+    property <length> cut-name: min(over - cut-met - cut-scene - cut-nickname, own[0] - least);
+    property <[length]> cols: [
+        own[0] - cut-name,
+        own[1] - cut-nickname,
+        own[2] - cut-scene,
+        max(least, room - own[0] - own[1] - own[2] - own[4]),
+        own[4] - cut-met,
+    ];
+    // A column's right edge dragged until it is `width` wide: 原因 gives or takes the room. 原因's own edge moves the
+    // boundary with 最近遇到.
+    function resize(column: int, width: length) {
+        let at = column == 3 ? 4 : column;
+        let wanted = column == 3 ? cols[3] + cols[4] - width : width;
+        let most = cols[at] + cols[3] - least;
+        GuestsBridge.widths = [cols[0], cols[1], cols[2], cols[3], cols[4]];
+        GuestsBridge.widths[at] = clamp(wanted, least, most);
+    }
     property <[string]> titles: ["名字", "昵称", "场景", "原因", "最近遇到"];
     property <int> menu-row: -1;
     property <length> menu-x;
     property <length> menu-y;
     property <int> drag-from: -1;
     property <int> drag-to: -1;
+    // The pointer has gone far enough to be dragging, not clicking; and how far down the list's window it is.
+    property <bool> dragging;
+    property <length> drag-y;
+    property <length> edge: 24px;
+    function end-drag() {
+        drag-from = -1;
+        drag-to = -1;
+        dragging = false;
+    }
+    // The mark follows the pointer, on the rows in view.
+    function mark() {
+        drag-to = clamp(floor((clamp(drag-y, 0px, scroll.height - 1px) - scroll.content-y) / row-h), fixed, rows.length - 1);
+    }
+    // The current row, moved with the keys and kept in view.
+    function go(to: int) {
+        current = clamp(to, 0, rows.length - 1);
+        if current * row-h + scroll.content-y < 0 {
+            scroll.content-y = -current * row-h;
+        }
+        if (current + 1) * row-h + scroll.content-y > scroll.height {
+            scroll.content-y = scroll.height - (current + 1) * row-h;
+        }
+    }
     background: p.bg;
 
     // Toolbar: search and 场景管理 on the left, 添加组合, 添加嘉宾 and 更多 on the right.
@@ -86,6 +134,16 @@ export component GuestsPage inherits Rectangle {
             background: p.surface;
             GuestIcon { x: 12px; name: "search"; size: 16px; tone: p.muted; }
             if search == "": Text { x: 39px; y: (parent.height - self.height) / 2; text: "搜索"; font-size: 14px; color: p.muted; }
+            TextMenu {
+                p: p;
+                filled: field.text != "";
+                selected: field.has-selection;
+                grab => { if !field.has-focus { field.focus(); } }
+                cut => { field.cut(); }
+                copy => { field.copy(); }
+                paste => { field.paste(); }
+                pick-all => { field.select-all(); }
+            }
             field := TextInput {
                 x: 39px;
                 width: parent.width - 39px - 30px;
@@ -171,6 +229,12 @@ export component GuestsPage inherits Rectangle {
                 width: cols[i];
                 Text { x: 14px; y: (parent.height - self.height) / 2; text: title; font-size: 13px; color: p.muted; }
                 if i > 0: Rectangle { x: 0; y: 10px; width: 1px; height: parent.height - 20px; background: p.border; }
+                TouchArea {
+                    x: parent.width - 5px;
+                    width: 5px;
+                    mouse-cursor: col-resize;
+                    moved => { if self.pressed { resize(i, cols[i] + self.mouse-x - self.pressed-x); } }
+                }
             }
         }
         keys := FocusScope {
@@ -181,14 +245,28 @@ export component GuestsPage inherits Rectangle {
             key-pressed(event) => {
                 if (event.text == Key.Return || event.text == "\n") { GuestsBridge.row-key(current, 0); return accept; }
                 if (event.text == Key.Delete) { GuestsBridge.row-key(current, 1); return accept; }
-                if (event.text == Key.DownArrow) { current = min(rows.length - 1, current + 1); return accept; }
-                if (event.text == Key.UpArrow) { current = max(0, current - 1); return accept; }
+                let by = RowKeys.step(event.text, floor(scroll.height / row-h), rows.length);
+                if (by != 0 && rows.length > 0) { go(current < 0 && abs(by) == 1 ? 0 : current + by); return accept; }
                 reject
+            }
+            // A row dragged to the top or bottom edge scrolls the list, faster the further past it.
+            Timer {
+                interval: 16ms;
+                running: dragging && (drag-y < edge || drag-y > scroll.height - edge);
+                triggered => {
+                    let past = drag-y < edge ? edge - drag-y : drag-y - scroll.height + edge;
+                    let by = 2px + min(past, 48px) / 4;
+                    let lowest = min(0px, scroll.height - scroll.content-height);
+                    scroll.content-y = clamp(scroll.content-y + (drag-y < edge ? by : -by), lowest, 0px);
+                    mark();
+                }
             }
             scroll := Flickable {
                 // Kept while the page is away (v1.0.1's tabs kept their pages).
                 content-y <=> GuestsBridge.scroll;
                 content-height: rows.length * row-h;
+                // The mouse drags a row, not the list.
+                mouse-drag-pan-enabled: false;
                 for row[r] in rows: Rectangle {
                     y: r * row-h;
                     height: row-h;
@@ -249,6 +327,7 @@ export component GuestsPage inherits Rectangle {
                     SceneCell {
                         x: cols[0] + cols[1] + 16px;
                         width: cols[2] - 24px;
+                        clip: true;
                         dots: row.dots;
                         words: row.scene;
                         ink: p.text;
@@ -295,12 +374,12 @@ export component GuestsPage inherits Rectangle {
                                     // The row picked goes with the 嘉宾 to where it was dropped.
                                     current = drag-to;
                                     GuestsBridge.row-moved(drag-from, drag-to);
-                                } else if (self.has-hover) {
+                                } else if (self.has-hover && !dragging) {
                                     GuestsBridge.row-clicked(r);
                                 }
-                                drag-from = -1;
-                                drag-to = -1;
+                                end-drag();
                             }
+                            if (event.kind == PointerEventKind.cancel) { end-drag(); }
                             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
                                 current = r;
                                 menu-row = r;
@@ -311,7 +390,9 @@ export component GuestsPage inherits Rectangle {
                         }
                         moved => {
                             if (drag-from >= 0) {
-                                drag-to = max(fixed, min(rows.length - 1, r + floor((self.mouse-y) / row-h)));
+                                drag-y = r * row-h + scroll.content-y + self.mouse-y;
+                                dragging = dragging || abs(self.mouse-y - self.pressed-y) + abs(self.mouse-x - self.pressed-x) > 8px;
+                                if (dragging) { mark(); }
                             }
                         }
                     }

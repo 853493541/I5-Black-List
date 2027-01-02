@@ -14,6 +14,7 @@ export component StreamPanelShot inherits Window {
     in property <bool> on: true;
     in property <string> status;
     in property <bool> tone-ok;
+    out property <bool> status-whole: panel.status-whole;
     property <Palette> p: dark ? Dark.palette : Light.palette;
     width: 444px;
     // The 检查 panel's row: 直播模式 and its ⓘ in a 107 px column, then the panel.
@@ -33,12 +34,12 @@ export component StreamPanelShot inherits Window {
             Text { text: "直播模式"; font-size: 14px; color: p.text; vertical-alignment: center; }
             StreamInfo { y: 2px; p: p; }
         }
-        StreamPanel {
+        panel := StreamPanel {
             p: p;
             on: on;
             status: status;
             tone-ok: tone-ok;
-            status-room: 180px;
+            status-room: 183px;
         }
     }
 }

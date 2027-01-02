@@ -22,7 +22,7 @@ def save(w,name):
     w.grab().save(str(out/f"{name}.png"))
 n = ui_notice.CornerNotice(); scr = app.primaryScreen()
 for name, call in [("notice_clear", lambda: n.show_result([], [], 0, scr)), ("notice_checking", lambda: n.show_checking(scr)),
-                   ("notice_missing", lambda: n.show_missing(scr)), ("notice_error", lambda: n.show_error("截图失败，等会儿再试", scr)),
+                   ("notice_missing", lambda: n.show_missing(scr)), ("notice_error", lambda: n.show_error("截屏失败，等会儿再试", scr)),
                    ("notice_many", lambda: n.show_result([(f"示例坏人{i}", ("炸房","挂机")) for i in range(7)], [], 0, scr))]:
     n.hide(); call(); settle(0.5); save(n.main, name)
 n.hide()

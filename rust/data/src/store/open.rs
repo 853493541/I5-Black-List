@@ -30,6 +30,7 @@ impl Store {
             settings: Settings::default(),
             load_warning: String::new(),
             unread: HashSet::new(),
+            unsaved: Default::default(),
         };
         let shared = store.open_settings();
         store.open_entries();
@@ -65,7 +66,7 @@ impl Store {
     fn open_settings(&mut self) -> Option<SharedSound> {
         let folder = self.sound_dir();
         let parse = |saved: &Fields| Ok((Settings::read(saved, &folder), SharedSound::read(saved)));
-        match self.read(&self.settings_path(), parse, "设置文件坏了，已备份，先用默认设置", "设置文件读不了，这次改动不保存") {
+        match self.read(&self.settings_path(), parse, "设置文件坏了，已用默认设置", "设置读不了，改动不会保存") {
             Opened::Missing => None,
             Opened::Broken => {
                 // The songs uploaded in 场景管理 are still in their folder.
@@ -82,7 +83,7 @@ impl Store {
     fn open_entries(&mut self) {
         let parse = |saved: &Fields| Ok(saved.rows("entries")?.iter().filter_map(Entry::read).collect());
         let path = self.blacklist_path();
-        if let Opened::Read(entries) = self.read(&path, parse, "黑名单文件坏了，已备份，先用空名单", "黑名单文件读不了，这次改动不保存") {
+        if let Opened::Read(entries) = self.read(&path, parse, "黑名单文件坏了，已备份", "黑名单读不了，改动不会保存") {
             self.entries = entries;
         }
     }
@@ -99,14 +100,14 @@ impl Store {
             Ok((likes, combos, saved.get("me").as_ref().map(Scenes::read).unwrap_or_default()))
         };
         let path = self.likes_path();
-        if let Opened::Read(read) = self.read(&path, parse, "嘉宾文件坏了，已备份，先用空列表", "嘉宾文件读不了，这次改动不保存") {
+        if let Opened::Read(read) = self.read(&path, parse, "嘉宾文件坏了，已备份", "嘉宾名单读不了，改动不会保存") {
             (self.likes, self.combos, self.me) = read;
         }
     }
 
     fn open_scans(&mut self) {
         let path = self.history_path();
-        if let Opened::Read(read) = self.read(&path, scans::read, "记录文件坏了，已备份，先用空记录", "记录文件读不了，这次记录不保存") {
+        if let Opened::Read(read) = self.read(&path, scans::read, "记录文件坏了，已备份", "记录读不了，新的不会保存") {
             let count = read.len();
             self.scans = scans::collapse(read);
             if self.scans.len() < count {

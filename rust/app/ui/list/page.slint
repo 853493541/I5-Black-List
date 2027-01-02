@@ -4,7 +4,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Palette, Light, Dark } from "../theme.slint";
-import { Pill, Button, IconButton, Glyph, Field, MenuItem, MenuLine, MenuCard } from "parts.slint";
+import { Pill, Button, IconButton, Glyph, Field, MenuItem, MenuLine, MenuCard, RowKeys } from "parts.slint";
 import { TagSideRow, HeaderCell, TagRow } from "cells.slint";
 export { TagRow }
 
@@ -230,7 +230,7 @@ export component ListPage inherits Rectangle {
                     y: 27px;
                     width: parent.width - 24px;
                     overflow: elide;
-                    text: ListData.game-words > 0 ? "已加 \{ListData.game-words} 个" : "导入时不会推荐成标签";
+                    text: ListData.game-words > 0 ? "已加 \{ListData.game-words} 个" : "导入时不会当成标签";
                     font-size: 12px;
                     color: p.muted;
                 }
@@ -400,13 +400,14 @@ export component ListPage inherits Rectangle {
     }
 
     // The row lit is the table's current one: the pointer's, or one moved to
-    // with ↑ ↓, kept in view. Enter opens it, Delete removes it.
+    // with ↑ ↓, PageUp, PageDown, Home or End, kept in view. Enter opens it, Delete removes it.
     keys := FocusScope {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
-            if (event.text == Key.UpArrow || event.text == Key.DownArrow) && rows.length > 0 {
-                hover = hover < 0 ? 0 : event.text == Key.UpArrow ? max(0, hover - 1) : min(rows.length - 1, hover + 1);
+            let by = RowKeys.step(event.text, floor((table.height - 40px) / 40px), rows.length);
+            if by != 0 && rows.length > 0 {
+                hover = hover < 0 && abs(by) == 1 ? 0 : clamp(hover + by, 0, rows.length - 1);
                 if hover * 40px + ListData.table-scroll < 0 {
                     ListData.table-scroll = -hover * 40px;
                 }

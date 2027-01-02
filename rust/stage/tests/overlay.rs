@@ -27,7 +27,7 @@ fn draw(gpu: &Gpu, format: wgpu::TextureFormat, t: f64) -> Vec<u8> {
     let off = Offscreen::new(gpu, W, H, format);
     painter.render(gpu, &scene.frame(t), &off.view);
     finish(gpu);
-    off.read(gpu)
+    off.read(gpu).expect("the frame")
 }
 
 #[test]

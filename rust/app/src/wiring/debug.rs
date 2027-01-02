@@ -58,6 +58,12 @@ impl<S: Screen> Screen for DebugCapture<S> {
     fn top_band(&mut self) -> Result<Frame, CheckError> {
         self.inner.top_band()
     }
+    fn game_band(&mut self, game: super::stubs::Rect) -> Result<Frame, CheckError> {
+        self.inner.game_band(game)
+    }
+    fn black(&mut self, picture: &Frame, band: bool) -> bool {
+        self.inner.black(picture, band)
+    }
 }
 
 #[cfg(test)]

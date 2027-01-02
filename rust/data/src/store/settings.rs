@@ -99,7 +99,7 @@ pub struct Settings {
     /// file is v1.0.1's, byte for byte.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub game_words: Vec<String>,
-    /// 设置 › 直播画面 (new in 2.0): true shows viewers no 黑名单 card, as v1.0.1 did; false (the default) shows the card
+    /// 设置 › 直播黑名单 (new in 2.0): true shows viewers no 黑名单 card, as v1.0.1 did; false (the default) shows the card
     /// with 玩家一, 玩家二 and the tags in place of the names.
     #[serde(rename = "stream_card", skip_serializing_if = "is_false", serialize_with = "off")]
     pub stream_card_off: bool,

@@ -93,6 +93,8 @@ pub enum Outcome {
     Run(Box<Started>),
     /// Another copy is open and was asked to show itself (or, started with Windows, left alone).
     AlreadyRunning,
+    /// The new version was started and never got to its window: the launcher, already started, puts the old one back.
+    GoingBack,
 }
 
 /// The folder the exe is in, as the file system names it (links and 8.3 names resolved, no \\?\ prefix).
@@ -166,19 +168,31 @@ pub fn install_root() -> Option<PathBuf> {
 }
 
 pub fn start(options: &Options) -> Result<Outcome, String> {
-    start_with(options, |log| one_copy(options, install_root(), log))
+    start_with(options, || one_copy(options, install_root()))
 }
 
 /// start, with the one-copy check handed in (tests stand in for the mutex and the pipe).
 pub fn start_with(
     options: &Options,
-    one_copy: impl FnOnce(&AppLog) -> Option<Option<Box<dyn std::any::Any>>>,
+    one_copy: impl FnOnce() -> Option<Option<Box<dyn std::any::Any>>>,
 ) -> Result<Outcome, String> {
     let root = options.root.clone().unwrap_or_else(files::app_dir);
     std::fs::create_dir_all(&root).map_err(|error| format!("data folder {}: {error}", root.display()))?;
+    // Before anything else: two starts at once must not both copy the folder, nor both count as the new version's start.
+    let claim = one_copy();
+    let install = install_root();
+    let first = claim.is_some();
+    if let Some(install) = install.as_deref().filter(|_| first) {
+        if data::update::stage::begin_start(install) {
+            AppLog::open(&root).warn(&format!("Update: {VERSION} did not start; going back to the version before."));
+            if super::updates::restart_into_update(install, options.background) {
+                return Ok(Outcome::GoingBack);
+            }
+        }
+    }
     // A 1.x folder as the Python app left it, copied aside once before anything here writes to it (the log first).
     // Not in the preview: its folder is its own copy, and v1.0.1's is only read.
-    let pre_2 = (!crate::preview::ON).then(|| pre2::keep(&root, Clock::default().naive()));
+    let pre_2 = (first && !crate::preview::ON).then(|| pre2::keep(&root, Clock::default().naive()));
     let log = AppLog::open(&root);
     let build = if crate::preview::ON { crate::preview::NAME } else { "Rust" };
     log.info(&format!("==== Start {VERSION} ({build}, {}) ====", std::env::consts::OS));
@@ -188,6 +202,11 @@ pub fn start_with(
         _ => {}
     }
     log.info("Start-up: data folder ok");
+    let Some(claim) = claim else {
+        log.info(if options.background { "Already running." } else { "Already running. Brought the open window forward." });
+        return Ok(Outcome::AlreadyRunning);
+    };
+    log.info("Start-up: single instance ok");
     if crate::preview::ON && options.root.is_none() {
         let old = crate::preview::old_folder();
         match crate::preview::copy_old_data(&root, &old) {
@@ -195,14 +214,6 @@ pub fn start_with(
             Err(error) => log.warn(&format!("Preview: copy from {} stopped: {error}", old.display())),
         }
     }
-    let install = install_root();
-    let claim = match one_copy(&log) {
-        Some(claim) => claim,
-        None => {
-            log.info(if options.background { "Already running." } else { "Already running. Brought the open window forward." });
-            return Ok(Outcome::AlreadyRunning);
-        }
-    };
     // Only the copy that runs looks at how the last run ended: a second
     // launch finds the open copy's marker, which is no crash, and must leave it as it is.
     let crash = data::logs::last_crash(&root);
@@ -280,7 +291,7 @@ pub fn instance_key() -> String {
 
 /// One copy: Some(claim) to go on, None when another copy answered.
 #[cfg(windows)]
-fn one_copy(options: &Options, install: Option<PathBuf>, log: &AppLog) -> Option<Option<Box<dyn std::any::Any>>> {
+fn one_copy(options: &Options, install: Option<PathBuf>) -> Option<Option<Box<dyn std::any::Any>>> {
     let key = instance_key();
     let claim = win::process::claim(&key);
     let message: &[u8] = if options.background { b"" } else { b"show" };
@@ -293,13 +304,11 @@ fn one_copy(options: &Options, install: Option<PathBuf>, log: &AppLog) -> Option
     if win::settle::settle(&mut host, claim.first, win::settle::WAIT_OTHER_OWNS) {
         return None;
     }
-    log.info("Start-up: single instance ok");
     Some(Some(Box::new(claim)))
 }
 
 #[cfg(not(windows))]
-fn one_copy(_options: &Options, _install: Option<PathBuf>, log: &AppLog) -> Option<Option<Box<dyn std::any::Any>>> {
-    log.info("Start-up: single instance ok (no mutex off Windows)");
+fn one_copy(_options: &Options, _install: Option<PathBuf>) -> Option<Option<Box<dyn std::any::Any>>> {
     Some(None)
 }
 
@@ -367,7 +376,7 @@ mod tests {
         // The open copy's marker, as it is while that copy runs.
         assert!(!data::logs::mark_running(&root));
         let options = Options { root: Some(root.clone()), ..Options::default() };
-        let outcome = start_with(&options, |_| None).unwrap();
+        let outcome = start_with(&options, || None).unwrap();
         assert!(matches!(outcome, Outcome::AlreadyRunning));
         let log = std::fs::read_to_string(data::logs::log_dir(&root).join("app.log")).unwrap();
         assert!(log.contains("Already running."), "{log}");
@@ -375,6 +384,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_second_launch_never_copies_the_1x_folder_beside_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("blacklist.json"), r#"{"entries": []}"#).unwrap();
+        let options = Options { root: Some(dir.path().to_path_buf()), ..Options::default() };
+        assert!(matches!(start_with(&options, || None).unwrap(), Outcome::AlreadyRunning));
+        assert!(!dir.path().join("backups").exists(), "the open copy makes it");
+        let mut copied = true;
+        let first = start_with(&options, || {
+            copied = dir.path().join("backups").exists();
+            Some(None)
+        });
+        assert!(matches!(first.unwrap(), Outcome::Run(_)));
+        assert!(!copied, "only once this copy knows it is the one that runs");
+        assert!(dir.path().join("backups").join(data::store::pre2::MARKER).exists());
+    }
 
     #[test]
     fn the_app_reports_the_version_the_release_carries() {

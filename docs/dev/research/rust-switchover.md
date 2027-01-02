@@ -65,7 +65,9 @@ there. The only write during the switch is v1.0.1's own `mirrors.json` (the rout
 `switchover::after_good_start(root, version)`, called by the app once it is up (main window or tray shown,
 lists loaded; run it off the UI thread, deleting ~9,000 files takes seconds):
 
-1. `stage::confirm_started`: deletes `update.check` and `update.old`; from here the launcher keeps the Rust app.
+1. `stage::confirm_started`: deletes `update.check` / `update.starting`; from here the launcher keeps the Rust app.
+   The app calls it three seconds after its window shows; this step and the rest wait until the models have loaded,
+   so a PC where names cannot be read keeps `update.old` and the Python runtime. Then `update.old` goes.
 2. Unless an update is waiting (`update.new`, `update.part`) or unconfirmed (`update.check`), deletes every
    file under `runtime\` and `blacklist_detect\` that `files.txt` does not list, then the empty folders.
    Nothing else in the folder is touched. Without a proper `files.txt` (it must list itself, the marker and
@@ -81,6 +83,12 @@ at the next launcher start, and the launcher puts v1.0.1 back from `update.old`:
 added are deleted, the replaced ones return, the new ones it cannot delete are left as `<name>.failed`
 (inert; the next Apply replaces them). The player sees 新版本启动失败，已恢复到之前的版本 and is on v1.0.1
 again, data untouched. Nothing was deleted, as the clean-up only runs after the confirmation.
+
+Opened twice right after the update, v1.0.1's launcher (which updates never replace: swapping the only exe the
+player's shortcut opens is not worth the risk) would do the same under a Rust app still starting. So the Rust app, once it
+is the one copy, renames `update.check` to `update.starting` and counts its starts there (`stage::begin_start`); at the
+third start without a confirmed one it renames it back and starts the launcher, which rolls back as above. A crash before
+that point still leaves `update.check`. Launchers built since then also leave `update.check` alone while a copy runs.
 
 ## Releases after the switch
 

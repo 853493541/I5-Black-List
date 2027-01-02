@@ -192,7 +192,7 @@ fn a_truncated_settings_file_is_kept_aside_and_the_lists_stay() {
     fs::write(&path, &whole[..whole.len() / 2]).unwrap();
     let old_backups = backups(work.path());
     let store = Store::open(Some(work.path().to_path_buf()), clock());
-    assert_eq!(store.load_warning, "设置文件坏了，已备份，先用默认设置");
+    assert_eq!(store.load_warning, "设置文件坏了，已用默认设置");
     assert_lists_kept(&store);
     assert_eq!(fs::read(work.path().join("settings.unreadable-20261202-093005.json")).unwrap(), &whole[..whole.len() / 2]);
     // The uploaded song is back in its 场景, listed again from the folder.
@@ -229,7 +229,7 @@ fn a_truncated_list_is_kept_aside_and_its_backups_stay() {
     fs::write(&path, &whole[..20]).unwrap();
     let old_backups = backups(work.path());
     let mut store = Store::open(Some(work.path().to_path_buf()), clock());
-    assert_eq!(store.load_warning, "黑名单文件坏了，已备份，先用空名单");
+    assert_eq!(store.load_warning, "黑名单文件坏了，已备份");
     assert!(store.entries.is_empty());
     assert_eq!(store.likes.len(), 2);
     assert!(work.path().join("blacklist.unreadable-20261202-093005.json").is_file());

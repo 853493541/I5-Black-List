@@ -178,7 +178,7 @@ fn a_broken_file_is_set_aside_with_its_warning() {
     fs::write(work.path().join("blacklist.json"), "{not json").unwrap();
     fs::write(work.path().join("history.json"), r#"{"scans": [{"names": "x"}]}"#).unwrap();
     let store = Store::open(Some(work.path().to_path_buf()), clock());
-    assert_eq!(store.load_warning, "黑名单文件坏了，已备份，先用空名单；记录文件坏了，已备份，先用空记录");
+    assert_eq!(store.load_warning, "黑名单文件坏了，已备份；记录文件坏了，已备份");
     assert!(work.path().join("blacklist.unreadable-20261118-093005.json").exists());
     assert!(work.path().join("history.unreadable-20261118-093005.json").exists());
 }

@@ -182,3 +182,35 @@ fn no_look_for_a_new_version_while_one_downloads() {
     runner.window_returned();
     assert_eq!(looks.get(), 2, "once it is done, the window coming back looks again");
 }
+
+/// A scene that plays for a few frames, and how often it was drawn.
+struct Counted(Rc<std::cell::Cell<u32>>, u32);
+
+impl super::super::stubs::ScenePlayer for Counted {
+    fn play(&mut self, _scene_key: &str, _stage: super::super::stubs::Stage) {}
+    fn stop(&mut self) {
+        self.1 = 0;
+    }
+    fn tick(&mut self) {
+        self.0.set(self.0.get() + 1);
+        self.1 = self.1.saturating_sub(1);
+    }
+    fn running(&self) -> bool {
+        self.1 > 0
+    }
+}
+
+#[test]
+fn a_scene_that_plays_is_drawn_on_its_own_timer_and_not_with_the_window() {
+    let (mut runner, _dir) = runner(Rc::default());
+    let drawn = Rc::new(std::cell::Cell::new(0));
+    runner.flow.ports.scenes = Box::new(Counted(drawn.clone(), 3));
+    runner.pump();
+    assert!(runner.scene_running());
+    assert_eq!(drawn.get(), 0, "the window's timer leaves it to the scene's");
+    assert!(runner.scene_turn() && runner.scene_turn());
+    assert!(!runner.scene_turn(), "ended: its timer stops");
+    assert_eq!(drawn.get(), 3);
+    runner.pump();
+    assert_eq!(drawn.get(), 4, "idle: with the window's timer, for a scene being made ahead");
+}

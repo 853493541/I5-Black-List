@@ -23,6 +23,8 @@ struct Fake(Calls, Rc<Cell<u64>>, Rc<Heard>);
 struct Heard {
     last: RefCell<Option<Vec<String>>>,
     ungreeted: Cell<usize>,
+    /// Where the game's window went before the next look (the overlay's).
+    went: Cell<Option<Followed>>,
 }
 
 impl Fake {
@@ -37,6 +39,9 @@ impl Overlay for Fake {
     }
     fn hide(&mut self) {
         self.note("overlay hide".into());
+    }
+    fn follow(&mut self) -> Followed {
+        self.2.went.take().unwrap_or(Followed::Stayed)
     }
     fn checking(&mut self, _button: Rect, target: Target) {
         self.note(if target == Target::Screen { "overlay checking".into() } else { format!("overlay checking {target:?}") });
@@ -253,6 +258,9 @@ impl Rig {
     }
 }
 
+/// Where `lobby` has the game.
+const GAME: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+
 fn full() -> Mode {
     Mode { auto: false, safe: false, stream: false, disclaimer: true }
 }
@@ -452,7 +460,7 @@ fn manual_mode_does_not_glance_without_marks() {
     let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0]))]);
     assert_eq!(rig.flow.tick(0.0), None);
     rig.press(0.0);
-    assert_eq!(rig.flow.tick(0.4), Some(Job::Glance), "marks are up: glance to take them down");
+    assert_eq!(rig.flow.tick(0.4), Some(Job::GlanceOn(GAME)), "marks are up: glance to take them down");
 }
 
 #[test]
@@ -565,7 +573,7 @@ fn a_scene_still_being_made_leaves_the_music_to_the_scene_manager_if_it_took_it_
 // The header pill: every failed check says so in 完整模式 too.
 
 fn capture_failed() -> CheckError {
-    CheckError { message: "截图失败，再试一次".into(), plain: true, capture: true, step: "capture", ..CheckError::default() }
+    CheckError { message: "截屏失败，再试一次".into(), plain: true, capture: true, step: "capture", ..CheckError::default() }
 }
 
 fn label(rig: &Rig) -> Option<(&str, String)> {
@@ -576,8 +584,8 @@ fn label(rig: &Rig) -> Option<(&str, String)> {
 fn a_failed_check_in_full_mode_puts_check_failed_in_the_pill() {
     let mut rig = Rig::new(full(), vec![Err(failed(false)), Err(failed(false))]);
     rig.press(0.0);
-    assert_eq!(label(&rig), Some(("检查失败：读名字", "检查失败，等会儿再试".to_string())), "never silent in 完整模式");
-    assert!(rig.flow.log.iter().any(|line| line == "检查失败：读名字 (step: read): OSError: [WinError 5]"), "{:?}", rig.flow.log);
+    assert_eq!(label(&rig), Some(("检查失败：没读出名字", "检查失败，等会儿再试".to_string())), "never silent in 完整模式");
+    assert!(rig.flow.log.iter().any(|line| line == "检查失败：没读出名字 (step: read): OSError: [WinError 5]"), "{:?}", rig.flow.log);
 }
 
 #[test]
@@ -591,7 +599,7 @@ fn missing_models_say_recognition_is_not_ready() {
 fn a_failed_screen_copy_says_the_screen_cannot_be_read() {
     let mut rig = Rig::new(full(), vec![Err(capture_failed()), Err(capture_failed())]);
     rig.press(0.0);
-    assert_eq!(label(&rig), Some(("读不到屏幕", "截图失败，再试一次".to_string())));
+    assert_eq!(label(&rig), Some(("截屏失败", "截屏失败，再试一次".to_string())));
 }
 
 #[test]
@@ -599,7 +607,7 @@ fn a_failed_glance_says_so_and_a_good_one_clears_it() {
     let mut rig = Rig::new(Mode { auto: true, ..full() }, vec![]);
     rig.flow.tick(0.0);
     rig.flow.done(Done::Glanced(Err(capture_failed())), 0.0);
-    assert_eq!(label(&rig).map(|(label, _)| label), Some("读不到屏幕"));
+    assert_eq!(label(&rig).map(|(label, _)| label), Some("截屏失败"));
     rig.flow.tick(5.0);
     rig.flow.done(Done::Glanced(Ok(false)), 5.0);
     assert_eq!(rig.flow.problem, None, "back to 自动检查中");
@@ -620,7 +628,7 @@ fn the_same_problem_is_logged_once() {
     let mut rig = Rig::new(full(), vec![Err(failed(false)), Err(failed(false)), Err(failed(false)), Err(failed(false))]);
     rig.press(0.0);
     rig.press(1.0);
-    assert_eq!(rig.flow.log.iter().filter(|line| line.starts_with("检查失败：读名字 (step: read)")).count(), 1);
+    assert_eq!(rig.flow.log.iter().filter(|line| line.starts_with("检查失败：没读出名字 (step: read)")).count(), 1);
 }
 
 #[test]
@@ -708,7 +716,7 @@ fn a_history_that_cannot_be_written_says_so_in_the_pill() {
     let history = rig.store.borrow().history_path();
     std::fs::create_dir_all(&history).unwrap(); // a folder where the file goes: the write fails
     rig.press(0.0);
-    assert_eq!(label(&rig).map(|(label, _)| label), Some("检查失败：记录没存上"));
+    assert_eq!(label(&rig).map(|(label, _)| label), Some("已检查，记录没存上"));
     assert!(rig.flow.log.iter().any(|line| line == "Check 1: 记录 unsaved."), "{:?}", rig.flow.log);
 }
 
@@ -911,12 +919,89 @@ fn marks_stay_until_the_title_goes_and_the_log_says_how_long_they_were_up() {
     rig.press(0.0);
     assert!(rig.flow.marks_shown());
     for at in [0.4, 0.8, 30.0] {
-        assert_eq!(rig.flow.tick(at), Some(Job::Glance), "a glance at {at} s");
+        assert_eq!(rig.flow.tick(at), Some(Job::GlanceOn(GAME)), "a glance at {at} s");
         rig.flow.done(Done::Glanced(Ok(true)), at);
         assert!(rig.flow.marks_shown(), "still up at {at} s");
     }
-    assert_eq!(rig.flow.tick(30.4), Some(Job::Glance));
+    assert_eq!(rig.flow.tick(30.4), Some(Job::GlanceOn(GAME)));
     rig.flow.done(Done::Glanced(Ok(false)), 30.4);
     assert!(!rig.flow.marks_shown());
     assert!(rig.flow.log.iter().any(|line| line == "Marks down 30.4 s after they showed: 推演成功 is no longer seen."), "{:?}", rig.flow.log);
+}
+
+#[test]
+fn the_glance_goes_with_the_games_window_as_it_is_dragged() {
+    let mut rig = Rig::new(full(), vec![Ok(lobby(&["示例坏人"], &[0]))]);
+    rig.press(0.0);
+    rig.calls();
+    rig.heard.went.set(Some(Followed::Moved(-1920, 300)));
+    let moved = Rect { x: -1920, y: 300, ..GAME };
+    assert_eq!(rig.flow.tick(0.4), Some(Job::GlanceOn(moved)));
+    assert_eq!(rig.flow.last_game, Some((moved, Rect { x: -1820, y: 400, w: 800, h: 450 })), "the 场景 hotkey plays there");
+    assert!(rig.calls().is_empty() && rig.flow.marks_shown());
+}
+
+#[test]
+fn a_resized_game_loses_its_marks_until_the_next_check() {
+    // 手动: away until the hotkey is pressed again; the lobby is still watched, so its end is noticed.
+    let found = || Ok(lobby(&["示例坏人"], &[0]));
+    let mut rig = Rig::new(full(), vec![found(), found()]);
+    rig.press(0.0);
+    rig.calls();
+    rig.heard.went.set(Some(Followed::Resized));
+    let job = rig.flow.tick(0.4);
+    assert_eq!(rig.calls(), ["overlay hide"]);
+    assert!(job.is_some() && rig.flow.done(Done::Glanced(Ok(true)), 0.4).is_none(), "no check nobody asked for");
+    rig.press(2.0);
+    assert!(rig.calls().contains(&"overlay Hit Screen 1".to_string()));
+
+    // 自动: checked again by itself once the window had a moment.
+    let mut rig = Rig::new(Mode { auto: true, ..full() }, vec![found(), found()]);
+    rig.press(0.0);
+    rig.calls();
+    rig.heard.went.set(Some(Followed::Resized));
+    rig.flow.tick(0.4);
+    assert_eq!(rig.flow.done(Done::Glanced(Ok(true)), 0.4), None);
+    rig.flow.tick(1.6);
+    let job = rig.flow.done(Done::Glanced(Ok(true)), 1.6);
+    assert_eq!(job, Some(Job::Check));
+    rig.drive(job, 1.6);
+    assert_eq!(rig.calls(), ["overlay hide", "overlay checking", "overlay Hit Screen 1", "alert"]);
+}
+
+#[test]
+fn a_black_picture_says_what_to_change() {
+    let said = format!("notice Failed(\"{}\")", super::flow::BLACK);
+    let black = || Ok(CheckResult { message: super::flow::BLACK.into(), ..CheckResult::default() });
+    let mut rig = Rig::new(full(), vec![black(), black(), Ok(no_lobby()), Ok(no_lobby())]);
+    rig.press(0.0);
+    assert_eq!(rig.calls(), ["overlay hide", said.as_str()]);
+    // Exclusive full screen, though the copy was not black.
+    rig.flow.exclusive_fullscreen = || true;
+    rig.press(5.0);
+    assert_eq!(rig.calls().last(), Some(&said));
+}
+
+#[test]
+fn auto_says_a_black_picture_once_per_start_of_the_game() {
+    let said = format!("notice Failed(\"{}\")", super::flow::BLACK);
+    let mut rig = Rig::new(Mode { auto: true, ..full() }, Vec::new());
+    rig.flow.front_program = || 7;
+    let glance = |rig: &mut Rig, done: Done, now: f64| {
+        assert_eq!(rig.flow.tick(now), Some(Job::Glance));
+        assert_eq!(rig.flow.done(done, now), None);
+    };
+    glance(&mut rig, Done::GlancedBlack, 0.0);
+    glance(&mut rig, Done::GlancedBlack, 4.0);
+    glance(&mut rig, Done::Glanced(Ok(false)), 4.4);
+    glance(&mut rig, Done::GlancedBlack, 4.8);
+    glance(&mut rig, Done::GlancedBlack, 9.0);
+    assert!(rig.calls().is_empty(), "a loading screen is black for a moment too");
+    glance(&mut rig, Done::GlancedBlack, 10.0);
+    assert_eq!(rig.calls(), [said.clone()]);
+    glance(&mut rig, Done::GlancedBlack, 60.0);
+    assert!(rig.calls().is_empty(), "once");
+    rig.flow.front_program = || 8;
+    glance(&mut rig, Done::GlancedBlack, 90.0);
+    assert_eq!(rig.calls(), [said], "the game started again");
 }

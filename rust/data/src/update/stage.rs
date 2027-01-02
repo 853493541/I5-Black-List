@@ -12,6 +12,12 @@ pub const STAGED: &str = "update.new";
 pub const PARTIAL: &str = "update.part";
 pub const BACKUP: &str = "update.old";
 pub const PENDING: &str = "update.check";
+/// What update.check becomes while the new version starts (`begin_start`): how many starts it has had. The launcher of
+/// v1.0.1 puts the old version back whenever it finds update.check, also under a new version still opening (the player
+/// clicked the icon twice); it does not know this name.
+pub const STARTING: &str = "update.starting";
+/// The starts a new version gets before the old one goes back.
+pub const MAX_STARTS: u32 = 2;
 pub const VERSION_FILE: &str = ".version";
 pub const RESULT: &str = "update.result";
 pub const TRIES: &str = "update.tries";
@@ -64,7 +70,7 @@ pub fn stage(zip_path: &Path, root: &Path, version: &str) -> Result<std::path::P
         }
     }
     std::fs::create_dir(&partial).map_err(io)?;
-    match unpack(zip_path, &partial, version).and_then(|()| std::fs::rename(&partial, &staged).map_err(|_| UpdateError::Broken)) {
+    match unpack(zip_path, &partial, version).and_then(|()| std::fs::rename(&partial, &staged).map_err(io)) {
         Ok(()) => Ok(staged),
         Err(error) => {
             let _ = std::fs::remove_dir_all(&partial);
@@ -95,26 +101,45 @@ fn unpack(zip_path: &Path, partial: &Path, version: &str) -> Result<(), UpdateEr
         }
         let target = parts[1..].iter().fold(partial.to_path_buf(), |path, part| path.join(part));
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|_| UpdateError::Broken)?;
+            std::fs::create_dir_all(parent).map_err(io)?;
         }
-        let mut out = std::fs::File::create(&target).map_err(|_| UpdateError::Broken)?;
-        if lzma {
-            let size = item.size();
-            unlzma(&mut item, size, &mut out)?;
-        } else {
-            std::io::copy(&mut item, &mut out).map_err(|_| UpdateError::Broken)?;
+        let mut out = Out { file: std::fs::File::create(&target).map_err(io)?, failed: None };
+        let size = item.size();
+        let unpacked =
+            if lzma { unlzma(&mut item, size, &mut out) } else { std::io::copy(&mut item, &mut out).map(drop).map_err(|_| UpdateError::Broken) };
+        // A full disk is not a broken zip.
+        if let Some(error) = out.failed {
+            return Err(error);
         }
+        unpacked?;
+        // On disk before the rename to update.new, as the store's files: a power cut must not leave a damaged update there.
+        out.file.sync_all().map_err(io)?;
     }
     if !partial.join(ALLOWED_DIR).join("__init__.py").is_file() {
         return Err(UpdateError::Incomplete);
     }
-    std::fs::write(partial.join(VERSION_FILE), version).map_err(|_| UpdateError::Broken)
+    crate::store::files::write_through(&partial.join(VERSION_FILE), version.as_bytes()).map_err(io)
+}
+
+/// A file being unpacked, and why it could not be written.
+struct Out {
+    file: std::fs::File,
+    failed: Option<UpdateError>,
+}
+
+impl std::io::Write for Out {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.file.write(bytes).inspect_err(|error| self.failed = Some(io(error)))
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
 }
 
 /// One LZMA entry (APPNOTE 5.8.8): a 4-byte header (version, then the length of the properties), the properties (lc, lp,
 /// pb and the dictionary size) and the raw stream, made into the .lzma form lzma-rs reads: properties, the unpacked size,
 /// stream. The size is the entry's own, so an end marker after it is never read.
-fn unlzma(raw: &mut impl std::io::Read, size: u64, out: &mut std::fs::File) -> Result<(), UpdateError> {
+fn unlzma(raw: &mut impl std::io::Read, size: u64, out: &mut Out) -> Result<(), UpdateError> {
     let mut head = [0u8; 4];
     raw.read_exact(&mut head).map_err(|_| UpdateError::Broken)?;
     let mut props = vec![0u8; usize::from(u16::from_le_bytes([head[2], head[3]]))];
@@ -178,17 +203,36 @@ pub fn note_restart(root: Option<&Path>, version: &str, now: f64) -> bool {
     true
 }
 
-/// The new version (`current`) is running: the launcher need not put the old one back. True if it had
-/// to be told. The restart count goes once the version it counts has gone in.
+/// This copy starts, the only one running from the folder: from here the launcher leaves an unconfirmed new version alone
+/// (STARTING), and this counts its starts instead. True when it had MAX_STARTS and never confirmed one: update.check is
+/// back, and the launcher, started again, puts the old version back.
+pub fn begin_start(root: &Path) -> bool {
+    let (pending, starting) = (root.join(PENDING), root.join(STARTING));
+    let starts = match std::fs::read_to_string(&starting) {
+        _ if pending.exists() => 1,
+        Ok(text) => text.trim().parse::<u32>().unwrap_or(1).saturating_add(1),
+        Err(_) => return false,
+    };
+    if starts > MAX_STARTS && root.join(BACKUP).is_dir() {
+        return std::fs::rename(&starting, &pending).is_ok();
+    }
+    if std::fs::write(&starting, starts.to_string()).is_ok() {
+        let _ = std::fs::remove_file(&pending);
+    }
+    false
+}
+
+/// The new version (`current`) is running: the old one need not go back. True if that was not known yet; false when it
+/// cannot be noted now, which the next start does. The old version's files stay in update.old until names can be read
+/// (switchover::after_good_start). The restart count goes once the version it counts has gone in.
 pub fn confirm_started(root: Option<&Path>, current: &str) -> bool {
     let Some(root) = root else { return false };
     if parse_version(&read_tries(root).version) <= parse_version(current) {
         let _ = std::fs::remove_file(root.join(TRIES));
     }
-    if !root.join(PENDING).exists() {
+    let marks = [root.join(PENDING), root.join(STARTING)];
+    if !marks.iter().any(|mark| mark.exists()) {
         return false;
     }
-    let _ = std::fs::remove_file(root.join(PENDING));
-    let _ = std::fs::remove_dir_all(root.join(BACKUP));
-    true
+    marks.iter().all(|mark| !mark.exists() || std::fs::remove_file(mark).is_ok())
 }

@@ -43,7 +43,7 @@ pub enum HistoryAction {
     ToggleDay(String),
     /// A seat clicked: 编辑 a listed one (the seat's name as read); a stranger's does nothing.
     Seat { scan: usize, seat: usize, name: String, tone: Tone },
-    /// A stranger's ♥ or 🚫, or 加入嘉宾列表 / 加入黑名单 on its right-click: on 嘉宾 (`like`)
+    /// A stranger's ♥ or 🚫, or 加入嘉宾 / 加入黑名单 on its right-click: on 嘉宾 (`like`)
     /// or 黑名单 at once.
     AddSeat { scan: usize, seat: usize, like: bool },
     /// 复制名字 on a seat's right-click.
@@ -106,6 +106,12 @@ pub fn day_and_clock(stamp: &str, now: DateTime<FixedOffset>) -> (String, String
         _ => format!("{}月{}日", chrono::Datelike::month(&moment), chrono::Datelike::day(&moment)),
     };
     (day, format!("{:02}:{:02}", moment.hour(), moment.minute()))
+}
+
+/// Every word the pages say for how long ago a check was (今天 on 记录, 5分钟前 beside a name): they change as time
+/// passes, with nothing else changed.
+pub fn time_words(store: &Store, now: DateTime<FixedOffset>) -> Vec<(String, String)> {
+    store.scans.iter().map(|scan| (day_and_clock(&scan.at, now).0, crate::list::model::zh_ago(&scan.at, now))).collect()
 }
 
 /// The left column, newest check first, grouped by day in the order the days first come.
@@ -210,12 +216,12 @@ pub fn adds(tone: Tone) -> bool {
     tone == Tone::Plain
 }
 
-/// A seat's right-click: 编辑 for a listed one, 加入黑名单 and 加入嘉宾列表 for a stranger, then
+/// A seat's right-click: 编辑 for a listed one, 加入黑名单 and 加入嘉宾 for a stranger, then
 /// 复制名字; none for a seat too unclear to read.
 pub fn menu(tone: Tone) -> &'static [&'static str] {
     match tone {
         Tone::Hit | Tone::Like => &["编辑", "复制名字"],
-        Tone::Plain => &["加入黑名单", "加入嘉宾列表", "复制名字"],
+        Tone::Plain => &["加入黑名单", "加入嘉宾", "复制名字"],
         Tone::Me => &["复制名字"],
         Tone::Unclear => &[],
     }
@@ -229,7 +235,7 @@ pub fn menu_action(scan: usize, seat: usize, name: &str, tone: Tone, label: &str
     Some(match label {
         "编辑" => HistoryAction::Seat { scan, seat, name: name.into(), tone },
         "加入黑名单" => HistoryAction::AddSeat { scan, seat, like: false },
-        "加入嘉宾列表" => HistoryAction::AddSeat { scan, seat, like: true },
+        "加入嘉宾" => HistoryAction::AddSeat { scan, seat, like: true },
         _ => HistoryAction::CopySeat { scan, seat },
     })
 }

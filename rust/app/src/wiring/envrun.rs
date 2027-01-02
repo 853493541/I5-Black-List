@@ -57,7 +57,7 @@ impl EnvRun {
         self.forced
     }
 
-    /// The test started: its card shows, 屏幕截图 first.
+    /// The test started: its card shows, 截屏 first.
     pub fn begin(&mut self, answer: Receiver<Message>, forced: bool) {
         self.answer = Some(answer);
         self.forced = forced;

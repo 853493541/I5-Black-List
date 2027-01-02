@@ -27,7 +27,7 @@ pub fn add_game_word(words: &mut Vec<String>, raw: &str) -> Result<String, &'sta
     }
     let folded = word.to_lowercase();
     if is_game_word(&folded) {
-        return Err("内置游戏词里已经有了");
+        return Err("自带的游戏词里已经有了");
     }
     if words.iter().any(|w| w.to_lowercase() == folded) {
         return Err("已经加过了");

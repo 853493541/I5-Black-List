@@ -1,6 +1,7 @@
 //! A scene in a dialog's preview (添加嘉宾 / 编辑嘉宾, 组合, 场景管理): drawn offscreen over the sample lobby, silent,
 //! read back as RGBA for the dialog's `frame`.
 
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::Instant;
@@ -8,6 +9,9 @@ use std::time::Instant;
 use stage::geom::sample_stage;
 use stage::paint::{Adapter, Gpu, Offscreen, Painter};
 use stage::scene::{make_on, shoot_into, Scene};
+
+use super::uncaught::catching;
+use super::worker::panic_text;
 
 /// The preview's pixels: twice the 448 px the dialogs show it at, less 192 for the GPU's sake, in the shape of the
 /// dialogs' box and the sample lobby (1635 x 848). At 16:9 the box cut the top and bottom off
@@ -36,13 +40,15 @@ struct Warming {
     since: Instant,
 }
 
-/// One scene at a time; the GPU opened at the first.
+/// One scene at a time; the GPU opened at the first, and again after it failed.
 pub struct ScenePreview {
     gpu: Option<Gpu>,
     off: Option<Offscreen>,
     lobby: Vec<u8>,
     playing: Option<Playing>,
     warming: Option<Warming>,
+    /// The scene that stopped as the GPU failed, for 重播.
+    lost: Option<String>,
     /// What happened after `start` returned (a warmed scene ready or not made), for the log.
     pub notes: Vec<String>,
 }
@@ -66,14 +72,37 @@ fn not_made(key: &str) -> String {
 
 impl ScenePreview {
     pub fn new(lobby: Vec<u8>) -> Self {
-        Self { gpu: None, off: None, lobby, playing: None, warming: None, notes: Vec::new() }
+        Self { gpu: None, off: None, lobby, playing: None, warming: None, lost: None, notes: Vec::new() }
     }
 
     /// Plays `key` from its start. Ok says how (for the log); Err why nothing plays.
     pub fn start(&mut self, key: &str) -> Result<String, String> {
-        self.playing = None;
-        self.warming = None;
+        self.stop();
+        let began = self.safely(|preview| preview.begin(key)).and_then(|began| began);
         if self.gpu.is_none() {
+            self.lost = Some(key.into());
+        }
+        began
+    }
+
+    /// Runs what uses the GPU. A device that failed or was lost (a driver update or reset), or a panic of wgpu's over it,
+    /// ends the scene, never the app: Err says why, and the next scene opens the GPU again.
+    fn safely<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> Result<R, String> {
+        let key = self.key().map(str::to_string);
+        let why = match catching(AssertUnwindSafe(|| run(self))) {
+            Ok(done) => match self.gpu.as_ref().map_or(Ok(()), Gpu::check) {
+                Ok(()) => return Ok(done),
+                Err(why) => why,
+            },
+            Err(panic) => panic_text(&*panic),
+        };
+        self.stop();
+        (self.off, self.gpu, self.lost) = (None, None, key);
+        Err(format!("the graphics chip failed: {why}"))
+    }
+
+    fn begin(&mut self, key: &str) -> Result<String, String> {
+        if !self.gpu.as_ref().is_some_and(Gpu::works) {
             let gpu = Gpu::new(Adapter::Default).or_else(|first| Gpu::new(Adapter::Software).map_err(|e| format!("{first}; WARP: {e}")))?;
             self.off = Some(Offscreen::new(&gpu, WIDTH, HEIGHT, FORMAT));
             self.gpu = Some(gpu);
@@ -81,13 +110,13 @@ impl ScenePreview {
         let Some(gpu) = self.gpu.as_ref() else { return Err("no GPU".into()) };
         let stage = sample_stage(f64::from(WIDTH), f64::from(HEIGHT));
         if stage::clock::WARMED.contains(&key) {
-            let gpu = Gpu { instance: gpu.instance.clone(), adapter: gpu.adapter.clone(), device: gpu.device.clone(), queue: gpu.queue.clone() };
+            let gpu = gpu.clone();
             let (sender, made) = channel();
             let made_key = key.to_string();
             std::thread::Builder::new()
                 .name("PreviewWarm".into())
                 .spawn(move || {
-                    let _ = sender.send(make_on(&made_key, &stage, &gpu));
+                    let _ = catching(AssertUnwindSafe(|| sender.send(make_on(&made_key, &stage, &gpu))));
                 })
                 .map_err(|error| error.to_string())?;
             self.warming = Some(Warming { key: key.into(), made, since: Instant::now() });
@@ -117,8 +146,11 @@ impl ScenePreview {
         match got {
             Err(TryRecvError::Empty) => return,
             Ok(Some(scene)) => {
-                self.notes.push(format!("Preview {key}: playing, made on a thread in {took:.0} ms"));
-                self.install(&key, scene);
+                let note = match self.safely(|preview| preview.install(&key, scene)) {
+                    Ok(()) => format!("Preview {key}: playing, made on a thread in {took:.0} ms"),
+                    Err(why) => format!("Preview {key}: not played: {why}"),
+                };
+                self.notes.push(note);
             }
             Ok(None) => self.notes.push(format!("Preview {key}: not played: {}", not_made(&key))),
             Err(TryRecvError::Disconnected) => self.notes.push(format!("Preview {key}: not played: its pictures were not made")),
@@ -134,13 +166,14 @@ impl ScenePreview {
 
     /// The scene showing, from its start again.
     pub fn restart(&mut self) -> Result<String, String> {
-        let key = self.playing.as_ref().map(|p| p.key.clone()).ok_or("nothing to play again")?;
+        let key = self.playing.as_ref().map(|p| p.key.clone()).or(self.lost.clone()).ok_or("nothing to play again")?;
         self.start(&key)
     }
 
     pub fn stop(&mut self) {
         self.playing = None;
         self.warming = None;
+        self.lost = None;
     }
 
     /// How long the scene playing lasts, in seconds; None while nothing plays (or it is still being made).
@@ -176,6 +209,17 @@ impl ScenePreview {
     /// The next frame, RGBA WIDTH x HEIGHT; None when nothing plays or the scene has ended (its last frame stays).
     pub fn frame(&mut self) -> Option<Vec<u8>> {
         self.poll();
+        let key = self.key()?.to_string();
+        match self.safely(Self::next_frame) {
+            Ok(frame) => frame,
+            Err(why) => {
+                self.notes.push(format!("Preview {key}: stopped: {why}"));
+                None
+            }
+        }
+    }
+
+    fn next_frame(&mut self) -> Option<Vec<u8>> {
         let (Some(gpu), Some(off), Some(playing)) = (self.gpu.as_ref(), self.off.as_ref(), self.playing.as_mut()) else { return None };
         if playing.ended || playing.held.is_some() {
             return None;
@@ -186,22 +230,22 @@ impl ScenePreview {
             playing.ended = true;
             t = (duration - 0.05).max(0.0);
         }
-        Some(Self::draw(gpu, off, playing, t))
+        Self::draw(gpu, off, playing, t)
     }
 
     /// The frame at t (tests).
     pub fn frame_at(&mut self, t: f64) -> Option<Vec<u8>> {
         let (Some(gpu), Some(off), Some(playing)) = (self.gpu.as_ref(), self.off.as_ref(), self.playing.as_mut()) else { return None };
-        Some(Self::draw(gpu, off, playing, t))
+        Self::draw(gpu, off, playing, t)
     }
 
-    fn draw(gpu: &Gpu, off: &Offscreen, playing: &mut Playing, t: f64) -> Vec<u8> {
+    fn draw(gpu: &Gpu, off: &Offscreen, playing: &mut Playing, t: f64) -> Option<Vec<u8>> {
         let (frame, pixels) = shoot_into(playing.scene.as_mut(), t, playing.painter.still_texture());
         if let Some(pixels) = pixels {
             playing.painter.set_still_pixels(gpu, &pixels);
         }
         playing.painter.render(gpu, &frame, &off.view);
-        off.read(gpu)
+        off.read(gpu).ok()
     }
 }
 
@@ -267,6 +311,39 @@ mod tests {
         assert!(preview.start("no-such-scene").is_err());
         assert_eq!(preview.key(), None);
         assert!(preview.restart().is_err());
+    }
+
+    /// A driver update or reset: the preview stops where it is, and the next click plays on a GPU opened again.
+    #[test]
+    fn a_lost_gpu_stops_the_preview_and_the_next_click_opens_it_again() {
+        let Some(mut preview) = preview() else { return };
+        let lose = |preview: &ScenePreview| preview.gpu.as_ref().expect("a gpu").device.destroy();
+        for round in 0..2 {
+            assert!(preview.frame().is_some(), "{round}");
+            lose(&preview);
+            assert!(preview.frame().is_none() && preview.frame().is_none(), "{round}: no frame, no panic");
+            assert!(preview.key().is_none() && preview.gpu.is_none(), "{round}: let go of");
+            assert_eq!(preview.notes.drain(..).filter(|note| note.contains("stars: stopped")).count(), 1, "said once");
+            assert!(preview.restart().is_ok(), "{round}: 重播 plays it again");
+        }
+        // Lost while nothing was drawn, and while a scene was being made.
+        lose(&preview);
+        assert!(preview.start("ice").is_ok());
+        assert!(preview.frame().is_some());
+        assert!(preview.start("claw").is_ok());
+        lose(&preview);
+        wait_until_none(&mut preview);
+        assert!(preview.start("stars").is_ok() && preview.frame().is_some());
+    }
+
+    /// Asks for frames, as the dialog's timer does, until nothing plays or is being made.
+    fn wait_until_none(preview: &mut ScenePreview) {
+        let since = Instant::now();
+        while preview.key().is_some() && since.elapsed().as_secs() < 120 {
+            assert!(preview.frame().is_none(), "nothing drawn on a lost GPU");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(preview.key(), None);
     }
 
     #[test]

@@ -158,7 +158,48 @@ fn an_update_the_launcher_never_lays_over_stops_after_three_restarts() {
     std::fs::write(folder.path().join(stage::PENDING), "").unwrap();
     std::fs::create_dir(folder.path().join(stage::BACKUP)).unwrap();
     assert!(stage::confirm_started(root, "v1.0.1"));
-    assert!(!folder.path().join(stage::BACKUP).exists() && !stage::confirm_started(root, "v1.0.1"));
+    assert!(!stage::confirm_started(root, "v1.0.1"));
+    // update.old goes only once names can be read (switchover::after_good_start).
+    assert!(folder.path().join(stage::BACKUP).exists());
+}
+
+/// A mark that cannot be deleted (a folder in its place) keeps the old version: the launcher would put it back.
+#[test]
+fn the_old_version_stays_while_the_launcher_cannot_be_told() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    std::fs::create_dir_all(root.join(stage::PENDING).join("held")).unwrap();
+    std::fs::create_dir(root.join(stage::BACKUP)).unwrap();
+    assert!(!stage::confirm_started(Some(root), "v2.0.0"));
+    assert!(!data::update::switchover::after_good_start(root, "v2.0.0").confirmed);
+    assert!(root.join(stage::BACKUP).exists());
+    std::fs::remove_dir_all(root.join(stage::PENDING)).unwrap();
+    data::update::switchover::after_good_start(root, "v2.0.0");
+    assert!(!root.join(stage::BACKUP).exists());
+}
+
+/// v1.0.1's launcher puts the old version back whenever it finds update.check, also under a 2.0 still opening: the mark
+/// changes its name as soon as 2.0 runs, and comes back when 2.0 did not open twice.
+#[test]
+fn opening_twice_after_an_update_leaves_it_and_one_that_never_opens_goes_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    assert!(!stage::begin_start(root), "no update, nothing to count");
+    assert!(!root.join(stage::STARTING).exists());
+    std::fs::write(root.join(stage::PENDING), "v2.0.0").unwrap();
+    std::fs::create_dir(root.join(stage::BACKUP)).unwrap();
+    assert!(!stage::begin_start(root));
+    assert!(!root.join(stage::PENDING).exists(), "a second click's launcher finds nothing to undo");
+    // Confirmed: nothing is left to count, and nothing goes back later.
+    assert!(stage::confirm_started(Some(root), "v2.0.0"));
+    assert!((0..5).all(|_| !stage::begin_start(root)));
+    // Never confirmed: two starts, then the launcher finds update.check and update.old as v1.0.1 left them.
+    std::fs::write(root.join(stage::PENDING), "v2.0.1").unwrap();
+    assert_eq!([stage::begin_start(root), stage::begin_start(root), stage::begin_start(root)], [false, false, true]);
+    assert!(root.join(stage::PENDING).exists() && !root.join(stage::STARTING).exists() && root.join(stage::BACKUP).exists());
+    // Without the old version there is nothing to go back to.
+    std::fs::remove_dir(root.join(stage::BACKUP)).unwrap();
+    assert!((0..5).all(|_| !stage::begin_start(root)));
 }
 
 #[test]
@@ -267,4 +308,30 @@ fn an_update_tries_that_does_not_read_counts_no_restart() {
         stage::confirm_started(root, "v1.0.0");
         assert!(!path.exists(), "{text}");
     }
+}
+
+/// A full disk is no broken update.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_while_unpacking_is_not_called_a_broken_update() {
+    let folder = tempfile::tempdir().unwrap();
+    let zip = folder.path().join("update.zip");
+    let mut bundle = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for name in ["BlackListDetect/blacklist_detect/__init__.py", "BlackListDetect/blacklist_detect/x"] {
+        bundle.start_file(name, options).unwrap();
+        bundle.write_all(b"v = 1").unwrap();
+    }
+    bundle.finish().unwrap();
+    // The release folder on a disk of 8 KB, when this can be mounted (it can as root).
+    let root = folder.path().join("app");
+    std::fs::create_dir(&root).unwrap();
+    let mounted = std::process::Command::new("mount").args(["-t", "tmpfs", "-o", "size=8k", "tmpfs"]).arg(&root).output();
+    if !mounted.is_ok_and(|done| done.status.success()) {
+        return;
+    }
+    std::fs::write(root.join("fill"), [0u8; 8192]).unwrap();
+    let staged = stage::stage(&zip, &root, "v9.0.0");
+    let _ = std::process::Command::new("umount").arg(&root).status();
+    assert!(matches!(staged, Err(UpdateError::Io(_))), "{staged:?}");
 }

@@ -9,9 +9,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{
-    ChildWindowFromPointEx, GetClientRect, GetCursorPos, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
+    ChildWindowFromPointEx, GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT,
-    GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    GA_ROOT, GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 
 use super::ScreenRect;
@@ -35,18 +35,26 @@ pub fn window_order() -> Vec<isize> {
     order
 }
 
-fn inner_rect(mut hwnd: HWND, x: i32, y: i32, innermost: bool) -> Option<ScreenRect> {
-    // SAFETY: each call gets a live handle and pointers to locals.
-    unsafe {
-        for _ in 0..if innermost { 16 } else { 0 } {
-            let mut point = POINT { x, y };
+/// The innermost window of hwnd's own at (x, y), or hwnd itself.
+fn innermost_at(mut hwnd: HWND, x: i32, y: i32) -> HWND {
+    for _ in 0..16 {
+        let mut point = POINT { x, y };
+        // SAFETY: each call gets a live handle and pointers to locals.
+        let child = unsafe {
             let _ = ScreenToClient(hwnd, &mut point);
-            let child = ChildWindowFromPointEx(hwnd, point, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
-            if child.is_invalid() || child == hwnd {
-                break;
-            }
-            hwnd = child;
+            ChildWindowFromPointEx(hwnd, point, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT)
+        };
+        if child.is_invalid() || child == hwnd {
+            break;
         }
+        hwnd = child;
+    }
+    hwnd
+}
+
+fn client_rect(hwnd: HWND) -> Option<ScreenRect> {
+    // SAFETY: each call gets a window handle and pointers to locals.
+    unsafe {
         let mut client = RECT::default();
         GetClientRect(hwnd, &mut client).ok()?;
         let mut corner = POINT { x: 0, y: 0 };
@@ -93,9 +101,35 @@ fn takes(hwnd: HWND, x: i32, y: i32, own: u32) -> bool {
 /// windows front to back at the screenshot (window_order); empty, as they are now. `innermost` false stops at the
 /// top-level window.
 pub fn window_rect_at(x: i32, y: i32, order: &[isize], innermost: bool) -> Option<ScreenRect> {
+    let hwnd = top_at(x, y, order)?;
+    client_rect(if innermost { innermost_at(hwnd, x, y) } else { hwnd })
+}
+
+/// The innermost window that draws at (x, y) now, this app's passed over, to ask `window_rect` about later.
+pub fn window_at(x: i32, y: i32) -> Option<isize> {
+    top_at(x, y, &[]).map(|hwnd| innermost_at(hwnd, x, y).0 as isize)
+}
+
+/// Where a window from `window_at` draws now, wherever it went; None once it is closed, hidden or minimised.
+pub fn window_rect(hwnd: isize) -> Option<ScreenRect> {
+    let window = handle(hwnd);
+    // SAFETY: queries on a handle that may be stale; Windows answers false for those.
+    let shown = unsafe { IsWindowVisible(window).as_bool() && !IsIconic(GetAncestor(window, GA_ROOT)).as_bool() };
+    if shown { client_rect(window) } else { None }
+}
+
+/// The program in front, by its process number: another one each time the game starts. 0 for none.
+pub fn front_program() -> u32 {
+    let mut pid = 0u32;
+    // SAFETY: asks for the window in front and writes its process into a local.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid
+}
+
+fn top_at(x: i32, y: i32, order: &[isize]) -> Option<HWND> {
     // SAFETY: as window_order.
     let own = unsafe { GetCurrentProcessId() };
-    let hwnd = if order.is_empty() {
+    if order.is_empty() {
         let mut hwnd = unsafe { GetTopWindow(None) }.ok();
         while let Some(h) = hwnd.filter(|h| !h.is_invalid()) {
             if takes(h, x, y, own) {
@@ -106,8 +140,7 @@ pub fn window_rect_at(x: i32, y: i32, order: &[isize], innermost: bool) -> Optio
         hwnd.filter(|h| !h.is_invalid())
     } else {
         order.iter().map(|&h| handle(h)).find(|&h| unsafe { IsWindow(Some(h)) }.as_bool() && takes(h, x, y, own))
-    }?;
-    inner_rect(hwnd, x, y, innermost)
+    }
 }
 
 /// The innermost window of hwnd's own that draws at (x, y), or hwnd itself; None when hwnd is not a shown window.
@@ -119,7 +152,7 @@ pub fn inner_rect_of(hwnd: isize, x: i32, y: i32) -> Option<ScreenRect> {
     if !shown {
         return None;
     }
-    inner_rect(window, x, y, true)
+    client_rect(innermost_at(window, x, y))
 }
 
 /// Whether a Direct3D program holds the screen in exclusive full screen, as Windows tells it.

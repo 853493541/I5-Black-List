@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the pill says.
-pub const SAID: &str = "出了点问题";
+pub const SAID: &str = "出了点问题，重新打开试试";
 
 static SEEN: AtomicBool = AtomicBool::new(false);
 
@@ -56,6 +56,6 @@ mod tests {
         note();
         assert!(take(), "uncaught: 出了点问题");
         assert!(!take(), "said once");
-        assert_eq!(problem().label, "出了点问题");
+        assert_eq!(problem().label, "出了点问题，重新打开试试");
     }
 }

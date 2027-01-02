@@ -1,12 +1,13 @@
 //! Copy the desktop once: one GDI BitBlt of the whole virtual screen. No capture window, no
 //! display-mode change, no game window looked up, no input sent. Plus the foreground helpers it carries.
 
-use crate::frame::{Frame, VirtualScreen, TITLE_BAND_FRACTION};
+use crate::frame::{glance_pieces, Frame, Piece, VirtualScreen};
 use std::ffi::c_void;
-use windows::Win32::Foundation::HWND;
+use windows::core::BOOL;
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, HMONITOR, SRCCOPY,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -47,14 +48,33 @@ pub fn virtual_origin() -> (i32, i32) {
     (screen.left, screen.top)
 }
 
-/// One RGB frame of the whole desktop.
-pub fn capture_displays() -> Result<Vec<Frame>, CaptureError> {
-    grab(1.0).map(|frame| vec![frame])
+/// Each screen by itself; the whole desktop as one when Windows lists none.
+pub fn screens() -> Vec<VirtualScreen> {
+    unsafe extern "system" fn add(_: HMONITOR, _: HDC, rect: *mut RECT, list: LPARAM) -> BOOL {
+        // SAFETY: Windows passes the monitor's rect, and the list given below, alive for the whole enumeration.
+        let (rect, list) = unsafe { (*rect, &mut *(list.0 as *mut Vec<VirtualScreen>)) };
+        list.push(VirtualScreen { left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
+        true.into()
+    }
+    let mut list: Vec<VirtualScreen> = Vec::new();
+    // SAFETY: calls `add` for each monitor before it returns, with the pointer to the local list.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut list as isize)) };
+    if list.is_empty() {
+        list.push(virtual_screen());
+    }
+    list
 }
 
-/// The top of the desktop, where the match-found title is.
-pub fn capture_top_band() -> Result<Frame, CaptureError> {
-    grab(TITLE_BAND_FRACTION)
+/// One RGB frame of the whole desktop.
+pub fn capture_displays() -> Result<Vec<Frame>, CaptureError> {
+    let all = virtual_screen();
+    grab(all.width, all.height, &[Piece { from: all, x: 0 }]).map(|frame| vec![frame])
+}
+
+/// The top of each screen, where the match-found title is, side by side (`glance_pieces`); with `game`, of its screen.
+pub fn capture_top_band(game: Option<VirtualScreen>) -> Result<Frame, CaptureError> {
+    let (width, height, pieces) = glance_pieces(&screens(), game).ok_or(CaptureError::Failed)?;
+    grab(width, height, &pieces)
 }
 
 /// The screen's device context, released on drop.
@@ -120,19 +140,22 @@ impl DibCopy {
     }
 }
 
-fn grab(fraction: f64) -> Result<Frame, CaptureError> {
-    let screen_rect = virtual_screen();
-    let height = screen_rect.band_height(fraction).ok_or(CaptureError::Failed)?;
-    let width = screen_rect.width;
+/// Copies each piece of the desktop into one picture (what no piece covers stays black).
+fn grab(width: i32, height: i32, pieces: &[Piece]) -> Result<Frame, CaptureError> {
+    if width <= 0 || height <= 0 {
+        return Err(CaptureError::Failed);
+    }
     // SAFETY: GetDC(None) is the whole screen's DC; ScreenDc releases it.
     let screen = ScreenDc(unsafe { GetDC(None) });
     if screen.0.is_invalid() {
         return Err(CaptureError::Failed);
     }
     let copy = DibCopy::new(screen.0, width, height).ok_or(CaptureError::Failed)?;
-    // SAFETY: both DCs are live; the blit stays inside the DIB's width x height.
-    unsafe { BitBlt(copy.memory, 0, 0, width, height, Some(screen.0), screen_rect.left, screen_rect.top, SRCCOPY) }
-        .map_err(|_| CaptureError::Failed)?;
+    for Piece { from, x, .. } in pieces {
+        // SAFETY: both DCs are live; GDI cuts the blit to the DIB's width x height.
+        unsafe { BitBlt(copy.memory, *x, 0, from.width, from.height, Some(screen.0), from.left, from.top, SRCCOPY) }
+            .map_err(|_| CaptureError::Failed)?;
+    }
     let length = width as usize * height as usize * 4;
     // SAFETY: the DIB section is width x height x 4 bytes, top-down, alive until `copy` drops below.
     let bgra = unsafe { std::slice::from_raw_parts(copy.bits as *const u8, length) };
@@ -191,9 +214,9 @@ mod tests {
         let full = &frames[0];
         assert_eq!((full.width, full.height), (screen.width as usize, screen.height as usize));
         assert_eq!(full.rgb.len(), full.width * full.height * 3);
-        let band = capture_top_band().unwrap();
-        assert_eq!(band.width, full.width);
-        assert_eq!(band.height as i32, screen.band_height(TITLE_BAND_FRACTION).unwrap());
+        let (width, height, _) = glance_pieces(&screens(), None).unwrap();
+        let band = capture_top_band(None).unwrap();
+        assert_eq!((band.width as i32, band.height as i32), (width, height));
         assert_eq!(virtual_origin(), (screen.left, screen.top));
     }
 }

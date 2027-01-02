@@ -25,7 +25,7 @@ fn the_stream_row_says_what_live_hime_shows() {
     use win::livehime::Status;
     let behind = LivehimeState::from_status(Some(Status::Behind));
     let said = stream_state(true, Some(&behind)).expect("said while 直播模式 is on");
-    assert_eq!((said.words.as_str(), said.ok), ("「直播画面」被游戏挡住了", false));
+    assert_eq!((said.words.as_str(), said.ok), ("「直播画面」要放在游戏上面", false));
     let ok = LivehimeState::from_status(Some(Status::Ok));
     assert_eq!(stream_state(true, Some(&ok)).map(|s| s.ok), Some(true));
     assert_eq!(stream_state(false, Some(&ok)), None, "nothing while 直播模式 is off");
@@ -78,6 +78,7 @@ fn model_from_settings_follows_the_store() {
 }
 
 /// Renders every page and the panel, light and dark, without error, and checks the panel draws over the page.
+/// SHELL_SHOTS=<dir> keeps the pictures.
 #[test]
 fn every_shot_renders() {
     for shot in shots() {
@@ -86,6 +87,10 @@ fn every_shot_renders() {
             let picture = draw(&shot, 1.5, MIN_SIZE).expect(shot.name);
             assert_eq!((picture.width, picture.height), (1350, 840), "{}", shot.name);
             break_if_blank(&picture, shot.name);
+            if let Some(dir) = std::env::var_os("SHELL_SHOTS").map(std::path::PathBuf::from) {
+                std::fs::create_dir_all(&dir).unwrap();
+                render::save(&dir.join(format!("{}{}.png", shot.name, if dark { "-dark" } else { "" })), &picture).unwrap();
+            }
         }
     }
     let closed = draw(&shots().remove(0), 1.5, MIN_SIZE).unwrap();
@@ -147,9 +152,9 @@ fn a_check_problem_turns_the_pill_red_and_clearing_it_brings_back_the_idle_words
     use app::wiring::stubs::CheckError;
     let settings = Settings { hotkey: "F8".into(), ..Settings::default() };
     let errors = [
-        (CheckError { message: "OSError".into(), step: "read", ..CheckError::default() }, "检查失败：读名字", "检查失败，等会儿再试"),
+        (CheckError { message: "OSError".into(), step: "read", ..CheckError::default() }, "检查失败：没读出名字", "检查失败，等会儿再试"),
         (CheckError { message: "识别功能没装好".into(), models: true, plain: true, ..CheckError::default() }, "识别还没准备好", "识别功能没装好"),
-        (CheckError { message: "截图失败，再试一次".into(), plain: true, capture: true, ..CheckError::default() }, "读不到屏幕", "截图失败，再试一次"),
+        (CheckError { message: "截屏失败，再试一次".into(), plain: true, capture: true, ..CheckError::default() }, "截屏失败", "截屏失败，再试一次"),
     ];
     for (error, label, tip) in errors {
         let mut model = ShellModel::from_settings(&settings);

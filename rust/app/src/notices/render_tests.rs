@@ -61,7 +61,7 @@ fn notice_cards_draw() {
     all.push(("notice_clear".into(), result_messages(&[], &[], 0).remove(0), Some(0.6)));
     all.push(("notice_checking".into(), Message::checking(), None));
     all.push(("notice_missing".into(), Message::missing(), Some(1.0)));
-    all.push(("notice_error".into(), Message::error("截图失败，等会儿再试"), Some(1.0)));
+    all.push(("notice_error".into(), Message::error("截屏失败，等会儿再试"), Some(1.0)));
     let many: Vec<(String, Vec<String>)> = (0..7).map(|i| (format!("示例坏人{i}"), vec!["炸房".into(), "挂机".into()])).collect();
     all.push(("notice_many".into(), result_messages(&many, &[], 0).remove(0), Some(1.0)));
     let measure = Slint(&ui, &window);
@@ -135,6 +135,7 @@ fn update_dialog_draws_in_every_state_and_fits() {
         keep(&picture, name);
     }
     fill_update(&ui, &failed, true);
+    assert!(ui.get_failed(), "why it failed is in red");
     keep(&draw(&ui, &window, (900.0, 560.0)), "update_failed_dark");
 }
 

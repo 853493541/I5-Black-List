@@ -4,6 +4,7 @@
 import { Palette, Palettes, Light, Dark } from "../theme.slint";
 import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Modal, Backdrop } from "modal.slint";
+import { TextMenu } from "../list/parts.slint";
 
 // The colours the 设置 palette does not carry yet.
 export struct Tones {
@@ -263,7 +264,17 @@ export component TextBox inherits Rectangle {
     border-width: 1px;
     border-color: input.has-focus ? p.accent : touch.has-hover ? p.accent-line : t.field-line;
     background: p.surface;
-    touch := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    touch := TextMenu {
+        p: p;
+        read-only: input.read-only;
+        filled: input.text != "";
+        selected: input.has-selection;
+        grab => { if !input.has-focus { input.focus(); } }
+        cut => { input.cut(); }
+        copy => { input.copy(); }
+        paste => { input.paste(); }
+        pick-all => { input.select-all(); }
+    }
     if input.text == "" && placeholder != "": Text {
         x: input.x;
         y: input.y;

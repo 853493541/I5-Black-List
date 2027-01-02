@@ -91,7 +91,7 @@ pub fn local_moment(stamp: &str, now: DateTime<FixedOffset>) -> Option<DateTime<
     now.offset().from_local_datetime(&naive).single()
 }
 
-/// 刚刚, 5分钟前, 3小时前, 2天前, 4个月前, 1年前; "" for a time that cannot be read.
+/// 刚刚, 5 分钟前, 3 小时前, 2 天前, 4 个月前, 1 年前; "" for a time that cannot be read.
 pub fn zh_ago(stamp: &str, now: DateTime<FixedOffset>) -> String {
     let Some(moment) = local_moment(stamp, now) else {
         return String::new();
@@ -102,20 +102,20 @@ pub fn zh_ago(stamp: &str, now: DateTime<FixedOffset>) -> String {
     }
     let minutes = (seconds / 60.0).floor() as i64;
     if minutes < 60 {
-        return format!("{minutes}分钟前");
+        return format!("{minutes} 分钟前");
     }
     let hours = (seconds / 3600.0).floor() as i64;
     if hours < 24 {
-        return format!("{hours}小时前");
+        return format!("{hours} 小时前");
     }
     let days = (seconds / 86400.0).floor() as i64;
     if days < 30 {
-        return format!("{days}天前");
+        return format!("{days} 天前");
     }
     if days / 30 < 12 {
-        return format!("{}个月前", days / 30);
+        return format!("{} 个月前", days / 30);
     }
-    format!("{}年前", days / 365)
+    format!("{} 年前", days / 365)
 }
 
 /// Through the lobby crate: when each listed name was last in a record (its record time).
@@ -232,6 +232,6 @@ pub fn remove_tag_question(entries: &[Entry], tag: &str) -> String {
     if users == 0 {
         format!("确定删除标签「{tag}」吗？")
     } else {
-        format!("「{tag}」{users} 人正在使用，是否确定删除？")
+        format!("有 {users} 人用了标签「{tag}」，确定删除吗？")
     }
 }

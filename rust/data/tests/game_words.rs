@@ -28,8 +28,8 @@ fn a_word_is_added_once_and_said_why_not_otherwise() {
     assert_eq!(add_game_word(&mut words, "   "), Err(""), "nothing typed says nothing");
     assert_eq!(add_game_word(&mut words, "刀"), Err("至少两个字"));
     assert_eq!(add_game_word(&mut words, "一二三四五六七八九"), Err("最多 8 个字"));
-    assert_eq!(add_game_word(&mut words, "银行家"), Err("内置游戏词里已经有了"));
-    assert_eq!(add_game_word(&mut words, "银行"), Err("内置游戏词里已经有了"), "a piece of a built-in one is kept out already");
+    assert_eq!(add_game_word(&mut words, "银行家"), Err("自带的游戏词里已经有了"));
+    assert_eq!(add_game_word(&mut words, "银行"), Err("自带的游戏词里已经有了"), "a piece of a built-in one is kept out already");
     assert_eq!(words, ["刷分狗", "MVP"]);
     assert!(remove_game_word(&mut words, "MVP"));
     assert!(!remove_game_word(&mut words, "MVP"));

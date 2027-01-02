@@ -37,7 +37,9 @@ pub fn game_rect(window: Option<ScreenRect>, estimate: Option<[f64; 4]>) -> Opti
 #[path = "win32.rs"]
 mod win32;
 #[cfg(windows)]
-pub use win32::{cursor_pos, exclusive_fullscreen, inner_rect_of, monitor_at, window_order, window_rect_at};
+pub use win32::{
+    cursor_pos, exclusive_fullscreen, front_program, inner_rect_of, monitor_at, window_at, window_order, window_rect, window_rect_at,
+};
 
 /// The top-level windows, front to back (none off Windows).
 #[cfg(not(windows))]
@@ -67,6 +69,12 @@ pub fn monitor_at(_x: i32, _y: i32) -> Option<ScreenRect> {
 #[cfg(not(windows))]
 pub fn cursor_pos() -> Option<(i32, i32)> {
     None
+}
+
+/// The program in front, by its process number (0, none, off Windows).
+#[cfg(not(windows))]
+pub fn front_program() -> u32 {
+    0
 }
 
 /// Whether a Direct3D program holds the screen (never off Windows).

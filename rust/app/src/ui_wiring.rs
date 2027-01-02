@@ -182,7 +182,7 @@ fn autostart(runner: &mut Runner, on: bool) {
 
 /// The toast when Windows did not take the change.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const AUTOSTART_FAILED: &str = "开机启动没设上";
+pub const AUTOSTART_FAILED: &str = "开机启动没设置成功，再试一次";
 
 /// Whether 开机启动 is on, as Windows has it: 设置 shows this, not what was last chosen.
 #[cfg(windows)]
@@ -205,7 +205,7 @@ thread_local! {
     static SAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// What 设置 said since the last turn (导出日志's file, 开机启动没设上), for its toast.
+/// What 设置 said since the last turn (导出日志's file, 开机启动没设置成功), for its toast.
 pub fn said() -> Vec<String> {
     SAID.with(|said| std::mem::take(&mut *said.borrow_mut()))
 }
@@ -219,7 +219,7 @@ fn say(words: &str) {
 pub fn export_words(written: &std::io::Result<std::path::PathBuf>) -> String {
     match written {
         Ok(path) => format!("已存到桌面：{}", path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()),
-        Err(_) => "桌面存不了文件，日志没导出".to_string(),
+        Err(_) => "没能存到桌面，看看磁盘是不是满了，再试一次".to_string(),
     }
 }
 
@@ -283,6 +283,22 @@ pub fn rekey(runner: &mut Runner, last: &mut (String, String)) {
 /// What 正在更新 says when the update did not go in after MAX_TRIES restarts.
 pub const UPDATE_STUCK: &str = "更新没装上，关掉所有模仿者小工具后重新打开";
 
+/// What 正在更新 says when the launcher could not be started (missing, or held by an antivirus).
+pub const NOT_STARTED: &str = "重启失败，再试一次";
+
+thread_local! {
+    static NOT_RESTARTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn note_not_restarted() {
+    NOT_RESTARTED.set(true);
+}
+
+/// Whether the last restart_after could not start the launcher, once.
+pub fn restart_failed() -> bool {
+    NOT_RESTARTED.take()
+}
+
 /// After `ms`, the launcher starts to lay the update over, and this app ends; started from the tray (`background`),
 /// the new version stays in the tray too. False when it was restarted into this version MAX_TRIES times lately and
 /// it did not go in: no restart then, which would only loop (the caller says [`UPDATE_STUCK`]).
@@ -301,6 +317,8 @@ pub fn restart_after(runner: &mut Runner, ms: u64, background: bool) -> bool {
     slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
         if app::wiring::updates::restart_into_update(&install, background) {
             let _ = slint::quit_event_loop();
+        } else {
+            note_not_restarted();
         }
     });
     true
@@ -332,7 +350,7 @@ mod tests {
         // v1.0.1 says 已存到桌面 / 开机启动没设上 in a toast; 2.0.0 put the first under the row and the second only in the log.
         say(AUTOSTART_FAILED);
         say("已存到桌面：日志.txt");
-        assert_eq!(said(), ["开机启动没设上", "已存到桌面：日志.txt"]);
+        assert_eq!(said(), ["开机启动没设置成功，再试一次", "已存到桌面：日志.txt"]);
         assert!(said().is_empty());
     }
 
@@ -340,7 +358,7 @@ mod tests {
     fn export_says_where_the_file_went_or_why_not() {
         let written = Ok(std::path::PathBuf::from("C:/Users/a/Desktop/模仿者小工具_日志_20261119-1200.txt"));
         assert_eq!(export_words(&written), "已存到桌面：模仿者小工具_日志_20261119-1200.txt");
-        assert_eq!(export_words(&Err(std::io::Error::other("no desktop"))), "桌面存不了文件，日志没导出");
+        assert_eq!(export_words(&Err(std::io::Error::other("no desktop"))), "没能存到桌面，看看磁盘是不是满了，再试一次");
     }
 
     #[test]

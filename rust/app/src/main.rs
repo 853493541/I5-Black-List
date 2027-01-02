@@ -41,6 +41,8 @@ mod notices;
 mod settings;
 mod shell;
 mod shots;
+#[cfg(test)]
+mod looks_tests;
 mod stream;
 mod ui_app;
 mod ui_dialogs;
@@ -87,7 +89,7 @@ fn main() -> ExitCode {
     let options = Options::parse(&args);
     let started = match startup::start(&options) {
         Ok(Outcome::Run(started)) => started,
-        Ok(Outcome::AlreadyRunning) => return ExitCode::SUCCESS,
+        Ok(Outcome::AlreadyRunning | Outcome::GoingBack) => return ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::FAILURE;
@@ -261,6 +263,40 @@ fn keys(_store: &data::store::Store, _log: &startup::AppLog) -> Box<dyn Keys> {
     Box::new(app::wiring::runner::NoKeys)
 }
 
+/// Sweeps what the release no longer ships, off the window's thread, once names can be read here. Where the models never
+/// load, the old version's files stay: they are the way back.
+fn sweep_once_it_reads(runner: Rc<RefCell<Runner>>, install: std::path::PathBuf) {
+    if runner.borrow().warming() {
+        slint::Timer::single_shot(Duration::from_secs(1), move || sweep_once_it_reads(runner, install));
+        return;
+    }
+    if !runner.borrow().reads() {
+        runner.borrow().log.warn("After start: names cannot be read here; the old version's files are kept.");
+        return;
+    }
+    let data_root = runner.borrow().root.clone();
+    let started = std::thread::Builder::new().name("AfterStart".into()).spawn(move || {
+        let cleaned = data::update::switchover::after_good_start(&install, VERSION);
+        startup::AppLog::open(&data_root).info(&format!(
+            "After start: confirmed {}, {} old files deleted, {} left for the next start.",
+            cleaned.confirmed, cleaned.files, cleaned.failed
+        ));
+        // v1.0.1's copy of its models, made when its folder's path had Chinese characters (about 99 MB).
+        let dropped = data::update::switchover::drop_v1_model_copy(&data::update::switchover::v1_copy_bases(), &data_root);
+        if dropped.files + dropped.failed > 0 {
+            startup::AppLog::open(&data_root).info(&format!(
+                "After start: v1.0.1's model copy: {} files ({} MB) deleted, {} left for the next start.",
+                dropped.files,
+                dropped.bytes / 1_000_000,
+                dropped.failed
+            ));
+        }
+    });
+    if let Err(error) = started {
+        runner.borrow().log.warn(&format!("After start: not run: {error}"));
+    }
+}
+
 fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Error>> {
     let Started { root, log, store, models, claim, install } = started;
     // Screen pixels, not scaled ones, before any window or screen copy: at 125 % a copy made without it is cut.
@@ -366,37 +402,23 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
                     app::wiring::life::Confirmed::Say(text) => told.say(&text),
                 }
             }
-            // Then sweep what the release no longer ships, off the window's thread.
-            let data_root = confirming.borrow().root.clone();
-            let started = std::thread::Builder::new().name("AfterStart".into()).spawn(move || {
-                let cleaned = data::update::switchover::after_good_start(&install, VERSION);
-                startup::AppLog::open(&data_root).info(&format!(
-                    "After start: confirmed {}, {} old files deleted, {} left for the next start.",
-                    cleaned.confirmed, cleaned.files, cleaned.failed
-                ));
-                // v1.0.1's copy of its models, made when its folder's path had Chinese characters (about 99 MB).
-                let dropped = data::update::switchover::drop_v1_model_copy(&data::update::switchover::v1_copy_bases(), &data_root);
-                if dropped.files + dropped.failed > 0 {
-                    startup::AppLog::open(&data_root).info(&format!(
-                        "After start: v1.0.1's model copy: {} files ({} MB) deleted, {} left for the next start.",
-                        dropped.files,
-                        dropped.bytes / 1_000_000,
-                        dropped.failed
-                    ));
-                }
-            });
-            if let Err(error) = started {
-                log.warn(&format!("After start: not run: {error}"));
-            }
+            sweep_once_it_reads(confirming.clone(), install);
         });
     }
     let (on_close, closing) = (runner.clone(), window.as_weak());
     window.window().on_close_requested(move || {
-        if on_close.borrow_mut().close(true) == Close::Quit {
+        let close = on_close.borrow_mut().close(true);
+        if close == Close::Quit {
             if let Some(window) = closing.upgrade() {
                 remember_place(&on_close.borrow(), &window);
             }
             let _ = slint::quit_event_loop();
+        } else if ui_dialogs::dialog_open() {
+            // The taskbar's 关闭窗口 with a dialog open: into the tray it would leave the dialog on screen alone.
+            if let Some(window) = closing.upgrade() {
+                on_close.borrow().log.info(&format!("Window: kept, a dialog is open ({}).", bring_back(&window)));
+            }
+            return slint::CloseRequestResponse::KeepWindowShown;
         }
         slint::CloseRequestResponse::HideWindow
     });
@@ -417,6 +439,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         }
     });
     let timer = slint::Timer::default();
+    let scene_timer = app::wiring::scene_timer::SceneTimer::default();
     let (pumped, shown) = (runner.clone(), window.as_weak());
     let pages = ui.clone();
     let mut updates = update_port::UpdatePort::default();
@@ -478,6 +501,11 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             }
         }
         let mut asks = pumped.borrow_mut().pump();
+        if pumped.borrow().scene_running() {
+            let drawn = pumped.clone();
+            // The runner in use (a scene's turn come inside another's work): this frame is left out.
+            scene_timer.run(move || drawn.try_borrow_mut().map_or(true, |mut runner| runner.scene_turn()));
+        }
         let checks_recorded = pumped.borrow().flow.recorded;
         if checks_recorded != recorded {
             recorded = checks_recorded;
@@ -492,9 +520,11 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             pumped.borrow_mut().take_announce_due();
             pumped.borrow().log.info("Update: 发现新版本 shown.");
         }
-        if shortcuts::take_activated() {
+        let returned = shortcuts::take_activated();
+        if returned {
             pumped.borrow_mut().window_returned();
         }
+        pages.time_passed(returned);
         pages.set_update(ui_app::UpdateShown::of(&pumped.borrow()));
         // 环境测试: its card, the report after a run from 设置, then 欢迎使用 on a new PC.
         pages.show_setup(&pumped.borrow().env.card);
@@ -512,7 +542,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
         if app::wiring::uncaught::take() {
             pumped.borrow_mut().flow.problem = Some(app::wiring::uncaught::problem());
         }
-        // Every check's problem in the pill (识别还没准备好 / 读不到屏幕 / 检查失败), never silent.
+        // Every check's problem in the pill (识别还没准备好 / 截屏失败 / 检查失败), never silent.
         let warming = pumped.borrow().warming();
         if let Some(words) = pages.show_problem(pumped.borrow().flow.problem.as_ref(), warming) {
             pumped.borrow().log.info(&format!("Header: {words}"));
@@ -559,7 +589,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
 }
 
 /// One look at 直播姬: nothing while it has no log (never set up on this PC).
-/// `point` is the game's button from the last check: 「直播画面」被游戏挡住了 when the game's window is over it there.
+/// `point` is the game's button from the last check: 「直播画面」要放在游戏上面 when the game's window is over it there.
 #[cfg(windows)]
 fn livehime_look() -> impl FnMut(Option<(i32, i32)>) -> Option<stream::LivehimeState> {
     let mut watch = win::livehime::SceneWatch::new(None);
@@ -646,6 +676,7 @@ fn bring_back(window: &MainWindow) -> String {
     let hwnd = handle.hwnd.get();
     let was = win::float::minimised(hwnd);
     let up = win::float::bring_back(hwnd);
+    ui_dialogs::raise_open();
     format!("was minimised {was}, restored {up}")
 }
 

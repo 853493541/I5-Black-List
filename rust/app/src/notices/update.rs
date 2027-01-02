@@ -7,7 +7,7 @@
 
 use data::update::Release;
 
-/// How long 更新完成，正在重启… shows before the app closes.
+/// How long 下载完成，正在重启安装… shows before the app closes.
 pub const RESTART_MS: u64 = 900;
 /// The dialog's card is at least this wide.
 pub const MIN_WIDTH: i32 = 460;
@@ -118,6 +118,7 @@ impl UpdateDialog {
             return self.done();
         }
         self.state = State::Downloading;
+        self.title = format!("正在更新到 {}", self.version);
         self.close_visible = false;
         self.band_visible = false;
         self.bar = Some(0);
@@ -137,15 +138,17 @@ impl UpdateDialog {
 
     pub fn done(&mut self) -> Effect {
         self.state = State::Restarting;
+        self.title = format!("正在更新到 {}", self.version);
         self.close_visible = false;
         self.band_visible = false;
         self.bar = Some(1000);
-        self.status = "更新完成，正在重启…".into();
+        self.status = "下载完成，正在重启安装…".into();
         Effect::RestartAfter(RESTART_MS)
     }
 
     pub fn failed(&mut self, message: &str) {
         self.state = State::Failed;
+        self.title = "更新失败".into();
         self.bar = None;
         self.status = message.into();
         self.band_visible = true;

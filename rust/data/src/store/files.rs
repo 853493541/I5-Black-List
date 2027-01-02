@@ -34,11 +34,15 @@ pub fn atomic_write(path: &Path, saved: &impl Serialize) -> io::Result<()> {
     }
     let temporary = with_suffix(path, ".tmp");
     // On disk before the rename: after a power cut NTFS can keep the rename and lose the data, an empty list.
-    let mut file = std::fs::File::create(&temporary)?;
-    std::io::Write::write_all(&mut file, text.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
+    write_through(&temporary, text.as_bytes())?;
     std::fs::rename(&temporary, path)
+}
+
+/// A file written and on disk, not only in Windows' cache.
+pub(crate) fn write_through(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()
 }
 
 /// What a file holds: None when there is no such file, an error when it cannot be read or is not JSON the app wrote.
@@ -63,7 +67,10 @@ pub fn daily_backup(path: &Path, now: NaiveDateTime) {
     }
     let copy = || -> io::Result<()> {
         std::fs::create_dir_all(&folder)?;
-        std::fs::write(&target, std::fs::read(path)?)?;
+        // Under its name only once whole: a copy cut off by a power cut would stand for the day's.
+        let partial = folder.join(format!("{stem}.part"));
+        write_through(&partial, &std::fs::read(path)?)?;
+        std::fs::rename(&partial, &target)?;
         let mut old: Vec<PathBuf> = std::fs::read_dir(&folder)?
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| {
@@ -86,4 +93,14 @@ pub fn set_aside(path: &Path, now: NaiveDateTime) -> Option<PathBuf> {
     let (stem, suffix) = stem_suffix(path);
     let target = path.with_file_name(format!("{stem}.unreadable-{}{suffix}", now.format("%Y%m%d-%H%M%S")));
     std::fs::rename(path, &target).ok().map(|_| target)
+}
+
+/// 清空数据: the files `set_aside` moved out of the way hold names too.
+pub fn remove_set_aside(root: &Path) {
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.contains(".unreadable-") && name.ends_with(".json") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }

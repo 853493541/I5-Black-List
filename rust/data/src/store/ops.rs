@@ -5,9 +5,12 @@ use super::settings::{Settings, MAX_CUSTOM_TAGS};
 use super::sounds::Scenes;
 use super::text::{clean_nickname, clean_stored_name, clean_tag, coerce_tags, fold, kept_name, kept_note, merge_reason, order_tags, tags_and_reason};
 use super::text::{MAX_NAME, TAGS};
-use super::{Combo, Entry, Like, Store};
+use super::unsaved::{retry, File, RETRY};
+use super::{files, Combo, Entry, Like, Store};
 use common::text::head;
+use std::collections::HashSet;
 use std::io;
+use std::time::Instant;
 
 /// What became of renaming a tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -364,20 +367,39 @@ impl Store {
         self.save_scans();
     }
 
-    /// 清空数据: every name, record and setting dropped, the player's sounds too; the next open is a new app.
+    /// 清空数据: every name, record and setting dropped, the player's sounds and the unreadable files set aside too
+    /// (backups/ stays); the next open is a new app. When a file cannot be written, everything is put back as it was and
+    /// the error returned: never cleared on screen with the names back at the next open.
     pub fn reset(&mut self) -> io::Result<()> {
-        self.entries.clear();
-        self.likes.clear();
-        self.combos.clear();
-        self.me = Scenes::default();
-        self.scans.clear();
-        self.settings = Settings::default();
+        let empty = Store {
+            root: self.root.clone(),
+            clock: self.clock,
+            entries: Vec::new(),
+            likes: Vec::new(),
+            combos: Vec::new(),
+            me: Scenes::default(),
+            scans: Vec::new(),
+            settings: Settings::default(),
+            load_warning: String::new(),
+            unread: HashSet::new(),
+            unsaved: Default::default(),
+        };
+        // A file not read at open goes last: what it holds is not in memory to put back.
+        let mut order = File::ALL;
+        order.sort_by_key(|file| self.unread.contains(&self.path_of(*file)));
+        let deadline = Instant::now() + RETRY;
+        for (at, file) in order.into_iter().enumerate() {
+            if let Err(error) = retry(deadline, || empty.write(file)) {
+                for written in &order[..at] {
+                    self.save(*written);
+                }
+                return Err(error);
+            }
+        }
+        *self = empty;
+        files::remove_set_aside(&self.root);
         let _ = std::fs::remove_dir_all(self.sound_dir());
-        self.load_warning.clear();
-        self.save_entries()?;
-        self.save_likes()?;
-        self.save_scans();
-        self.save_settings()
+        Ok(())
     }
 }
 

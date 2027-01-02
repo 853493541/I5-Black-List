@@ -38,6 +38,11 @@ fn clipboard_text() -> Option<String> {
 #[cfg(test)]
 use tests::clipboard_text;
 
+/// Whether 导入 opens 确认导入 first, with 标签 to choose: what the button and the line beside it say.
+fn show_step(ui: &BatchAddDialog, rows: &[ImportRow], catalog: &[String], game_words: &[String]) {
+    ui.set_tags_next(!data::import::suggest_tags_with(&checked(rows), catalog, game_words).is_empty());
+}
+
 /// 批量导入: the paste read as it is typed; 导入 sends the rows left ticked. A row ticked or unticked by hand stays so
 /// while the text changes around it.
 pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformError> {
@@ -53,8 +58,13 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     let elsewhere: Vec<data::import::Entry> =
         store.likes.iter().map(|like| data::import::Entry::new(&like.name, "", &[])).collect();
     let catalog = store.tag_catalog();
+    let step = {
+        let (catalog, game_words) = (catalog.clone(), store.settings.game_words.clone());
+        Rc::new(move |ui: &BatchAddDialog, rows: &[ImportRow]| show_step(ui, rows, &catalog, &game_words))
+    };
     let show = {
         let (weak, rows, picked) = (ui.as_weak(), rows.clone(), picked.clone());
+        let step = step.clone();
         let timed = std::cell::Cell::new(false);
         move |text: &str| {
             let began = std::time::Instant::now();
@@ -73,6 +83,7 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
             if let Some(ui) = weak.upgrade() {
                 let rows = rows.borrow();
                 models::fill_batch(&ui, &rows);
+                step(&ui, &rows);
                 ui.set_error(if rows.is_empty() && !text.trim().is_empty() { "没有读到名字" } else { "" }.into());
                 ui.set_note("".into());
             }
@@ -93,7 +104,7 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
         }
         words.unwrap_or_default().into()
     });
-    let (weak, held, hand) = (ui.as_weak(), rows.clone(), picked.clone());
+    let (weak, held, hand, step_row) = (ui.as_weak(), rows.clone(), picked.clone(), step.clone());
     ui.on_toggled(move |row| {
         let mut rows = held.borrow_mut();
         // On 嘉宾 already: a player is on one list, so the row stays off.
@@ -103,6 +114,7 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
         }
         if let Some(ui) = weak.upgrade() {
             models::fill_ticks(&ui, &rows);
+            step_row(&ui, &rows);
         }
     });
     let (weak, held, hand) = (ui.as_weak(), rows.clone(), picked.clone());
@@ -116,6 +128,7 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
         }
         if let Some(ui) = weak.upgrade() {
             models::fill_ticks(&ui, &rows);
+            step(&ui, &rows);
         }
     });
     let (held, bus_import) = (rows.clone(), bus.clone());
@@ -124,11 +137,11 @@ pub fn batch(store: &Store, bus: &Bus, text: &str) -> Result<Opened, PlatformErr
     // Anything pasted.
     let pasted = paste.clone();
     crate::modal::ways_out(&ui, send(bus, DialogAction::Closed), move || !pasted.borrow().trim().is_empty());
-    opened(ui, About::Batch(rows, paste, picked))
+    opened(ui, bus, About::Batch(rows, paste, picked))
 }
 
 /// 批量导入 opened again on its own paste: the ticks as they were (a row per line, in order; extra ticks are left).
-pub fn tick(opened: &Opened, ticks: &[bool]) {
+pub fn tick(store: &Store, opened: &Opened, ticks: &[bool]) {
     let (About::Batch(rows, _, picked), Some(ui)) = (&opened.about, opened.dialog::<BatchAddDialog>()) else { return };
     let mut rows = rows.borrow_mut();
     if rows.len() != ticks.len() {
@@ -141,6 +154,7 @@ pub fn tick(opened: &Opened, ticks: &[bool]) {
         row.checked = *on;
     }
     models::fill_ticks(ui, &rows);
+    show_step(ui, &rows, &store.tag_catalog(), &store.settings.game_words);
 }
 
 #[cfg(test)]

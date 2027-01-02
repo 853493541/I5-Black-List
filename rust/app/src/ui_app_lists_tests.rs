@@ -72,7 +72,7 @@ fn a_guests_name_moves_to_the_list_only_when_asked() {
     step(&ui, yes.event().unwrap());
     assert!(store.borrow().contains_name("心动小鹿"));
     assert!(store.borrow().like_index("心动小鹿").is_none(), "on one list only");
-    assert_eq!(toast(&ui), ("已添加「心动小鹿」".to_string(), true));
+    assert_eq!(toast(&ui), ("已加入黑名单「心动小鹿」".to_string(), true));
     ui.window.global::<crate::ListData>().invoke_undo();
     ui.pump();
     assert!(!store.borrow().contains_name("心动小鹿"));
@@ -125,7 +125,7 @@ fn guest_dialog_saves_and_deletes_toast_with_undo() {
     step(&ui, UiEvent::Guests(GuestAction::AddGuest));
     let save = G::Save { name: "心动小鹿".into(), nickname: "小鹿".into(), reason: String::new(), scenes: Scenes::of(&["lace"]) };
     step(&ui, UiEvent::GuestEdit(save));
-    assert_eq!(guests_toast(&ui), ("「小鹿」加进嘉宾了".to_string(), true));
+    assert_eq!(guests_toast(&ui), ("已加入嘉宾「小鹿」".to_string(), true));
     guests_undo(&ui);
     assert!(store.borrow().likes.is_empty(), "撤销 takes the 添加 back");
     assert_eq!(guests_toast(&ui), ("已撤销".to_string(), false));
@@ -222,7 +222,7 @@ fn a_list_delete_takes_an_add_s_undo_off_the_guests_toast() {
     ui.window.set_page(2);
     step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
     step(&ui, UiEvent::Dialog(D::SaveName { name: "嘉宾页的路人".into(), tags: Vec::new(), detail: String::new() }));
-    assert_eq!(guests_toast(&ui), ("已添加「嘉宾页的路人」".to_string(), true));
+    assert_eq!(guests_toast(&ui), ("已加入黑名单「嘉宾页的路人」".to_string(), true));
     ui.window.set_page(1);
     let first = store.borrow().entries[0].name.clone();
     step(&ui, UiEvent::List(ListAction::Delete(0)));

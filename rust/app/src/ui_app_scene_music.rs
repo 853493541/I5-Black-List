@@ -3,7 +3,8 @@
 //! (wiring::scene_music). A child of ui_app, so it reaches MainUi's own parts.
 
 use std::cell::{Cell, RefCell};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::Instant;
 
 use app::wiring::scene_music::{self, with_music, MusicPort, Preview, ScenePlay, Trimming};
@@ -24,6 +25,14 @@ const DOUBLE_CLICK_S: f64 = 0.5;
 struct TrimOpen {
     ui: SoundTrimDialog,
     trim: Trimming,
+}
+
+/// A file 上传 picked, being read on a thread of its own (a video can take seconds): the 场景 it is for, its name, and
+/// where its sound comes. Let go of (场景管理 closed, another file picked), what comes is dropped.
+struct Reading {
+    key: String,
+    file_name: String,
+    sound: Receiver<Result<sound::Decoded, sound::ImportError>>,
 }
 
 /// What 场景管理's sound keeps between the player's clicks.
@@ -51,8 +60,7 @@ pub(super) struct SceneSound {
     /// and not by ⏸; `sight` says whether the dialog is in sight (tests give their own).
     rested: Cell<bool>,
     pub sight: RefCell<SightFn>,
-    /// The file 上传 picked, read at the next tick so 正在读取… is on screen while it is read.
-    reading: RefCell<Option<(String, PathBuf)>>,
+    reading: RefCell<Option<Reading>>,
 }
 
 /// What says whether a window is in sight.
@@ -165,8 +173,8 @@ impl MainUi {
         }
     }
 
-    fn tell(&self, text: &str, warn: bool) {
-        *self.sound.note.borrow_mut() = (text.to_string(), warn, self.shown_scene());
+    fn tell(&self, key: &str, text: &str, warn: bool) {
+        *self.sound.note.borrow_mut() = (text.to_string(), warn, key.to_string());
     }
 
     fn preview_does(&self, todo: Vec<Preview>) {
@@ -190,6 +198,7 @@ impl MainUi {
         let todo = self.with_music(|music| self.sound.play.borrow_mut().settle(true, music));
         drop(todo);
         self.close_trim(now);
+        *self.sound.reading.borrow_mut() = None;
         self.sound.key_waiting.set(false);
     }
 
@@ -298,7 +307,7 @@ impl MainUi {
         };
         match win::hotkey::take_key(key.as_deref(), modifiers, &check) {
             // 检查 and 场景 never share a key: one press would do both.
-            Err("场景已在用这个键，换一个") => *note.borrow_mut() = "检查已在用这个键，换一个".into(),
+            Err("这个键已经给场景用了，换一个") => *note.borrow_mut() = "这个键已经给检查用了，换一个".into(),
             Err(wrong) => *note.borrow_mut() = wrong.into(),
             Ok(display) if !super::key_free(&display) => {
                 // Refused: the key it had before is kept, and works again as the box lets go.
@@ -377,37 +386,58 @@ impl MainUi {
             return;
         }
         let name = crate::guestedit::SCENES.iter().find(|(k, _, _)| *k == key).map_or(key, |(_, name, _)| *name);
-        let Some(source) = pick_sound(&format!("给「{name}」上传配乐"), self.window.window()) else { return };
+        // Over 场景管理, not the main window under it, which is off: the front goes back to 场景管理 after.
+        let manager = self.current.borrow().as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).map(|ui| ui.clone_strong());
+        let over = manager.as_ref().map_or(self.window.window(), |ui| ui.window());
+        let Some(source) = pick_sound(&format!("给「{name}」上传配乐"), over) else { return };
         self.read_soon(key, source);
     }
 
-    /// 正在读取… under the 配乐 now, and the file read at the next tick, once that is drawn: a video can take seconds.
+    /// 正在读取… under the 配乐 while the file is read, the window as alive as ever; `scenes_tick` takes what came.
     pub(super) fn read_soon(&self, key: &str, source: PathBuf) {
-        self.tell("正在读取…", false);
-        *self.sound.reading.borrow_mut() = Some((key.to_string(), source));
+        self.tell(key, "正在读取…", false);
+        let file_name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let (done, sound) = channel();
+        // No thread: the sender goes with it, and the file could not be read.
+        let _ = std::thread::Builder::new().name("upload".into()).spawn(move || {
+            let _ = done.send(sound::decode(&source));
+        });
+        *self.sound.reading.borrow_mut() = Some(Reading { key: key.to_string(), file_name, sound });
     }
 
-    /// The file chosen for 上传 read: kept at once when short, else 选择片段 opened on it.
-    pub(super) fn upload_from(&self, now: f64, key: &str, source: &Path) {
-        let file_name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let decoded = match sound::decode(source) {
+    /// The file being read, if its sound came since: taken in. True when it did.
+    fn take_reading(&self, now: f64) -> bool {
+        let came = match self.sound.reading.borrow().as_ref().map(|reading| reading.sound.try_recv()) {
+            None | Some(Err(TryRecvError::Empty)) => return false,
+            Some(Ok(came)) => came,
+            Some(Err(TryRecvError::Disconnected)) => Err(sound::ImportError::Player("这个文件放不了")),
+        };
+        let Some(Reading { key, file_name, .. }) = self.sound.reading.borrow_mut().take() else { return false };
+        self.uploaded(now, &key, &file_name, came);
+        true
+    }
+
+    /// The file chosen for 上传 is read: kept at once when short, else 选择片段 opened on it.
+    fn uploaded(&self, now: f64, key: &str, file_name: &str, decoded: Result<sound::Decoded, sound::ImportError>) {
+        let decoded = match decoded {
             Ok(decoded) => decoded,
             Err(error) => {
-                self.tell(error.message(), true);
+                self.tell(key, error.message(), true);
                 return;
             }
         };
-        self.tell("", false);
+        self.tell(key, "", false);
         if decoded.seconds <= sound::level::CLIP_S {
-            self.keep(key, &file_name, &decoded, 0.0, sound::level::CLIP_S);
+            self.keep(key, file_name, &decoded, 0.0, sound::level::CLIP_S);
             return;
         }
         let muted = self.with_music(|music| music.is_none_or(|music| music.muted || music.level(key) <= 0));
-        let trim = Trimming::new(key, &file_name, decoded, scene_music::trial_folder(), muted);
+        let trim = Trimming::new(key, file_name, decoded, scene_music::trial_folder(), muted);
         match SoundTrimDialog::new() {
             Ok(ui) => {
                 self.wire_trim(&ui, &trim);
-                let _ = ui_dialogs::show_laid(&ui);
+                let weak = ui.as_weak();
+                let _ = ui_dialogs::show_laid(&ui, move || if let Some(ui) = weak.upgrade() { ui.invoke_closed() });
                 crate::modal::paint(&ui, self.window.get_dark());
                 *self.sound.trim.borrow_mut() = Some(TrimOpen { ui, trim });
                 // The sound plays from its start as the dialog opens: the player listens for the part.
@@ -475,7 +505,7 @@ impl MainUi {
             Some(Some((start, length))) => {
                 let open = self.sound.trim.borrow_mut().take();
                 if let Some(TrimOpen { ui, trim }) = open {
-                    let _ = ui.hide();
+                    ui_dialogs::close(&ui);
                     self.keep(&trim.key, &trim.name, &trim.decoded, start, length);
                 }
             }
@@ -503,7 +533,7 @@ impl MainUi {
         let open = self.sound.trim.borrow_mut().take();
         if let Some(TrimOpen { ui, mut trim }) = open {
             self.with_music(|music| trim.quiet(now, music));
-            let _ = ui.hide();
+            ui_dialogs::close(&ui);
         }
     }
 
@@ -520,7 +550,7 @@ impl MainUi {
         let kept = match sound::save_clip(decoded, &sound::song_name(key, &folder), &folder, start, length) {
             Ok(kept) => kept,
             Err(error) => {
-                self.tell(error.message(), true);
+                self.tell(key, error.message(), true);
                 self.refill_scenes();
                 return;
             }
@@ -546,9 +576,7 @@ impl MainUi {
         }
         self.rest_out_of_sight();
         let now = self.sound.now();
-        let reading = self.sound.reading.borrow_mut().take();
-        if let Some((key, source)) = reading {
-            self.upload_from(now, &key, &source);
+        if self.take_reading(now) {
             self.refill_scenes();
         }
         let key = self.shown_scene();

@@ -317,7 +317,7 @@ fn every_dialog_draws_and_fits_a_short_screen_with_its_buttons() {
     heights.push(("suggest-tall", suggest(8)));
     let confirm = ConfirmDialog::new().expect("built");
     confirm.set_heading("清空黑名单".into());
-    confirm.set_body("黑名单里的 3 人都会删掉。可以在 设置 › 恢复备份 里找回。".into());
+    confirm.set_body("将删除黑名单里的 3 人，确定清空吗？".into());
     confirm.set_confirm("清空".into());
     heights.push((
         "confirm",

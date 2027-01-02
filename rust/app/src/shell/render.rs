@@ -7,6 +7,7 @@ use slint::platform::{WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
 
 use super::{apply, Page, ShellModel, StreamState, Tone};
+use crate::stream::{row_status, LivehimeState, SceneIssue};
 use crate::MainWindow;
 
 type Error = Box<dyn std::error::Error>;
@@ -50,7 +51,7 @@ pub struct Shot {
     pub panel_open: bool,
 }
 
-/// The shots ui_shots.py takes of the frame, by its file names (without the number).
+/// The shots ui_shots.py takes of the frame, by its file names (without the number); 直播模式 with 直播姬's longest words.
 pub fn shots() -> Vec<Shot> {
     let mut list = Vec::new();
     for page in Page::ALL {
@@ -60,7 +61,7 @@ pub fn shots() -> Vec<Shot> {
     list.push(Shot { name: "header_检查", model: demo_model(), panel_open: true });
     let streaming = ShellModel {
         stream_on: true,
-        stream: Some(StreamState { words: "「直播画面」被游戏挡住了，置顶后切换一次直播姬场景".into(), ok: false }),
+        stream: row_status(true, &LivehimeState::Found(SceneIssue::Missing)).map(|(words, _)| StreamState { words, ok: false }),
         ..demo_model()
     };
     list.push(Shot { name: "header_检查_直播模式", model: streaming, panel_open: true });

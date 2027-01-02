@@ -427,7 +427,7 @@
    "state": "downloading"
   },
   "failed": {
-   "title": "正在更新到 v9.9.9",
+   "title": "更新失败",
    "summary": "当前版本 v1.0.1 · 12.3 MB",
    "notes": "· 花边铺满整个游戏\n· 卡片跟着游戏大小\n· 检查更快",
    "status": "下载失败，等会儿再试",
@@ -442,7 +442,7 @@
    "title": "正在更新到 v9.9.9",
    "summary": "当前版本 v1.0.1 · 12.3 MB",
    "notes": "· 花边铺满整个游戏\n· 卡片跟着游戏大小\n· 检查更快",
-   "status": "更新完成，正在重启…",
+   "status": "下载完成，正在重启安装…",
    "bar": 1000,
    "close": false,
    "band": false,

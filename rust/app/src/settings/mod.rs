@@ -27,7 +27,7 @@ use data::store::Store;
 /// What a row of 设置 asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// 开机启动: the app sets start with Windows (win crate), then shows what Windows has; "开机启动没设上" when it failed.
+    /// 开机启动: the app sets start with Windows (win crate), then shows what Windows has; "开机启动没设置成功，再试一次" when it failed.
     SetAutostart(bool),
     /// 关闭窗口时: true for 最小化到托盘.
     SetCloseToTray(bool),

@@ -130,14 +130,14 @@ pub fn scene_dots(scenes: &Scenes) -> Vec<String> {
     keys
 }
 
-/// Nothing on 不放, 随机, the one scene's name, or N个场景.
+/// Nothing on 不放, 随机, the one scene's name, or N 个场景.
 pub fn scenes_said(scenes: &Scenes) -> String {
     let keys = scene_dots(scenes);
     match keys.as_slice() {
         [] => String::new(),
         [one] if one == "random" => "随机".into(),
         [one] => scene_name(one).into(),
-        many => format!("{}个场景", many.len()),
+        many => format!("{} 个场景", many.len()),
     }
 }
 
@@ -159,20 +159,20 @@ pub fn zh_ago(stamp: &str, now: DateTime<FixedOffset>) -> String {
     }
     let minutes = (seconds / 60.0).floor() as i64;
     if minutes < 60 {
-        return format!("{minutes}分钟前");
+        return format!("{minutes} 分钟前");
     }
     let hours = (seconds / 3600.0).floor() as i64;
     if hours < 24 {
-        return format!("{hours}小时前");
+        return format!("{hours} 小时前");
     }
     let days = (seconds / 86400.0).floor() as i64;
     if days < 30 {
-        return format!("{days}天前");
+        return format!("{days} 天前");
     }
     if days / 30 < 12 {
-        return format!("{}个月前", days / 30);
+        return format!("{} 个月前", days / 30);
     }
-    format!("{}年前", days / 365)
+    format!("{} 年前", days / 365)
 }
 
 fn shown_name(like: &Like) -> &str {

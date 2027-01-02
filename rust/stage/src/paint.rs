@@ -4,6 +4,7 @@
 //! the game leaves the lobby picture out (the game shows through), drawing on transparent.
 
 use scenes::prim::{Frame, Prim, PICTURE};
+use std::sync::{Arc, OnceLock};
 use wgpu::util::DeviceExt;
 
 /// Which adapter to ask for.
@@ -19,11 +20,15 @@ pub enum Adapter {
 }
 
 /// An instance, adapter, device and queue. On Windows only DX12 (DirectComposition needs it).
+#[derive(Clone)]
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// The first error the device gave. wgpu's own answer to one is a panic, which closed the app when a driver
+    /// was updated or reset.
+    fault: Arc<OnceLock<String>>,
 }
 
 impl Gpu {
@@ -53,12 +58,39 @@ impl Gpu {
                 ..Default::default()
             }))
                 .map_err(|e| e.to_string())?;
+        let fault = Arc::new(OnceLock::new());
+        let (failed, lost) = (fault.clone(), fault.clone());
+        device.on_uncaptured_error(Box::new(move |error: wgpu::Error| {
+            let _ = failed.set(error.to_string().split_whitespace().collect::<Vec<_>>().join(" "));
+        }));
+        device.set_device_lost_callback(move |_, why| {
+            let _ = lost.set(format!("the device was lost: {why}"));
+        });
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
+            fault,
         })
+    }
+
+    /// Err once the device was lost or refused something: nothing drawn on it since can be trusted, and a new
+    /// `Gpu` has to be opened.
+    pub fn check(&self) -> Result<(), String> {
+        self.fault.get().map_or(Ok(()), |why| Err(why.clone()))
+    }
+
+    /// Asks the chip now: a device lost while nothing was drawn only says so when it is used.
+    pub fn works(&self) -> bool {
+        let _ = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.submit([]);
+        self.check().is_ok()
     }
 
     /// The adapter's name, kind and backend, e.g. "Microsoft Basic Render Driver (Cpu, Dx12)".
@@ -363,8 +395,9 @@ impl Offscreen {
         }
     }
 
-    /// The last frame's bytes, 4 per pixel, rows packed, waiting for the chip.
-    pub fn read(&self, gpu: &Gpu) -> Vec<u8> {
+    /// The last frame's bytes, 4 per pixel, rows packed, waiting for the chip; Err when the device gave none.
+    pub fn read(&self, gpu: &Gpu) -> Result<Vec<u8>, String> {
+        gpu.check()?;
         let row = self.width * 4;
         let padded =
             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -389,14 +422,21 @@ impl Offscreen {
             self.texture.size(),
         );
         gpu.queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let (sender, answer) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |ready| {
+            let _ = sender.send(ready.is_ok());
+        });
         let _ = gpu.device.poll(wgpu::PollType::Wait);
+        if answer.try_recv() != Ok(true) {
+            gpu.check()?;
+            return Err("the frame could not be read back".into());
+        }
         let mapped = buffer.slice(..).get_mapped_range();
-        mapped
+        Ok(mapped
             .chunks(padded as usize)
             .flat_map(|line| &line[..row as usize])
             .copied()
-            .collect()
+            .collect())
     }
 }
 

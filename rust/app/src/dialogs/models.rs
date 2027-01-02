@@ -28,6 +28,21 @@ pub fn text_width(text: &str, size: f32) -> f32 {
         .sum()
 }
 
+/// The room for a question in ConfirmDialog's 400 px card, a little less than it has: real letters run wider.
+const ASK_ROOM: f32 = 340.0;
+
+/// ConfirmDialog's question: on one line when it fits, else broken after its last ，, so no one or two characters are
+/// left alone on a line.
+pub fn ask_lines(question: &str) -> String {
+    match question.rfind('，') {
+        Some(at) if text_width(question, 14.0) > ASK_ROOM => {
+            let (first, rest) = question.split_at(at + '，'.len_utf8());
+            format!("{first}\n{rest}")
+        }
+        _ => question.to_string(),
+    }
+}
+
 /// A pill's width: its words at 12 px and 9 px either side.
 pub fn pill_width(tag: &str) -> f32 {
     text_width(tag, 12.0) + 18.0

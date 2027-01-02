@@ -47,7 +47,7 @@ fn gap_proof_pictures() {
     let ui = MainUi::new(store(), "2.0.0").unwrap();
     ui.window.set_page(3);
     ui.refresh();
-    ui.say_settings("开机启动没设上");
+    ui.say_settings("开机启动没设置成功，再试一次");
     save("23_settings_toast.png", &crate::shots::draw(&ui.window, (900.0, 560.0), 1.0).unwrap());
 
     // 记录: × on the time under the pointer (gap 21).

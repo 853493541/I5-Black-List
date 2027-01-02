@@ -8,7 +8,7 @@ half second: frames so far, the frame's size, how many pixels are red and the bo
 Three cases, each a fresh app with 直播模式 on in an APPDATA of its own, Notepad in front, Alt+1:
   full      the sample lobby full-screen
   windowed  the lobby in a 1600x900 window with a title bar (MuMu windowed)
-  card-off  as full, with 设置 › 直播画面 不显示
+  card-off  as full, with 设置 › 直播黑名单 不显示
 Each case asserts:
   opens          直播画面 is up once the app starts, and its taskbar button is as meant: none on Windows 11
                  (build 22000 on), kept on Windows 10 (Windows 10 captures only a window with one)
@@ -54,7 +54,7 @@ def build() -> int:
 
 def streaming_app(exe: Path, home: Path, card_off: bool = False, basic: bool = False, stream: bool = True) -> App:
     """check_visible's App with 直播模式 on (its guide already seen) and 示例坏人 on 黑名单, before the exe starts;
-    `card_off`: 设置 › 直播画面 不显示 (viewers get the ring alone, as in v1.0.1); in 基础模式 when `basic` (the marks go
+    `card_off`: 设置 › 直播黑名单 不显示 (viewers get the ring alone, as in v1.0.1); in 基础模式 when `basic` (the marks go
     only into 直播画面, nothing onto the screen); 直播模式 off when not `stream`."""
     original = subprocess.Popen
 
@@ -163,7 +163,7 @@ def light(path: Path) -> tuple[int, tuple[int, int, int, int] | None]:
 
 
 def card_shown(report: Path) -> None:
-    """设置 › 直播画面: by default viewers get the 黑名单 card (玩家一 and its tag, light on dark red) beside the ring; with
+    """设置 › 直播黑名单: by default viewers get the 黑名单 card (玩家一 and its tag, light on dark red) beside the ring; with
     不显示 the ring alone. Told apart by the light pixels of the two full-screen captures."""
     shown, hidden = report / "full-stream.png", report / "card-off-stream.png"
     if not (shown.exists() and hidden.exists()):

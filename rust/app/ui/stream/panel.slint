@@ -18,6 +18,7 @@ export component StreamPanel inherits HorizontalLayout {
     in property <bool> tone-ok;
     // The width kept for the longest words, so the panel keeps its size as they come and go.
     in property <length> status-room: 300px;
+    out property <bool> status-whole: measure.preferred-width <= status-room - 8px;
     // 关闭 / 开启 clicked.
     callback choice-changed(bool);
     spacing: 4px;

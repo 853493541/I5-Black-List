@@ -6,8 +6,9 @@ use crate::notices::queue::{CornerNotice, Measure};
 use crate::notices::view::fill_notice;
 use crate::NoticeWindow;
 use app::wiring::stubs::{CheckResult, Notice, NoticeKind, SeatMark};
+use slint::winit_030::winit::window::WindowAttributes;
 use slint::ComponentHandle;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -67,6 +68,8 @@ fn point_for(kind: &NoticeKind, press: Option<(i32, i32)>, button: Option<(i32, 
 pub struct CornerPort {
     queue: CornerNotice,
     windows: Vec<NoticeWindow>,
+    /// Which of them float since they were shown: a window shown the first time has no handle until the next turn.
+    floating: Vec<bool>,
     measurer: Option<Measurer>,
     started: Instant,
     /// The 黑名单 players (name, tags) and 嘉宾 of the result about to be shown.
@@ -81,10 +84,14 @@ pub struct CornerPort {
 }
 
 impl CornerPort {
+    /// Made before the app's first window: the cards' windows need Slint set up for them.
     pub fn new() -> CornerPort {
+        // Set up already (tests, screenshots): those have no real windows to keep from the focus.
+        let _ = slint::BackendSelector::new().with_winit_window_attributes_hook(attributes).select();
         CornerPort {
             queue: CornerNotice::new(),
             windows: Vec::new(),
+            floating: Vec::new(),
             measurer: None,
             started: Instant::now(),
             people: Default::default(),
@@ -121,18 +128,19 @@ impl CornerPort {
     fn draw(&mut self) {
         let cards = self.queue.cards().to_vec();
         while self.windows.len() < cards.len() {
-            match NoticeWindow::new() {
+            match quiet_window() {
                 Ok(window) => {
                     let clicks = self.pointer.clone();
                     window.on_clicked(move || clicks.borrow_mut().push(Pointer::Click));
                     let hovers = self.pointer.clone();
                     window.on_hovered(move |inside| hovers.borrow_mut().push(Pointer::Hover(inside)));
                     self.windows.push(window);
+                    self.floating.push(false);
                 }
                 Err(_) => return,
             }
         }
-        for (index, window) in self.windows.iter().enumerate() {
+        for ((index, window), floating) in self.windows.iter().enumerate().zip(&mut self.floating) {
             match cards.get(index).filter(|card| card.visible) {
                 Some(card) => {
                     fill_notice(window, &card.message, card.left, card.spin);
@@ -141,14 +149,15 @@ impl CornerPort {
                         Some(screen) => window.window().set_position(screen.place(card.pos)),
                         None => window.window().set_position(slint::LogicalPosition::new(card.pos.0 as f32, card.pos.1 as f32)),
                     }
-                    let fresh = !window.window().is_visible();
                     let _ = window.show();
-                    if fresh {
-                        float(window);
+                    if !*floating {
+                        *floating = float(window);
                     }
                 }
                 None => {
                     let _ = window.hide();
+                    // winit writes the window's style anew each time it is shown or hidden.
+                    *floating = false;
                 }
             }
         }
@@ -171,7 +180,7 @@ impl Notice for CornerPort {
 
     fn show(&mut self, kind: NoticeKind) {
         if self.measurer.is_none() {
-            self.measurer = NoticeWindow::new().ok().map(Measurer);
+            self.measurer = quiet_window().ok().map(Measurer);
         }
         let Some(measure) = self.measurer.take() else { return };
         let now = self.now();
@@ -205,19 +214,47 @@ impl Notice for CornerPort {
     }
 }
 
-/// Topmost, never taking the focus, out of the taskbar.
-#[cfg(windows)]
-fn float(window: &NoticeWindow) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    if let Ok(handle) = window.window().window_handle().window_handle() {
-        if let RawWindowHandle::Win32(handle) = handle.as_raw() {
-            win::float::float_window(handle.hwnd.get());
-        }
+thread_local! {
+    /// The window being made is a card's.
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A card's window, which never takes the focus from the game as it is shown.
+fn quiet_window() -> Result<NoticeWindow, slint::PlatformError> {
+    QUIET.set(true);
+    let made = NoticeWindow::new();
+    if let Ok(window) = &made {
+        // Its real window is asked for here at the latest.
+        let _ = window.window();
     }
+    QUIET.set(false);
+    made
+}
+
+/// What winit makes a window with: a card's not active, so winit shows it with SW_SHOWNOACTIVATE, the first time and
+/// each later one (0.30.13, WindowFlags::apply_diff: a plain window is shown with SW_SHOW, which takes the front).
+fn attributes(made: WindowAttributes) -> WindowAttributes {
+    if !QUIET.get() {
+        return made;
+    }
+    #[cfg(windows)]
+    let made = slint::winit_030::winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(made, true);
+    made.with_active(false)
+}
+
+/// Topmost, never taking the focus when clicked either, out of the taskbar. False: its real window is not made yet.
+#[cfg(windows)]
+fn float(window: &NoticeWindow) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = window.window().window_handle();
+    let Ok(RawWindowHandle::Win32(handle)) = handle.window_handle().map(|handle| handle.as_raw()) else { return false };
+    win::float::float_window(handle.hwnd.get())
 }
 
 #[cfg(not(windows))]
-fn float(_window: &NoticeWindow) {}
+fn float(_window: &NoticeWindow) -> bool {
+    true
+}
 
 /// The screen at a point of the desktop, or the main one when there is no point.
 #[cfg(windows)]
@@ -246,6 +283,16 @@ mod tests {
         assert_eq!(point_for(&NoticeKind::Checking, press, button), press);
         assert_eq!(point_for(&NoticeKind::Missing, press, None), press);
         assert_eq!(point_for(&NoticeKind::Failed("x".into()), press, None), press);
+    }
+
+    #[test]
+    fn only_the_cards_windows_are_made_without_taking_the_focus() {
+        crate::shots::init();
+        assert!(attributes(WindowAttributes::default()).active, "the main window and the dialogs come to the front");
+        QUIET.set(true);
+        assert!(!attributes(WindowAttributes::default()).active);
+        let _ = quiet_window();
+        assert!(!QUIET.get(), "the next window is a plain one again");
     }
 
     /// A second screen at 150 % right of a 1920 one: the cards stack in its logical pixels and land on it.

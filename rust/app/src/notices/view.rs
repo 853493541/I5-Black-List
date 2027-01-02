@@ -5,7 +5,7 @@ use std::rc::Rc;
 use slint::{Color, ModelRc, SharedString, VecModel};
 
 use super::corner::{Kind, Message};
-use super::update::{UpdateDialog, UpdateOffer};
+use super::update::{State, UpdateDialog, UpdateOffer};
 use crate::{NoticeLook, NoticePerson, NoticeWindow, ToastWindow, UpdateDialogWindow, UpdateOfferWindow};
 
 /// `#rrggbb` as a Slint color.
@@ -63,6 +63,7 @@ pub fn fill_update(window: &UpdateDialogWindow, dialog: &UpdateDialog, dark: boo
     window.set_summary(dialog.summary.as_str().into());
     window.set_notes(strings(&dialog.notes));
     window.set_status(dialog.status.as_str().into());
+    window.set_failed(dialog.state == State::Failed);
     window.set_bar(dialog.bar.map_or(-1, |bar| bar as i32));
     window.set_close_visible(dialog.close_visible);
     window.set_band_visible(dialog.band_visible);

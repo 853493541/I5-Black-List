@@ -130,17 +130,17 @@ fn a_strangers_seat_offers_its_adds_and_each_seat_its_menu() {
     assert!(adding.contains(&plain) && ![bad, deer, me, unclear].iter().any(|seat| adding.contains(seat)));
     assert_eq!(stranger(&store, 0, plain).as_deref(), Some("路过的猫"));
     assert_eq!(stranger(&store, 0, bad), None, "a listed seat adds nothing");
-    assert_eq!(menu(Tone::Plain), ["加入黑名单", "加入嘉宾列表", "复制名字"]);
+    assert_eq!(menu(Tone::Plain), ["加入黑名单", "加入嘉宾", "复制名字"]);
     assert_eq!(menu(Tone::Hit), ["编辑", "复制名字"]);
     assert_eq!(menu(Tone::Me), ["复制名字"]);
     assert!(menu(Tone::Unclear).is_empty());
     let pick = |seat, tone, label| menu_action(0, seat, "名", tone, label);
     assert_eq!(pick(plain, Tone::Plain, "加入黑名单"), Some(HistoryAction::AddSeat { scan: 0, seat: plain, like: false }));
-    assert_eq!(pick(plain, Tone::Plain, "加入嘉宾列表"), Some(HistoryAction::AddSeat { scan: 0, seat: plain, like: true }));
+    assert_eq!(pick(plain, Tone::Plain, "加入嘉宾"), Some(HistoryAction::AddSeat { scan: 0, seat: plain, like: true }));
     assert_eq!(pick(plain, Tone::Plain, "复制名字"), Some(HistoryAction::CopySeat { scan: 0, seat: plain }));
     let edit = HistoryAction::Seat { scan: 0, seat: bad, name: "名".into(), tone: Tone::Hit };
     assert_eq!(pick(bad, Tone::Hit, "编辑"), Some(edit));
-    assert_eq!(pick(bad, Tone::Hit, "加入嘉宾列表"), None, "a listed seat is not added again");
+    assert_eq!(pick(bad, Tone::Hit, "加入嘉宾"), None, "a listed seat is not added again");
     // 复制名字: the name itself, though 直播模式 masks it on the seat and in the toast; a 嘉宾's name, not its 昵称.
     assert_eq!(copy(&store, 0, deer), Some(("心动小鹿".into(), "已复制「心动小鹿」".into())));
     assert_eq!(copy(&store, 0, unclear), None);

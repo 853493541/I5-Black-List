@@ -2,6 +2,7 @@
 // preview, a scene's row (SceneChoice), the boxes (TickBox) and ScenePane.
 
 import { Palette, Palettes, Light, Dark } from "../theme.slint";
+import { TextMenu } from "../list/parts.slint";
 
 // The colours these dialogs take from the kit's palette, by scheme.
 export struct GuestTones { field-line: color, on-accent: color, danger-hover: color }
@@ -262,7 +263,16 @@ export component Field inherits Rectangle {
     border-width: 1px;
     border-color: input.has-focus ? p.accent : touch.has-hover ? p.accent-line : t.field-line;
     background: p.surface;
-    touch := TouchArea { }
+    touch := TextMenu {
+        p: p;
+        filled: input.text != "";
+        selected: input.has-selection;
+        grab => { if !input.has-focus { input.focus(); } }
+        cut => { input.cut(); }
+        copy => { input.copy(); }
+        paste => { input.paste(); }
+        pick-all => { input.select-all(); }
+    }
     input := TextInput {
         x: 13px;
         y: multiline ? 10px : (parent.height - self.height) / 2;

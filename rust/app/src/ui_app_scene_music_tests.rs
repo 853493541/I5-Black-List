@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::guests::GuestAction;
+use std::path::Path;
 use std::rc::Rc;
 
 fn opened() -> (MainUi, crate::ui_app::Shared) {
@@ -28,6 +29,24 @@ fn upload_file(dir: &Path, seconds: f64) -> PathBuf {
     path
 }
 
+/// 上传 with the file read by now.
+fn upload(ui: &MainUi, key: &str, source: &Path) {
+    let name = source.file_name().unwrap().to_string_lossy();
+    ui.uploaded(0.0, key, &name, sound::decode(source));
+}
+
+/// The window's turns until the file being read is in, a few seconds at most.
+fn wait_read(ui: &MainUi) {
+    for _ in 0..500 {
+        ui.scenes_tick();
+        if ui.sound.reading.borrow().is_none() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("still reading");
+}
+
 fn rows(ui: &MainUi) -> Vec<String> {
     let current = ui.current.borrow();
     let dialog = current.as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).expect("场景管理");
@@ -46,7 +65,7 @@ fn songs_are_uploaded_chosen_deleted_and_the_hotkey_and_volume_saved() {
     assert_eq!(store.borrow().scene_sound("ice").1, 40);
 
     // A short sound is kept whole at once: the 场景's song, the one it plays.
-    ui.upload_from(0.0, "ice", &upload_file(files.path(), 3.0));
+    upload(&ui, "ice", &upload_file(files.path(), 3.0));
     let songs = store.borrow().scene_songs("ice");
     assert_eq!(songs.len(), 1);
     assert_eq!(songs[0].name, "心动音乐-3.wav");
@@ -64,7 +83,7 @@ fn songs_are_uploaded_chosen_deleted_and_the_hotkey_and_volume_saved() {
     assert!(step(&ui, UiEvent::Scenes(S::Play)).is_empty());
 
     // ✕: the song and its file gone; a second ✕ at once (a double-click) deletes nothing more.
-    ui.upload_from(0.0, "ice", &upload_file(files.path(), 2.0));
+    upload(&ui, "ice", &upload_file(files.path(), 2.0));
     assert_eq!(store.borrow().scene_songs("ice").len(), 2);
     step(&ui, UiEvent::Scenes(S::RemoveSong(1)));
     step(&ui, UiEvent::Scenes(S::RemoveSong(1)));
@@ -75,7 +94,7 @@ fn songs_are_uploaded_chosen_deleted_and_the_hotkey_and_volume_saved() {
     // A sound that cannot be read says why, in red, under the rows of the 场景 it was for.
     let broken = files.path().join("坏的.mp3");
     std::fs::write(&broken, b"not a sound").unwrap();
-    ui.upload_from(0.0, "ice", &broken);
+    upload(&ui, "ice", &broken);
     assert!(!ui.sound.note.borrow().0.is_empty() && ui.sound.note.borrow().1);
     assert!(ui.manager_state().note_warn);
     step(&ui, UiEvent::Scenes(S::Show("stars".into())));
@@ -92,7 +111,7 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
     let (ui, store) = opened();
     let files = tempfile::tempdir().unwrap();
     let long = upload_file(files.path(), 12.0);
-    ui.upload_from(0.0, "ice", &long);
+    upload(&ui, "ice", &long);
     assert!(ui.sound.trim.borrow().is_some(), "选择片段 opens on a sound longer than 5 s");
     assert!(store.borrow().scene_songs("ice").is_empty(), "nothing kept yet");
     // × keeps nothing and leaves no folder behind.
@@ -103,7 +122,7 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
     assert_eq!(ui.about(), Some(About::Scenes), "场景管理 stays");
 
     // 微调 on by a second, then 确定: those 5 s are the 场景's song.
-    ui.upload_from(0.0, "ice", &long);
+    upload(&ui, "ice", &long);
     step(&ui, UiEvent::Scenes(S::Trim(T::Nudge(10))));
     step(&ui, UiEvent::Scenes(S::Trim(T::Ok)));
     assert!(ui.sound.trim.borrow().is_none(), "确定 closes it");
@@ -113,7 +132,7 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
     assert!(store.borrow().sound_dir().join(&songs[0].file).is_file());
 
     // 选择片段 open when 场景管理 closes goes with it.
-    ui.upload_from(0.0, "ice", &long);
+    upload(&ui, "ice", &long);
     step(&ui, UiEvent::Scenes(S::Close));
     assert!(ui.sound.trim.borrow().is_none());
     let root = store.borrow().root.clone();
@@ -145,7 +164,7 @@ fn the_scene_hotkey_box_takes_a_key_and_backspace_clears_it() {
     let check = store.borrow().settings.hotkey.clone();
     let (modifier, letter) = check.split_once('+').expect("检查 has a two-key hotkey");
     key(&ui, &letter.to_lowercase(), modifier == "Ctrl", modifier == "Alt");
-    assert_eq!(scene_box(&ui).1, "检查已在用这个键，换一个");
+    assert_eq!(scene_box(&ui).1, "这个键已经给检查用了，换一个");
     key(&ui, "7", true, false);
     assert_eq!(store.borrow().settings.effect_hotkey, "Ctrl+7");
     assert_eq!(scene_box(&ui), ("Ctrl+7".into(), String::new(), false));
@@ -193,7 +212,7 @@ fn a_scene_hotkey_left_unset_by_the_check_key_says_why() {
     }
     let ui = MainUi::new(store.clone(), "1.2.0").unwrap();
     step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
-    assert_eq!(scene_box(&ui).1, "检查已在用 Alt+F12，场景快捷键未设置");
+    assert_eq!(scene_box(&ui).1, "Alt+F12 已经给检查用了，场景快捷键要另设一个");
     assert_eq!(scene_box(&ui).0, "", "shown as 未设置");
 }
 
@@ -265,9 +284,61 @@ fn the_manager_opens_on_the_scene_shown_last_and_says_it_reads_an_upload() {
     };
     assert_eq!(note(&ui), "正在读取…", "said before the file is read");
     assert!(store.borrow().scene_songs("ice").is_empty());
-    ui.scenes_tick();
-    assert_eq!(store.borrow().scene_songs("ice").len(), 1, "read at the next tick");
+    wait_read(&ui);
+    assert_eq!(store.borrow().scene_songs("ice").len(), 1, "in once it is read");
     assert_eq!(note(&ui), "");
+}
+
+/// A long video takes seconds to read: the window goes on meanwhile, whatever the player does.
+#[test]
+fn the_window_goes_on_while_a_file_is_read() {
+    let (ui, store) = opened();
+    let files = tempfile::tempdir().unwrap();
+    step(&ui, UiEvent::Scenes(S::Show("ice".into())));
+    // A file whose sound comes when the test says so.
+    let slow = |name: &str| {
+        let (done, sound) = channel();
+        *ui.sound.reading.borrow_mut() = Some(Reading { key: "ice".into(), file_name: name.into(), sound });
+        done
+    };
+    let decoded = || sound::decode(&upload_file(files.path(), 3.0));
+    let done = slow("甲.wav");
+    ui.tell("ice", "正在读取…", false);
+    ui.scenes_tick();
+    ui.refill_scenes();
+    assert_eq!(scene_note(&ui), "正在读取…", "still said, a turn later");
+    // Another 场景 looked at meanwhile: the song is still for the one it was uploaded to.
+    step(&ui, UiEvent::Scenes(S::Show("stars".into())));
+    assert_eq!(scene_note(&ui), "");
+    done.send(decoded()).unwrap();
+    ui.scenes_tick();
+    assert_eq!((store.borrow().scene_songs("ice").len(), store.borrow().scene_songs("stars").len()), (1, 0));
+
+    // Another file picked meanwhile: only that one comes in.
+    let first = slow("乙.wav");
+    let second = slow("丙.wav");
+    assert!(first.send(decoded()).is_err(), "nobody waits for the first any more");
+    second.send(decoded()).unwrap();
+    ui.scenes_tick();
+    assert_eq!(store.borrow().scene_songs("ice").iter().map(|song| song.name.clone()).collect::<Vec<_>>(), ["甲.wav", "丙.wav"]);
+
+    // A reader that died says so, for the 场景 it was for.
+    drop(slow("丁.wav"));
+    ui.scenes_tick();
+    assert_eq!(*ui.sound.note.borrow(), ("这个文件放不了".to_string(), true, "ice".to_string()));
+
+    // 场景管理 closed meanwhile: nothing comes in, now or as it opens again.
+    let done = slow("戊.wav");
+    step(&ui, UiEvent::Scenes(S::Close));
+    assert!(done.send(decoded()).is_err());
+    step(&ui, UiEvent::Guests(GuestAction::ManageScenes));
+    ui.scenes_tick();
+    assert_eq!(store.borrow().scene_songs("ice").len(), 2);
+}
+
+fn scene_note(ui: &MainUi) -> String {
+    let current = ui.current.borrow();
+    current.as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).map(|d| d.get_sound_note().to_string()).unwrap()
 }
 
 /// A key another program holds is said under its own box: 检查's in the

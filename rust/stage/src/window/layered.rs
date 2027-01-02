@@ -112,7 +112,7 @@ impl Layered {
 
     pub fn present(&mut self, gpu: &Gpu, painter: &Painter, frame: &Frame, hwnd: HWND, area: ScreenRect) -> Result<(), String> {
         painter.render(gpu, frame, &self.off.view);
-        self.last = self.off.read(gpu);
+        self.last = self.off.read(gpu)?;
         let bytes = self.dib.bytes();
         if self.last.len() != bytes.len() {
             return Err(format!("read {} bytes, want {}", self.last.len(), bytes.len()));

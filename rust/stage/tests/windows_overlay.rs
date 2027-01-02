@@ -33,7 +33,7 @@ fn play(path: Option<Path>) -> Path {
     times.sort_by(f64::total_cmp);
     let frame = scene.frame(2.0);
     overlay.present(&gpu, &frame).expect("present");
-    let px = overlay.read_back(&gpu, &frame);
+    let px = overlay.read_back(&gpu, &frame).expect("the frame");
     assert_eq!(px.len(), (AREA[2] * AREA[3] * 4) as usize);
     let [gx, gy, gw, gh] = stage.gap;
     let at = |x: f64, y: f64| px[((y as usize) * AREA[2] as usize + x as usize) * 4 + 3];

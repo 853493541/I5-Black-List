@@ -130,7 +130,9 @@ fn update_dialog_buttons() {
     let mut d = UpdateDialog::new(&release(1, "v0.0.1", &notes), "v1.0.1", false);
     d.start(None);
     d.failed("x");
+    assert_eq!(d.title, "更新失败");
     assert_eq!(d.act(None), Effect::StartDownload, "重试");
+    assert_eq!(d.title, "正在更新到 v0.0.1", "on its way again");
     d.failed("x");
     assert_eq!(d.skip(), Effect::Close, "跳过");
     let mut full = UpdateDialog::new(&release(1, "v99.0.0", &notes), "v1.0.1", false);
@@ -225,9 +227,9 @@ fn hover_holds_the_cards_and_click_closes() {
     assert!(n.visible());
     n.tick(35_000);
     assert!(!n.visible());
-    n.show_error(40_000, "截图失败", SCREEN, &Fixed);
+    n.show_error(40_000, "截屏失败", SCREEN, &Fixed);
     assert_eq!(n.cards()[0].message.title, "检查失败");
-    assert_eq!(n.cards()[0].message.note, "截图失败");
+    assert_eq!(n.cards()[0].message.note, "截屏失败");
     n.click();
     assert!(!n.visible());
 }

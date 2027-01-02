@@ -194,7 +194,7 @@ fn an_add_from_another_page_says_so_there_with_undo() {
         step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
         step(&ui, UiEvent::Dialog(D::SaveName { name: name.into(), tags: Vec::new(), detail: String::new() }));
         assert!(store.borrow().entry_index(name).is_some(), "{name} added");
-        assert_eq!(notice(page), (format!("已添加「{name}」"), true), "on page {page}");
+        assert_eq!(notice(page), (format!("已加入黑名单「{name}」"), true), "on page {page}");
         assert_eq!(ui.window.global::<crate::ListData>().get_notice(), "", "not on 黑名单 out of sight");
         undo(page);
         assert!(store.borrow().entry_index(name).is_none(), "撤销 on page {page} takes {name} off");
@@ -444,8 +444,8 @@ fn the_report_opens_after_a_test_from_settings() {
 #[test]
 fn settings_says_its_words_in_a_toast() {
     let (ui, _store) = ui_with_store();
-    ui.say_settings("开机启动没设上");
-    assert_eq!(ui.window.get_settings_notice(), "开机启动没设上");
+    ui.say_settings("开机启动没设置成功，再试一次");
+    assert_eq!(ui.window.get_settings_notice(), "开机启动没设置成功，再试一次");
 }
 
 #[test]
@@ -1481,4 +1481,83 @@ fn settings_is_worked_by_the_keyboard() {
     press(&ui, back);
     press(&ui, &enter);
     assert_eq!(shown(&ui).1, was, "Enter in the open list takes the row the keys are on");
+}
+
+/// A file another program holds: a folder in its place, which no write replaces.
+fn hold(path: &std::path::Path) {
+    let _ = std::fs::remove_file(path);
+    std::fs::create_dir_all(path.join("held")).unwrap();
+}
+
+#[test]
+fn a_name_that_cannot_be_saved_stays_on_screen_and_the_player_is_told() {
+    use crate::dialogs::DialogAction as D;
+    let (ui, store) = ui_with_store();
+    store.borrow().save_entries().unwrap();
+    hold(&store.borrow().blacklist_path());
+    ui.window.set_page(crate::shell::Page::Settings as i32);
+    step(&ui, UiEvent::List(ListAction::Add { tag: String::new() }));
+    step(&ui, UiEvent::Dialog(D::SaveName { name: "新来的路人".into(), tags: Vec::new(), detail: String::new() }));
+    assert!(store.borrow().contains_name("新来的路人"));
+    assert_eq!(ui.window.get_settings_notice(), "已加入黑名单「新来的路人」", "not said at once: it may be held for a moment");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    ui.pump();
+    assert_eq!(ui.window.get_settings_notice(), "没存上，稍后会再试");
+    let notes = ui.notes();
+    assert!(notes.iter().any(|note| note.contains("Not saved: blacklist.json")), "{notes:?}");
+    assert!(!notes.iter().any(|note| note.contains("新来的路人")), "no name in the log");
+    let root = store.borrow().root.clone();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_reset_that_fails_says_so_and_never_reaches_the_runner() {
+    let (ui, store) = ui_with_store();
+    store.borrow().save_entries().unwrap();
+    let before = store.borrow().entries.clone();
+    hold(&store.borrow().settings_path());
+    let left = step(&ui, UiEvent::Settings(crate::settings::Action::Reset));
+    assert!(left.is_empty(), "开机启动 and the rest stay as they are: {left:?}");
+    assert_eq!(ui.window.get_settings_notice(), "清空失败，数据都还在，再试一次");
+    assert_eq!(store.borrow().entries, before);
+    let root = store.borrow().root.clone();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// 移到黑名单: the 黑名单 is written first, so the name is never on neither list on disk.
+#[test]
+fn a_guest_moved_over_stays_a_guest_on_disk_until_the_list_holds_the_name() {
+    let (ui, store) = ui_with_store();
+    store.borrow_mut().add_like("心动小鹿", "", "", &Default::default()).unwrap();
+    store.borrow().save_entries().unwrap();
+    let root = store.borrow().root.clone();
+    hold(&store.borrow().blacklist_path());
+    let save = NameSave { name: "心动小鹿".into(), tags: Vec::new(), detail: String::new(), edit: None };
+    step(&ui, UiEvent::SaveMoved(save));
+    assert!(store.borrow().contains_name("心动小鹿") && store.borrow().like_index("心动小鹿").is_none());
+    let likes = std::fs::read_to_string(root.join("likes.json")).unwrap();
+    assert!(likes.contains("心动小鹿"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Every "are you sure" in its 400 px card (352 px of room): no line too long, so none wraps and leaves a word alone.
+#[test]
+fn every_question_breaks_after_a_sentence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = data::store::Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
+    // The longest 标签 there is, and a long 嘉宾 name.
+    let tag = "一二三四五六七八九十甲乙";
+    store.add("示例坏人", "", &[tag.to_string()]).unwrap();
+    store.add_like("心动小鹿和她的十二个好朋友", "", "", &data::store::sounds::Scenes::any()).unwrap();
+    let save = NameSave { name: "心动小鹿和她的十二个好朋友".into(), tags: Vec::new(), detail: String::new(), edit: None };
+    let all = [
+        Yes::ClearList, Yes::RemoveTag(tag.into()), Yes::RemoveTag("没有人用的一个长标签".into()), Yes::ClearRecords,
+        Yes::ClearGuests, Yes::Reset, Yes::FullMode, Yes::MoveToList(save),
+    ];
+    for yes in all {
+        let shown = crate::dialogs::models::ask_lines(&question(&store, &yes));
+        for line in shown.lines() {
+            assert!(crate::dialogs::models::text_width(line, 14.0) <= 345.0 && line.chars().count() > 5, "{shown}");
+        }
+    }
 }

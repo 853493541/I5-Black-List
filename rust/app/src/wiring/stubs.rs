@@ -128,6 +128,16 @@ pub enum Target {
     Stream,
 }
 
+/// Where the game's window went since the marks were laid out over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Followed {
+    /// Where it was, or closed or minimised: the next glance no longer sees the lobby then.
+    Stayed,
+    Moved(i32, i32),
+    /// Another size: the marks laid out for the old one fit nowhere.
+    Resized,
+}
+
 /// The marks over the game (the overlay crate, in `marks`).
 pub trait Overlay {
     /// The scene that greets the lobby about to be shown ("" for none): its look dresses the 嘉宾 marks.
@@ -137,8 +147,10 @@ pub trait Overlay {
     /// The gold 检查中 block on 准备案件还原 while a check reads the names, on the screen (`target` Screen) or only for
     /// 直播画面, which shows none of the lobby's marks meanwhile.
     fn checking(&mut self, _button: Rect, _target: Target) {}
-    /// The 400 ms glance: the marks move with the game's window.
-    fn follow(&mut self) {}
+    /// The 400 ms glance: the marks move with the game's window. Says where that went.
+    fn follow(&mut self) -> Followed {
+        Followed::Stayed
+    }
     fn show(&mut self, game_rect: Rect, result: &CheckResult, look: Look, target: Target);
     fn hide(&mut self);
 }
@@ -156,8 +168,13 @@ pub struct Stage {
 pub trait ScenePlayer {
     fn play(&mut self, scene_key: &str, stage: Stage);
     fn stop(&mut self);
-    /// One turn of the window's timer: the next frame of a scene that plays.
+    /// One turn of the scene's timer: the next frame of a scene that plays.
     fn tick(&mut self) {}
+    /// A scene plays, over the game or only into 直播画面, or is being made: it ticks on a timer of its own
+    /// (`scene_timer`), not with the window's.
+    fn running(&self) -> bool {
+        false
+    }
     /// What happened since the last call (the adapter, the window's path, frame times, failures), for the log.
     fn notes(&mut self) -> Vec<String> {
         Vec::new()

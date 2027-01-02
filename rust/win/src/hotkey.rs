@@ -179,7 +179,7 @@ pub fn take_key(key: Option<&str>, modifiers: &[Modifier], other: &str) -> Resul
     }
     let Some(spec) = parse_hotkey(&joined(modifiers, key)) else { return Err("这个键用不了，换一个") };
     if parse_hotkey(other).is_some_and(|other| other.display == spec.display) {
-        return Err("场景已在用这个键，换一个");
+        return Err("这个键已经给场景用了，换一个");
     }
     Ok(spec.display)
 }

@@ -189,3 +189,29 @@ fn three_thousand_people_stay_quick() {
     timed("draw ticks", &draw);
     assert_eq!((ui.get_rows().row_count(), ui.get_count()), (3000, 0));
 }
+
+/// 下一步 only while 导入 would open 确认导入, and the button's words follow the ticks.
+#[test]
+fn the_button_says_whether_a_tag_step_follows() {
+    let (opened, bus, dir) = open();
+    let ui = ui(&opened);
+    let said = |ui: &BatchAddDialog| {
+        let store = Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
+        ui.invoke_import();
+        let sent = bus.drain();
+        let [UiEvent::Dialog(DialogAction::ImportChecked(records))] = &sent[..] else { panic!("{sent:?}") };
+        (ui.get_tags_next(), crate::ui_dialogs::suggestions(&store, records).is_some())
+    };
+    edit(ui, "路过的猫\n摸鱼大师");
+    assert_eq!(said(ui), (false, false), "no 原因: imported at once");
+    edit(ui, "路过的猫（骂人）\n摸鱼大师");
+    assert_eq!(said(ui), (true, true), "骂人 can be a 标签");
+    ui.invoke_toggled(0);
+    assert_eq!(said(ui), (false, false), "the one with a 原因 unticked");
+    ui.invoke_toggled_all();
+    assert_eq!(said(ui), (true, true));
+    // Back from 确认导入: the ticks put back, and the button with them.
+    let store = Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
+    tick(&store, &opened, &[false, true]);
+    assert_eq!(said(ui), (false, false));
+}

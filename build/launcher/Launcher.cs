@@ -10,8 +10,8 @@
 // Updates: the app unpacks a new version into update.new (see blacklist_detect/updater.py).
 // Before starting Python, the launcher lays those files over the folder, moving each file it
 // replaces into update.old, and leaves update.check behind. The new version deletes
-// update.check once it is running; if the launcher finds update.check still there, the new
-// version never got that far, and the files in update.old go back. --wait-pid N waits for the
+// update.check once it is running; if the launcher finds update.check still there and no copy
+// running, the new version never got that far, and the files in update.old go back. --wait-pid N waits for the
 // app that asked for the restart to close first; --apply-only does the update step and stops.
 
 using System;
@@ -61,7 +61,7 @@ static class Launcher
             return news == null ? 0 : 2;
         if (!File.Exists(python))
         {
-            Notice("缺少运行环境，请解压完整的压缩包后再打开。", SystemIcons.Error);
+            Notice("文件不完整，请先把压缩包全部解压，再打开。", SystemIcons.Error);
             return 1;
         }
         var command = new StringBuilder("-m blacklist_detect");
@@ -200,9 +200,12 @@ static class Updates
             }
             if (File.Exists(pending))
             {
+                // Opened twice right after an update: the new version is still starting, not failed.
+                if (RunningHere(root))
+                    return null;
                 Restore(root, backup, pending);
                 Say(root, "新版本启动失败，已恢复到之前的版本 (the new version never confirmed it started)");
-                return "新版本启动失败，已恢复到之前的版本。";
+                return "新版本打不开，已换回之前的版本。";
             }
         }
         catch (Exception error)
@@ -210,7 +213,7 @@ static class Updates
             try { Restore(root, backup, pending); } catch (Exception) { }
             try { Directory.Delete(staged, true); } catch (Exception) { }
             Say(root, "更新未完成，已保留当前版本: " + error.GetType().Name + ": " + error.Message);
-            return "更新未完成，已保留当前版本。" + Environment.NewLine + error.Message;
+            return "更新没装上，还是原来的版本。";
         }
         return null;
     }

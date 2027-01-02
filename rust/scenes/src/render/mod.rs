@@ -5,7 +5,7 @@
 //! - `read`: reading a drawn texture back as packed RGBA rows, at any width (rows padded for the copy).
 
 /// The texture's bytes, 4 per pixel, rows packed, waiting for the chip. Works at any width: the copy's
-/// rows are padded to wgpu's 256-byte alignment and the padding dropped.
+/// rows are padded to wgpu's 256-byte alignment and the padding dropped. All clear when the device gave no frame (lost).
 pub fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
     let size = texture.size();
     let row = size.width * 4;
@@ -20,8 +20,14 @@ pub fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture)
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: None };
     encoder.copy_texture_to_buffer(texture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, size);
     queue.submit([encoder.finish()]);
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+    let (sender, answer) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |ready| {
+        let _ = sender.send(ready.is_ok());
+    });
     let _ = device.poll(wgpu::PollType::Wait);
+    if answer.try_recv() != Ok(true) {
+        return vec![0; row as usize * size.height as usize];
+    }
     let mapped = buffer.slice(..).get_mapped_range();
     if padded == row {
         return mapped.to_vec();

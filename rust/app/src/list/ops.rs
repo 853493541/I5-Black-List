@@ -69,7 +69,7 @@ pub fn listed(store: &Store, name: &str) -> String {
 
 /// ConfirmDialog「清空黑名单」's words.
 pub fn clear_question(store: &Store) -> String {
-    format!("将删除 {} 条黑名单，确定清空吗？", store.entries.len())
+    format!("将删除黑名单里的 {} 人，确定清空吗？", store.entries.len())
 }
 
 /// 复制名字 for the entry at `index`, and 复制名单 for the whole list.
@@ -102,7 +102,7 @@ pub fn import(
     undo.entries = Some(before);
     let mut parts = Vec::new();
     if added > 0 {
-        parts.push(format!("已添加 {added} 人"));
+        parts.push(format!("新增 {added} 人"));
     }
     if merged > 0 {
         parts.push(format!("合并 {merged} 人"));

@@ -47,6 +47,8 @@ export component UpdateDialogCard inherits Rectangle {
     in property <string> summary;
     in property <[string]> notes;
     in property <string> status;
+    // The status says why the update failed: in red.
+    in property <bool> failed;
     // The progress bar, 0 to 1000; below 0 while it is out of view.
     in property <int> bar: -1;
     in property <bool> close-visible;
@@ -107,7 +109,7 @@ export component UpdateDialogCard inherits Rectangle {
                         background: p.accent-line;
                     }
                 }
-                if status != "": Text { text: status; font-size: 12px; color: p.muted; wrap: word-wrap; }
+                if status != "": Text { text: status; font-size: 12px; color: failed ? p.red : p.muted; wrap: word-wrap; }
             }
         }
         if band-visible: Rectangle {
@@ -136,6 +138,8 @@ export component UpdateDialogWindow inherits Window {
     in property <string> summary;
     in property <[string]> notes;
     in property <string> status;
+    // The status says why the update failed: in red.
+    in property <bool> failed;
     in property <int> bar: -1;
     in property <bool> close-visible;
     in property <bool> band-visible;
@@ -169,6 +173,7 @@ export component UpdateDialogWindow inherits Window {
         summary: summary;
         notes: notes;
         status: status;
+        failed: failed;
         bar: bar;
         close-visible: close-visible;
         band-visible: band-visible;

@@ -2,6 +2,7 @@
 // stub: ui-kit (a clickable button, a text box, the gray pill and the extra colours below belong in kit / theme).
 
 import { Palette } from "../theme.slint";
+import { Modal } from "../dialogs/modal.slint";
 
 // The colours the shared Palette lacks: the gray of an off pill and +N, by theme.
 export global ListInk {
@@ -137,6 +138,110 @@ export component ClearMark inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// How many rows a key moves a list's current row: ↑ ↓ one, PageUp / PageDown a page of `page` rows, Home / End all `count`
+// of them; 0 for any other key.
+export global RowKeys {
+    public pure function step(key: string, page: int, count: int) -> int {
+        key == Key.UpArrow ? -1 : key == Key.DownArrow ? 1
+            : key == Key.PageUp ? -max(1, page) : key == Key.PageDown ? max(1, page)
+            : key == Key.Home ? -count : key == Key.End ? count : 0
+    }
+}
+
+// A menu item: an icon, the words, red for 删除 / 清空.
+export component MenuItem inherits Rectangle {
+    // UIAutomation (and screen readers) see it as a button named by its words.
+    accessible-role: button;
+    accessible-label: label;
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> danger;
+    // Greyed, and a click does nothing.
+    in property <bool> enabled: true;
+    in property <Palette> p;
+    callback clicked();
+    accessible-enabled: enabled;
+    opacity: enabled ? 1 : 0.45;
+    height: 32px;
+    border-radius: 6px;
+    background: touch.has-hover ? p.hover : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 16px;
+        spacing: 8px;
+        if icon != "": Glyph { y: (parent.height - 16px) / 2; name: icon; tone: danger ? p.danger : p.muted; }
+        Text { vertical-alignment: center; text: label; font-size: 14px; color: danger ? p.danger : p.text; }
+    }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+export component MenuLine inherits Rectangle {
+    in property <Palette> p;
+    height: 9px;
+    Rectangle { y: 4px; height: 1px; background: p.border; }
+}
+
+// The card a menu sits on.
+export component MenuCard inherits Rectangle {
+    in property <Palette> p;
+    background: p.surface;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: p.border;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #0000002a;
+    VerticalLayout {
+        padding: 4px;
+        @children
+    }
+}
+
+// A text box's right-click menu: 剪切, 复制, 粘贴 and 全选, each greyed when it has nothing to act on. It lies behind the
+// box's TextInput, which leaves it the right button, and as wide as the box; the box does what it asks. While it is open the
+// TextInput is without the focus and gets it back after, so a box that ends its edit when the focus goes looks at `open`.
+export component TextMenu inherits TouchArea {
+    in property <Palette> p;
+    // The box has words; some of them are picked; they can only be read.
+    in property <bool> filled;
+    in property <bool> selected;
+    in property <bool> read-only;
+    out property <bool> open: menu.is-open;
+    callback grab();
+    callback cut();
+    callback copy();
+    callback paste();
+    callback pick-all();
+    property <length> at-x;
+    property <length> at-y;
+    mouse-cursor: MouseCursor.text;
+    clicked => { root.grab(); }
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+            root.grab();
+            at-x = self.mouse-x;
+            at-y = self.mouse-y;
+            menu.show();
+        }
+    }
+    // Esc then closes the menu, not the dialog under it.
+    changed open => { Modal.menu-open = root.open; }
+    menu := PopupWindow {
+        x: at-x;
+        y: at-y;
+        width: 120px;
+        // What 粘贴 would put in, asked anew each time the menu opens: with nothing there 粘贴 is grey.
+        clipboard := TextInput { visible: false; init => { self.paste(); } }
+        MenuCard {
+            p: p;
+            MenuItem { label: "剪切"; enabled: selected && !read-only; p: p; clicked => { root.cut(); } }
+            MenuItem { label: "复制"; enabled: selected; p: p; clicked => { root.copy(); } }
+            MenuItem { label: "粘贴"; enabled: !read-only && clipboard.text != ""; p: p; clicked => { root.paste(); } }
+            MenuLine { p: p; }
+            MenuItem { label: "全选"; enabled: filled; p: p; clicked => { root.pick-all(); } }
+        }
+    }
+}
+
 // A text box: a border that turns the accent while typing, a gray placeholder, maybe an icon in front.
 export component Field inherits Rectangle {
     in property <string> placeholder;
@@ -164,6 +269,16 @@ export component Field inherits Rectangle {
         font-size: 14px;
         color: p.muted;
     }
+    menu := TextMenu {
+        p: p;
+        filled: input.text != "";
+        selected: input.has-selection;
+        grab => { if !input.has-focus { input.focus(); } }
+        cut => { input.cut(); }
+        copy => { input.copy(); }
+        paste => { input.paste(); }
+        pick-all => { input.select-all(); }
+    }
     input := TextInput {
         x: icon != "" ? 32px : 10px;
         width: parent.width - self.x - (clearable ? 30px : 10px);
@@ -174,7 +289,7 @@ export component Field inherits Rectangle {
         single-line: true;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
-        changed has-focus => { if !self.has-focus { root.focus-lost(self.text); } }
+        changed has-focus => { if !self.has-focus && !menu.open { root.focus-lost(self.text); } }
         key-pressed(event) => {
             if event.text == Key.Escape {
                 root.cancelled();
@@ -190,49 +305,5 @@ export component Field inherits Rectangle {
             input.text = "";
             root.edited("");
         }
-    }
-}
-
-// A menu item: an icon, the words, red for 删除 / 清空.
-export component MenuItem inherits Rectangle {
-    // UIAutomation (and screen readers) see it as a button named by its words.
-    accessible-role: button;
-    accessible-label: label;
-    in property <string> label;
-    in property <string> icon;
-    in property <bool> danger;
-    in property <Palette> p;
-    callback clicked();
-    height: 32px;
-    border-radius: 6px;
-    background: touch.has-hover ? p.hover : transparent;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 16px;
-        spacing: 8px;
-        if icon != "": Glyph { y: (parent.height - 16px) / 2; name: icon; tone: danger ? p.danger : p.muted; }
-        Text { vertical-alignment: center; text: label; font-size: 14px; color: danger ? p.danger : p.text; }
-    }
-    touch := TouchArea { clicked => { root.clicked(); } }
-}
-
-export component MenuLine inherits Rectangle {
-    in property <Palette> p;
-    height: 9px;
-    Rectangle { y: 4px; height: 1px; background: p.border; }
-}
-
-// The card a menu sits on.
-export component MenuCard inherits Rectangle {
-    in property <Palette> p;
-    background: p.surface;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: p.border;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: #0000002a;
-    VerticalLayout {
-        padding: 4px;
-        @children
     }
 }
