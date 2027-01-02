@@ -1,12 +1,14 @@
 """The windows' frames on the built preview (Windows only): v1.0.1's dialogs are ui_kit.Modal, frameless and laid over
 the main window's client area; the Rust ones must be the same, with no native title bar or border around the card.
 
-    python -I rust/app/input_test/frames.py <exe> <home> <out>
+    python -I rust/app/input_test/frames.py <exe> <home> <out> [--a11y]
 
 Starts the exe as drive.py does (a data folder of its own), checks 使用声明 at the first start and 显示说明 from the
 header panel: no non-client area (client rectangle = window rectangle), and the window's rectangle on the main window's client
 area. Each window is saved as a PNG in <out>; the main window's own style is recorded for comparison with v1.0.1.
-Exit code: the number of failed checks.
+--a11y: the exe is a build with UIAutomation, so 显示说明, 添加嘉宾 and 场景管理 must be opened and checked; without it an exe
+whose controls UIAutomation does not see has those three named as SKIPPED, not counted as passed.
+Exit code: the number of failed checks; <out>/failures.txt names them.
 """
 
 import ctypes
@@ -17,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import drive  # noqa: E402
-from drive import App, center, click, own_windows, record, user32, window_info  # noqa: E402
+from drive import App, center, click, first_start, own_windows, record, results, user32, window_info  # noqa: E402
 from PIL import ImageGrab  # noqa: E402
 
 FAILED: list[str] = []
@@ -149,17 +151,22 @@ def main() -> int:
         # controls in it, so without a11y only what window handles tell is checked (frame, place, on screen).
         # The window's own title and the native title bar's buttons show without a11y too: look for the 嘉宾 tab.
         a11y = any(c.Name == "嘉宾" for c, _d in drive.auto.WalkControl(app.main, maxDepth=30))
-        record("UIAutomation sees the controls (an a11y build)", True, str(a11y))
+        print(f"UIAutomation sees the controls (an a11y build): {a11y}")
+        if "--a11y" in sys.argv[4:]:
+            check("UIAutomation sees the controls of a build with it", a11y, "no 嘉宾 tab in the main window's tree")
         others = [h for h in own_windows(app.proc.pid) if h != app.hwnd and "使用声明" in window_info(h)]
         check("使用声明 opens at the first start", bool(others), f"windows: {[window_info(h) for h in own_windows(app.proc.pid)]}")
         if others:
             frameless_over_main(app, others[0], "使用声明")
             on_screen(others[0], "使用声明")
             if not a11y:
-                record("显示说明, 添加嘉宾, 场景管理", True, "skipped: opening them needs an a11y build (rust-input.yml builds one)")
+                print("SKIPPED  显示说明, 添加嘉宾, 场景管理: opening them needs an a11y build (win10-check.yml's setups have one)")
                 return 0 if record_only else len(FAILED)
             buttons_in_view(others[0], "使用声明", ["同意并继续", "不同意"])
             agree(app, others[0])
+            # 环境测试's card and 欢迎使用 come next and lie over the main window: a click meant for a page would land on them.
+            first_start(app)
+            FAILED.extend(name for name, ok, _ in results if not ok and name not in FAILED)
         user32.SetForegroundWindow(app.hwnd)
         time.sleep(0.5)
         app.front()
@@ -178,5 +185,15 @@ def main() -> int:
     return 0 if record_only else len(FAILED)
 
 
+def write_failures(out: Path) -> None:
+    """failures.txt, for the last lines of the job's log: the count, then a FAIL line for each check that failed."""
+    failed = [(name, detail) for name, ok, detail in results if not ok]
+    lines = [f"{len(results) - len(failed)} passed, {len(failed)} failed", *(f"FAIL {name}: {detail[:400]}" for name, detail in failed)]
+    print(lines[0])
+    (out / "failures.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    write_failures(Path(sys.argv[3]))
+    sys.exit(code)

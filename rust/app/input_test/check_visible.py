@@ -2,6 +2,7 @@ r"""Every outcome of a hotkey check is visible, on the preview as the player unz
 
     python -I check_visible.py <preview folder> <exe name> <work folder> <report folder> <folder for an older ORT>
 
+The last folder may hold an older onnxruntime wheel already (a PC with no internet); else pip downloads one into it.
 On a Windows runner, set to 1920x1080 before: a whole 16:9 lobby frame full-screen, Notepad in front, Alt+1 by SendInput.
 Asserted through the app's log ("Check 1 (hotkey): 12 seats read", "Header: <the pill's words>") and history.json:
   normal       the check reads 12 seats and writes a 记录 entry; an older onnxruntime.dll first on PATH changes nothing
@@ -232,22 +233,32 @@ def unready(name: str, exe: Path, work: Path, lobby: Lobby, notepad: subprocess.
         app.stop()
 
 
-def older_ort(folder: Path) -> Path | None:
-    """An onnxruntime.dll older than ours, from the first pip wheel (newest first) that ships one of its own."""
+def unpacked_ort(wheels: Path, folder: Path) -> Path | None:
+    """The onnxruntime.dll in the first wheel of `wheels` that ships one, put in `folder`."""
     import zipfile
+    for wheel in sorted(wheels.glob("*.whl"), reverse=True):
+        with zipfile.ZipFile(wheel) as archive:
+            name = next((n for n in archive.namelist() if n.lower().endswith("/onnxruntime.dll")), None)
+            if name:
+                (folder / "onnxruntime.dll").write_bytes(archive.read(name))
+                print(f"Older ONNX Runtime: {wheel.name} ({name})")
+                return folder / "onnxruntime.dll"
+    return None
+
+
+def older_ort(folder: Path) -> Path | None:
+    """An onnxruntime.dll older than ours: from a wheel already in `folder` (a PC with no internet), else from the first
+    pip wheel (newest first) that ships one of its own."""
     folder.mkdir(parents=True, exist_ok=True)
+    if any(folder.glob("*.whl")):
+        return unpacked_ort(folder, folder)
     for version in ("1.22.0", "1.21.1", "1.20.1", "1.19.2", "1.18.1", "1.17.3"):
         wheels = folder / version
         subprocess.run([sys.executable, "-m", "pip", "download", "-q", f"onnxruntime=={version}", "--no-deps",
                         "--only-binary=:all:", "--platform", "win_amd64", "--python-version", "3.11", "-d", str(wheels)],
                        check=False)
-        for wheel in wheels.glob("*.whl"):
-            with zipfile.ZipFile(wheel) as archive:
-                name = next((n for n in archive.namelist() if n.lower().endswith("/onnxruntime.dll")), None)
-                if name:
-                    (folder / "onnxruntime.dll").write_bytes(archive.read(name))
-                    print(f"Older ONNX Runtime: {version} ({name})")
-                    return folder / "onnxruntime.dll"
+        if found := unpacked_ort(wheels, folder):
+            return found
     return None
 
 
@@ -259,6 +270,13 @@ def dll_imports(dll: Path) -> str:
         return ", ".join(sorted(entry.dll.decode() for entry in pe.DIRECTORY_ENTRY_IMPORT))
     except Exception as error:  # noqa: BLE001
         return f"(not read: {error})"
+
+
+def write_failures(report: Path) -> None:
+    """failures.txt, for the last lines of the job's log: the count, then a FAIL line for each check that failed."""
+    failed = [f"FAIL {name}: {detail[:400]!r}" for name, ok, detail in results if not ok]
+    lines = [f"{len(results) - len(failed)} passed, {len(failed)} failed", *failed]
+    (report / "failures.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> int:
@@ -276,9 +294,9 @@ def main() -> int:
     ours = preview / "onnxruntime.dll"
     print(f"Our onnxruntime.dll imports: {dll_imports(ours)}")
     old_dir: Path | None = None
-    if old_dll is None:
-        print("SKIPPED  older onnxruntime.dll on PATH: no older wheel with its own dll could be downloaded")
-    else:
+    # Without one, "never theirs" would hold with nothing there to be mistaken for ours.
+    record("an older onnxruntime.dll to put on PATH", old_dll is not None, str(old_dll or f"none in {old_folder} or from pip"))
+    if old_dll is not None:
         old_dir = work / "old-ort"
         old_dir.mkdir(exist_ok=True)
         shutil.copy(old_dll, old_dir / "onnxruntime.dll")
@@ -312,8 +330,6 @@ def main() -> int:
             unready("junk dll", exe, work, lobby, notepad, report)
             (preview / "onnxruntime.dll").unlink()
             log = unready("ours gone", exe, work, lobby, notepad, report, path_first=old_dir)
-            if old_dir is None:
-                print("SKIPPED  ours gone with an older dll on PATH: none downloaded; the case ran without one")
             record("ours gone: the path looked at is ours, never a search by name",
                    f"ONNX Runtime from {preview}" in log or f"ONNX Runtime from {preview.resolve()}" in log,
                    next((line for line in log.splitlines() if "ONNX Runtime from" in line), "no such line")[-300:])
@@ -328,6 +344,7 @@ def main() -> int:
     summary = "\n".join([f"### Check visible ({len(results) - len(failed)} of {len(results)})",
                          f"Screen {user32.GetSystemMetrics(0)}x{user32.GetSystemMetrics(1)}, DPI {dpi}", *lines])
     (report / "summary.md").write_text(summary, encoding="utf-8")
+    write_failures(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write(summary + "\n")
