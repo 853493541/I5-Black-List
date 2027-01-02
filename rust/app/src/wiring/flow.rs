@@ -13,7 +13,7 @@ pub enum Job {
     Check,
     /// Copy the top band and look for 推演成功.
     Glance,
-    /// The same on the screen of this game only, whose marks are up.
+    /// The same on the screen of this game only, whose lobby was checked and may still be up.
     GlanceOn(Rect),
 }
 
@@ -359,7 +359,9 @@ impl Flow {
             return None;
         }
         self.busy = true;
-        Some(match self.last_game.filter(|_| self.panel_shown) {
+        // The checked lobby's own screen until it is gone for good: looking at them all before that, a lobby on another
+        // screen would pass for the same one come back after a blink, and never be checked.
+        Some(match self.last_game.filter(|_| self.panel_shown || self.watch.held()) {
             Some((game, _)) => Job::GlanceOn(game),
             None => Job::Glance,
         })
