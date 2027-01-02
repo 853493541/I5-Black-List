@@ -124,3 +124,170 @@ jobs:
           path: ${{ runner.temp }}/upgrade/BlackListDetect-*-full.zip
           retention-days: 3
           compression-level: 0
+
+  # 2.0's own updater, which every later fix reaches players through: the release exe of build_run takes a newer version
+  # from a private feed on this PC (tools/self_update_check.py says how). The newer one is this checkout's build with the
+  # next version number. The kit is kept, so the same check can run in the Windows 10 machine.
+  newer:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      newer: ${{ steps.version.outputs.newer }}
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      OPENCV_VERSION: "4.10.0"
+      OPENCV_CLANG_ARGS: -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The next version number
+        id: version
+        working-directory: .
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import re
+          from pathlib import Path
+          home = Path("blacklist_detect/__init__.py")
+          text = home.read_text(encoding="utf-8")
+          version = re.search(r'__version__ = "(v[\d.]+)"', text)[1]
+          first, last = version.rsplit(".", 1)
+          newer = f"{first}.{int(last) + 1}"
+          home.write_text(text.replace(version, newer), encoding="utf-8", newline="\n")
+          print(f"version={version}\nnewer={newer}")
+          PY
+
+      # OpenCV 4.10 static without IPP and with /MT, as in rust.yml (same cache key, so either workflow's build is reused).
+      - name: Cache OpenCV
+        id: opencv-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\opencv-static
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-v1
+      - name: Build OpenCV static
+        if: steps.opencv-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          python -m pip install -q ninja || exit /b 1
+          curl -sSfL -o opencv.tar.gz "https://github.com/opencv/opencv/archive/refs/tags/%OPENCV_VERSION%.tar.gz" || exit /b 1
+          tar xzf opencv.tar.gz || exit /b 1
+          cmake -S "opencv-%OPENCV_VERSION%" -B cvbuild -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_INSTALL_PREFIX=C:/opencv-static -DBUILD_SHARED_LIBS=OFF -DBUILD_WITH_STATIC_CRT=ON ^
+            -DBUILD_LIST=core,imgproc,imgcodecs -DWITH_IPP=OFF -DBUILD_IPP_IW=OFF ^
+            -DWITH_ITT=OFF -DWITH_OPENCL=OFF -DWITH_EIGEN=OFF -DWITH_LAPACK=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF ^
+            -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF ^
+            -DWITH_FFMPEG=OFF -DWITH_DSHOW=OFF -DWITH_MSMF=OFF -DWITH_DIRECTX=OFF -DWITH_WIN32UI=OFF ^
+            -DBUILD_PNG=ON -DBUILD_JPEG=ON -DBUILD_ZLIB=ON ^
+            -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF ^
+            -DBUILD_JAVA=OFF -DBUILD_opencv_python3=OFF -DBUILD_opencv_python2=OFF > cmake.log || (type cmake.log & exit /b 1)
+          cmake --build cvbuild --target install || exit /b 1
+      - uses: actions/cache/save@v4
+        if: steps.opencv-cache.outputs.cache-hit != 'true'
+        with:
+          path: C:\opencv-static
+          key: opencv-${{ env.OPENCV_VERSION }}-static-noipp-mt-v1
+      - name: Point the opencv crate at it
+        run: |
+          libdir=$(dirname "$(find /c/opencv-static -name 'opencv_core*.lib' | head -1)")
+          libs=$(ls "$libdir" | sed -n 's/\.lib$//p' | paste -sd, -)
+          {
+            echo "OPENCV_LINK_LIBS=$libs"
+            echo "OPENCV_LINK_PATHS=$(cygpath -w "$libdir")"
+            echo 'OPENCV_INCLUDE_PATHS=C:\opencv-static\include'
+            echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin'
+            echo 'RUSTFLAGS=-C target-feature=+crt-static'
+          } | tee -a "$GITHUB_ENV"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-newer-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-windows-latest-
+      - name: Build it
+        run: |
+          cargo build --release -p app --bin blacklist-detect
+          mkdir -p "$RUNNER_TEMP/newer" && cp target/release/blacklist-detect.exe "$RUNNER_TEMP/newer/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-windows-newer
+          path: ${{ runner.temp }}/newer
+          retention-days: 3
+
+  self-update:
+    needs: newer
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      BUILD_RUN: ${{ inputs.build_run || '47621395461' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q cryptography==50.0.2 onnxruntime==1.32.0 psutil requests pillow==12.1.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-windows-release
+          path: ${{ runner.temp }}/app
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ocr-models
+          path: ${{ runner.temp }}/models
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-windows-newer
+          path: ${{ runner.temp }}/newer
+      - name: Make the kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.1 -R "$GITHUB_REPOSITORY" -p "BlackListDetect-v1.0.1-full.zip" -D "$RUNNER_TEMP"
+          python build/build_launcher.py
+          ort=$(python -c "import onnxruntime, os; print(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'onnxruntime.dll'))")
+          python tools/self_update_check.py make --app-exe "$RUNNER_TEMP/app/blacklist-detect.exe" --version "${{ needs.newer.outputs.version }}" \
+            --newer-exe "$RUNNER_TEMP/newer/blacklist-detect.exe" --newer "${{ needs.newer.outputs.newer }}" \
+            --v1-zip "$RUNNER_TEMP/BlackListDetect-v1.0.1-full.zip" --launcher "dist/exe/模仿者小工具.exe" \
+            --onnxruntime "$ort" --models "$RUNNER_TEMP/models" --out "$RUNNER_TEMP/self-update/kit"
+      - name: Self-update check
+        run: python tools/self_update_check.py run --kit "$RUNNER_TEMP/self-update/kit" --out "$RUNNER_TEMP/self-update/out"
+      - name: Report
+        if: always()
+        run: cat "$RUNNER_TEMP/self-update/out/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: self-update-report
+          path: |
+            ${{ runner.temp }}/self-update/out/*.md
+            ${{ runner.temp }}/self-update/out/*.json
+            ${{ runner.temp }}/self-update/out/*.png
+            ${{ runner.temp }}/self-update/out/*.log
+      # Run in the Windows 10 machine: this folder, tools/self_update_check.py, tools/upgrade_check.py and
+      # tools/upgrade_v1_script.py in a tools folder, Python with psutil and pillow; then the same "run" line.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: self-update-kit
+          path: ${{ runner.temp }}/self-update/kit
+          retention-days: 14

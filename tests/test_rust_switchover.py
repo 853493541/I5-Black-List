@@ -102,6 +102,17 @@ def test_the_release_ships_the_visual_cpp_runtime_beside_onnxruntime(tmp_path: P
         release.lay_out(tmp_path / "again", args)
 
 
+def test_an_exe_made_for_a_private_test_feed_is_not_released(tmp_path: Path) -> None:
+    # tools/self_update_check.py overwrites the release key in a copy of the exe: released, it could never update again.
+    exe = tmp_path / "app.exe"
+    args = ["--version", "v2.0.0", "--app-exe", str(exe), "--onnxruntime", str(exe), "--models", str(tmp_path), "--out", str(tmp_path / "out")]
+    exe.write_bytes(_pe(["kernel32.dll"]) + b"\0v2.0.0\0" + b"A" * 43 + b"=")
+    with pytest.raises(SystemExit, match="does not trust the release key"):
+        release.main(args)
+    exe.write_bytes(exe.read_bytes() + updater.PUBLIC_KEY.encode())
+    assert release.trusts_release_key(exe)
+
+
 def test_a_release_whose_exe_reports_another_version_is_refused(tmp_path: Path) -> None:
     # An exe that said 0.1.0 offered its own release as 发现新版本 on every start.
     exe = tmp_path / "app.exe"
