@@ -58,14 +58,17 @@ fn fs_paper(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
     c = over(halo(p, vec2(0.873, 0.17), 300.0), c);
     c = over(halo(p, vec2(0.1, 0.14), 240.0), c);
-    // Hairs and tooth in the sheet, and where it was once folded across its middle: a soft ridge, its shadow under it.
+    // Pulp, tooth and slow clouds in the sheet, felt more than seen, and where it was once folded across its middle: a
+    // soft ridge, its shadow under it.
     let much = free * smoothstep(0.05, 0.5, c.a);
-    let hair = fine.z * 0.05 + board(p.yx + vec2(97.0, 31.0)).z * 0.03;
+    let pulp = fine.z + board_soft(p.yx * 0.43 / u + vec2(97.0, 31.0)).z - 1.0 + 0.9 * (slow - 0.5);
     let fold = (p.y - 0.5 * size.y) / u - 3.0 * (broad - 0.5);
     let ridge = exp(-fold * fold / 1.4) * (0.4 + 0.6 * slow);
-    c = over(vec4(0.62, 0.78, 0.92, 1.0) * much * clamp(hair + 0.05 * ridge, 0.0, 1.0), c);
-    let dark = 0.1 * (fine.x - 0.5) + 0.12 * exp(-(fold - 2.4) * (fold - 2.4) / 3.0);
+    c = over(vec4(0.62, 0.78, 0.92, 1.0) * much * clamp(0.014 + 0.018 * pulp + 0.05 * ridge, 0.0, 1.0), c);
+    let dark = 0.05 * (fine.x - 0.5) - 0.035 * pulp + 0.12 * exp(-(fold - 2.4) * (fold - 2.4) / 3.0);
     c = over(vec4(0.0, 0.01, 0.03, 1.0) * much * clamp(dark, 0.0, 1.0), c);
+    // Thin behind the words over the button, which on the previews stand where the sheet is strong.
+    c *= mix(0.25, 1.0, smoothstep(0.0, 44.0 * u, box_dist(p, g.ready.xy, g.ready.xy + g.ready.zw)));
     // Half a step of noise, so that the slow shades never show as bands.
     let noise = (fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     return vec4(clamp(c.rgb + noise * smoothstep(0.0, 0.1, c.a), vec3(0.0), vec3(c.a)), c.a) * off_button(p);

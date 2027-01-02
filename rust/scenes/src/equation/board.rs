@@ -1,5 +1,5 @@
 //! The board the scene is chalked on: one square of grain, its edges meeting so it repeats, worked out once.
-//! Red: the tooth the chalk catches on. Green: slow unevenness. Blue: the paper's fibres. Alpha: a stroke's streaks.
+//! Red: the tooth the chalk catches on. Green: slow unevenness. Blue: the paper's pulp. Alpha: a stroke's streaks.
 
 use super::atlas::{Atlas, Tile};
 use super::light::Image;
@@ -53,27 +53,29 @@ fn slow() -> Vec<f32> {
     out.iter().map(|&v| (0.5 + (v - 0.5) * 1.9).clamp(0.0, 1.0) as f32).collect()
 }
 
-/// Short bent hairs.
+/// Felted pulp: very many short bent hairs over each other, pressed soft, so that none is seen alone.
 fn fibres() -> Vec<f32> {
     let mut out = vec![0.0f32; N * N];
-    for i in 0..150 {
+    for i in 0..3600 {
         let r = |ask: u32| roll(9, i, 40 + ask);
         let (mut x, mut y) = (r(0) * N as f64, r(1) * N as f64);
         let (mut turn, bend) = (r(2) * std::f64::consts::TAU, (r(3) - 0.5) * 0.07);
-        let (steps, faint) = ((8.0 + 26.0 * r(4)) as usize, 0.35 + 0.65 * r(5));
+        let (steps, faint) = ((3.0 + 8.0 * r(4)) as usize, 0.35 + 0.65 * r(5));
         for k in 0..steps {
             let fade = (std::f64::consts::PI * (k as f64 + 0.5) / steps as f64).sin() * faint;
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let part = (1.0 - (x.fract() - f64::from(dx)).abs()) * (1.0 - (y.fract() - f64::from(dy)).abs());
                 let at = ((y as usize + dy as usize) % N) * N + (x as usize + dx as usize) % N;
-                out[at] = (out[at] + (part * fade) as f32).min(1.0);
+                out[at] += (part * fade) as f32;
             }
             x = (x + turn.cos()).rem_euclid(N as f64);
             y = (y + turn.sin()).rem_euclid(N as f64);
             turn += bend;
         }
     }
-    out
+    let soft = drag(&drag(&out, 1, true), 1, false);
+    let mean = soft.iter().sum::<f32>() / soft.len() as f32;
+    soft.iter().map(|&v| (0.5 + (v - mean) / mean * 0.45).clamp(0.0, 1.0)).collect()
 }
 
 #[cfg(test)]

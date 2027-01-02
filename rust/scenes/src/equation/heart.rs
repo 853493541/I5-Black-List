@@ -8,7 +8,7 @@ use super::formula::{fall, figure, formula, it, Formula, Item, Lit, Style};
 use super::light::{blur, Image};
 use super::plate::Plate;
 use super::play_times::{roll, smooth, some, BEAT, FILL, LAP, RIPPLE};
-use super::prim::{Frame, Pen, GLASS, TRACE, WRITE};
+use super::prim::{Frame, Pen, GLASS, TRACE};
 use super::text::{Fonts, Shape};
 use super::{CHALK, INK, PINK, ROSE};
 use crate::draw::{ease_in_out, ease_out, heart_points, win, Pt};
@@ -88,7 +88,7 @@ impl Heart {
         let line = line.done(atlas);
         let glass = glass(&heart_points(centre[0], centre[1], size, 240), middle, k, atlas);
         let axes = axes(origin, k, u, fonts, atlas);
-        let specks = traced.iter().map(|p| p.0).collect();
+        let specks = evenly(&traced.iter().map(|p| p.0).collect::<Vec<_>>(), 160);
         Self { u, k, origin, middle, terms, line, glass, axes, specks }
     }
 
@@ -158,9 +158,9 @@ impl Heart {
             let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
             let out = [at[0] - self.middle[0], at[1] - self.middle[1]];
             // A little outward, then down and off to the side like the letters' dust.
-            let far = (0.02 + 0.1 * dice(8)) * ease_out(k);
-            let side = (3.0 + 14.0 * dice(11)) * k + 2.5 * (TAU * (dice(9) + 0.7 * k)).sin() * k;
-            let down = (14.0 + 30.0 * dice(12)) * k.powf(1.7) - 4.0 * ease_out(k);
+            let far = (0.02 + 0.2 * dice(8) * dice(8)) * ease_out(k);
+            let side = (4.0 + 30.0 * dice(11) * dice(11)) * k + 2.5 * (TAU * (dice(9) + 0.7 * k)).sin() * k;
+            let down = (14.0 + 50.0 * dice(12)) * k.powf(1.7) - 4.0 * ease_out(k);
             let p = [at[0] + out[0] * far + side * self.u, at[1] + out[1] * far + down * self.u];
             let a = smooth(k / 0.15) * (1.0 - k * k);
             f.disc(p, (0.6 + 1.0 * dice(10).powi(2)) * self.u, 0.4, "#f7d9e2", 0.9 * a);
@@ -197,6 +197,23 @@ impl Heart {
     }
 }
 
+/// `n` points as far from each other along a line as they can be.
+fn evenly(line: &[Pt], n: usize) -> Vec<Pt> {
+    let long = |w: &[Pt]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    let all: f64 = line.windows(2).map(long).sum();
+    let mut out = Vec::with_capacity(n);
+    let mut gone = 0.0;
+    for w in line.windows(2) {
+        let d = long(w);
+        while out.len() < n && out.len() as f64 * all / n as f64 <= gone + d {
+            let k = (out.len() as f64 * all / n as f64 - gone) / d.max(1e-9);
+            out.push([w[0][0] + (w[1][0] - w[0][0]) * k, w[0][1] + (w[1][1] - w[0][1]) * k]);
+        }
+        gone += d;
+    }
+    out
+}
+
 /// The glass worked out once: how far out each pixel is, 1 on the line (red and green), how thick it is there, its light.
 fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
     let ring: Vec<Pt> = outline.iter().chain(&outline[..1]).copied().collect();
@@ -229,7 +246,8 @@ fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
         .collect();
     let within: Vec<f32> = out.iter().map(|&v| ((1.0 - v) * 16.0 * k + 0.5).clamp(0.0, 1.0) as f32).collect();
     // How deep inside: 0 at the line, 1 where the glass is thickest.
-    let depth: Vec<f32> = blur(&within, w, h, 3.4 * k).iter().zip(&within).map(|(&s, &v)| ((s - 0.5) * 2.1).clamp(0.0, 1.0) * v).collect();
+    let soft = blur(&within, w, h, 3.4 * k);
+    let depth: Vec<f32> = soft.iter().zip(&within).map(|(&s, &v)| ((s - 0.5) * 2.1).clamp(0.0, 1.0) * v).collect();
     let round = blur(&depth, w, h, 1.6 * k);
     let at = |x: usize, y: usize| f64::from(round[y.min(h - 1) * w + x.min(w - 1)]);
     let mut rgba = Vec::with_capacity(w * h * 4);
@@ -309,7 +327,7 @@ impl Readout {
             .chars()
             .map(|ch| {
                 let mut path = Shape::default();
-                path.add_text(fonts, false, px, [0.0, 0.0], &ch.to_string());
+                path.add_crisp(fonts, px, [0.0, 0.0], &ch.to_string());
                 (ch, figure(px, &path, atlas), fonts.advance(false, px, &ch.to_string()))
             })
             .collect();
@@ -326,7 +344,7 @@ impl Readout {
             if let Some((_, lit, advance)) = self.figures.iter().find(|c| c.0 == ch) {
                 let r = lit.rect;
                 let at = [r[0] + (left + (wide - advance) / 2.0).round(), r[1] + self.base, r[2], r[3]];
-                f.tile(WRITE, lit.tile, at, [1e6, 1.0, 0.0, 0.0], [(PINK, a), ("#fff2f7", 1.0)]);
+                lit.paint(f, at, [1e6, 1.0, 0.0, 0.0], [(PINK, a), ("#fff2f7", 1.0)]);
             }
         }
     }

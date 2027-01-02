@@ -161,11 +161,13 @@ impl Equation {
 
     fn globals(&self, t: f64, seed: u32) -> Globals {
         let m = self.heart.middle;
+        let sides = |r: Rect| f4(r[0], r[1], r[2], r[3]);
         let shift = |ask: u32| if seed == 0 { 0.0 } else { (roll(seed, 0, ask) * 256.0).floor() };
         Globals {
             size: f4(self.width, self.height, self.u, play_times::paper(t)),
             heart: f4(m[0], m[1], power(t), t),
-            button: f4(self.button[0], self.button[1], self.button[2], self.button[3]),
+            button: sides(self.button),
+            ready: sides(crate::button::ready_line(self.button)),
             grain: f4(self.grain.x, self.grain.y, shift(60), shift(61)),
         }
     }

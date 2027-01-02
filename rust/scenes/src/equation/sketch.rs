@@ -59,8 +59,8 @@ impl Sketch {
             let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
             let from = self.at((j as f64 * 0.618_034 + dice(8) * 0.02).fract());
             let a = smooth(k / 0.15) * (1.0 - k * k);
-            let side = (4.0 + 16.0 * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k;
-            let p = [from[0] + side * self.u, from[1] + ((14.0 + 28.0 * dice(11)) * k.powf(1.7) - 4.0 * ease_out(k)) * self.u];
+            let side = (4.0 + 28.0 * dice(9) * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k;
+            let p = [from[0] + side * self.u, from[1] + ((14.0 + 44.0 * dice(11)) * k.powf(1.7) - 4.0 * ease_out(k)) * self.u];
             f.disc(p, (0.6 + 0.8 * dice(12) * dice(12)) * self.u, 0.4, FLOUR, 0.9 * a);
         }
     }
@@ -109,7 +109,8 @@ impl Polar {
         let (o, s, u) = (self.o, self.s, self.sketch.u);
         // The radius, the point on its end and the line behind it all go by the same turn.
         let when = play_times::POLAR;
-        let turned = TAU * ease_in_out(win(t, when.0, when.1)) + smooth(win(t, when.1, when.1 + 0.3)) * (t - when.1).max(0.0) * 1.6;
+        let after = smooth(win(t, when.1, when.1 + 0.3)) * (t - when.1).max(0.0);
+        let turned = TAU * ease_in_out(win(t, when.0, when.1)) + after * 1.6;
         let theta = turned - PI / 2.0;
         let there = smooth(win(t, when.0 - 0.1, when.0 + 0.1)) * (1.0 - smooth(win(t, 4.2, 4.6)));
         let pen = Pen { half: 0.55 * u, color: CREAM, alpha: 0.6 * there, reach: 0.0, glow: GOLD, shine: 0.0 };
@@ -119,7 +120,7 @@ impl Polar {
         // The angle's arc, from the axis round to the radius.
         let sweep = theta.rem_euclid(2.0 * PI);
         let steps = (sweep / 0.22).ceil().max(1.0) as usize;
-        let whole = smooth(sweep / 0.3) * smooth((2.0 * PI - sweep) / 0.3);
+        let whole = smooth(sweep / 1.1) * smooth((2.0 * PI - sweep) / 1.1);
         let arc: Vec<Pt> = (0..=steps)
             .map(|i| sweep * i as f64 / steps as f64)
             .map(|a| [o[0] + 0.3 * s * a.cos(), o[1] - 0.3 * s * a.sin()])

@@ -16,6 +16,7 @@ struct Globals {
     size: vec4<f32>,  // width, height, unit, how much of the paper
     heart: vec4<f32>, // x, y, how brightly it shines, seconds
     button: vec4<f32>, // its x, y, width, height
+    ready: vec4<f32>, // the same of the words over it
     grain: vec4<f32>, // the board's grain in the atlas, this play's shift on it
 };
 

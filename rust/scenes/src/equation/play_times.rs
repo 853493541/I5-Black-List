@@ -80,9 +80,9 @@ pub fn paper(t: f64) -> f64 {
     win(t, 0.0, 0.3) * ease_out(win(t, 0.0, 0.8)) * stays(t)
 }
 
-/// The end: everything fades by 5 s.
+/// The end: everything fades, and the last of it is gone just before 5 s.
 pub fn stays(t: f64) -> f64 {
-    1.0 - ease_in(win(t, 4.3, 5.0))
+    1.0 - ease_in(win(t, 4.3, 4.98))
 }
 
 /// The big drawings crumble a little after the formulas.

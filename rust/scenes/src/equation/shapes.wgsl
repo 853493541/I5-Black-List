@@ -20,10 +20,10 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
     return Out(vec4(at, 0.0, 1.0), pr.kind.x, pr.s0, pr.s1, pr.s2, pr.c0, pr.c1);
 }
 
-// Chalk of this cover: its edge as sharp as it was drawn, and in it the paper's tooth, a little lighter where the chalk
-// did not reach the bottom.
+// Chalk of this cover: its edge as sharp as it was drawn, and in it the paper's tooth where the chalk did not reach the
+// bottom, its own streaks, and places where it was pressed on more.
 fn chalk(cover: f32, b: vec4<f32>) -> f32 {
-    return cover * (1.0 - 0.2 * smoothstep(0.5, 1.0, b.x) - 0.12 * (b.w - 0.5));
+    return cover * (1.0 - 0.17 * smoothstep(0.5, 1.0, b.x) - 0.1 * (b.w - 0.5) - 0.16 * (b.y - 0.5));
 }
 
 // What is left of a chalk mark `gone` of the way through its crumbling.
@@ -68,8 +68,8 @@ fn line(d: f32, half: f32, reach: f32, p: vec2<f32>, core: vec4<f32>, glow: vec4
 }
 
 // s2: how far along its way the chalk is, 1 over how long a stroke takes to come up, how far crumbled, whether it is
-// still being written. The atlas: red the letters, blue their glow, green and alpha when the chalk gets there, with the
-// accent's mark as the highest bit.
+// still being written. The atlas: red the letters, blue how close a stroke is, green and alpha when the chalk gets there,
+// with the accent's mark as the highest bit.
 fn formula(in: Out, p: vec2<f32>) -> vec4<f32> {
     let m = textureLoad(atlas, vec2<i32>(p - in.s0.xy + in.s1.xy), 0);
     let b = board(p + g.grain.zw);
@@ -79,22 +79,31 @@ fn formula(in: Out, p: vec2<f32>) -> vec4<f32> {
     let there = smoothstep(0.0, 1.0, behind);
     // What was written first crumbles first.
     let gone = clamp(1.3 * in.s2.z - 0.3 * when, 0.0, 1.0);
-    let fresh = in.s2.w * exp(-0.22 * behind);
     // Light strokes on a dark sheet look thinner than they are: their edges are laid on a little stronger.
-    let letter = chalk(1.0 - pow(1.0 - m.r, 1.75), b);
-    let ink = mix(mix(INK, in.c0.rgb, 0.07), in.c1.rgb, f32(bits >> 15u));
-    // The glow is gone by the picture's own edge.
-    let rim = clamp(min(min(p.x - in.s0.x, in.s0.x + in.s0.z - p.x), min(p.y - in.s0.y, in.s0.y + in.s0.w - p.y))
-        / (7.0 * g.size.z), 0.0, 1.0);
-    // It comes up over a letter or two, so that it has no edge of its own.
-    let glow = in.c0.rgb * rim * m.b * (0.5 + 0.3 * fresh) * (1.0 - gone) * smoothstep(0.0, 1.0, 0.2 * behind);
+    // The tooth nibbles at them too.
+    let letter = chalk(1.0 - pow(1.0 - m.r, 1.95 - 0.4 * b.x), b);
+    let ink = mix(mix(INK, in.c0.rgb, 0.15), in.c1.rgb, f32(bits >> 15u));
     // A breath of powder close round the strokes.
     let powder = 0.14 * smoothstep(0.72, 1.0, b.x) * smoothstep(0.25, 0.8, m.b);
-    return on(vec4(ink, 1.0) * max(letter * 0.98, powder) * left_of(gone, b) * there, shine(glow)) * in.c0.a;
+    return vec4(ink, 1.0) * max(letter * 0.98, powder) * left_of(gone, b) * there * in.c0.a;
 }
 
 fn far16(m: vec4<f32>) -> f32 {
     return (m.r * 65280.0 + m.g * 255.0) / 65535.0;
+}
+
+// The letters' glow, with the letters' own s2. The atlas, at half the size: red and green when it comes, blue how strong.
+fn halo_of(in: Out, p: vec2<f32>) -> vec4<f32> {
+    let m = smoothed(in.s1, (p - in.s0.xy) * in.s1.zw / in.s0.zw);
+    let when = far16(m);
+    let behind = max((in.s2.x - when) * in.s2.y, 0.0);
+    let gone = clamp(1.3 * in.s2.z - 0.3 * when, 0.0, 1.0);
+    let fresh = in.s2.w * exp(-0.22 * behind);
+    // It is gone by the picture's own edge, and comes up over a letter or two, so that it has no edge of its own.
+    let rim = clamp(min(min(p.x - in.s0.x, in.s0.x + in.s0.z - p.x), min(p.y - in.s0.y, in.s0.y + in.s0.w - p.y))
+        / (7.0 * g.size.z), 0.0, 1.0);
+    let much = rim * m.b * (0.5 + 0.3 * fresh) * (1.0 - gone) * smoothstep(0.0, 1.0, 0.2 * behind);
+    return shine(in.c0.rgb * much) * in.c0.a;
 }
 
 // s2: how far the nib has got (0..1), the line's length, how far crumbled, the construction lines: their
@@ -148,12 +157,12 @@ fn glass(in: Out, p: vec2<f32>) -> vec4<f32> {
     let power = g.heart.z;
     let edge = clamp((1.0 - out) / slope + 0.5, 0.0, 1.0);
     // At the end it pales as much as it crumbles.
-    let stay = smoothstep(in.s2.y * 1.8 - 0.8, in.s2.y * 1.8, 0.4 * b.x + 0.6 * b.y);
+    let stay = smoothstep(in.s2.y * 2.4 - 1.4, in.s2.y * 2.4, 0.15 * b.x + 0.85 * b.y);
     let grown = smoothstep(out - 0.04, out + 0.05, in.s2.x) * stay;
     let rim = pow(1.0 - m.b, 1.7);
     var rose = mix(vec3(0.60, 0.27, 0.46), vec3(0.98, 0.56, 0.72), smoothstep(0.0, 0.75, rim));
     rose = mix(rose, vec3(1.0, 0.84, 0.90), clamp(1.1 * (m.a - 0.4), 0.0, 0.5)) * (1.0 - 0.35 * clamp(0.4 - m.a, 0.0, 0.4) / 0.4);
-    let thick = (0.2 + 0.44 * rim + 0.26 * clamp(m.a - 0.4, 0.0, 0.6) + 0.09 * power) * (0.97 + 0.06 * b.y)
+    let thick = (0.155 + 0.42 * rim + 0.26 * clamp(m.a - 0.4, 0.0, 0.6) + 0.2 * power) * (0.97 + 0.06 * b.y)
         * (1.0 - 0.05 * b.x);
     // Growing, its front is a fine lighter line.
     let front = 0.4 * exp(-pow((out - in.s2.x) / 0.03, 2.0)) * (1.0 - smoothstep(0.75, 1.0, in.s2.x));
@@ -208,6 +217,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
             c = shine(in.c0.rgb * in.c0.a * (mix(chalk(m.r, b), 1.25 * m.b, in.s2.x) + 0.5 * m.g));
         }
         case 8u: { c = light(in, p); }
+        case 9u: { c = halo_of(in, p); }
         default: {}
     }
     return c * beside(p) * off_button(p);

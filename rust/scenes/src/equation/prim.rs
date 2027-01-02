@@ -15,6 +15,7 @@ pub const TRACE: u32 = 5;
 pub const GLASS: u32 = 6;
 pub const SYMBOL: u32 = 7;
 pub const LIGHT: u32 = 8;
+pub const HALO: u32 = 9;
 
 /// One shape as the shader reads it (std430: 112 bytes).
 #[repr(C)]
@@ -40,6 +41,8 @@ pub struct Globals {
     pub heart: [f32; 4],
     /// The button, its face left alone: x, y, w, h.
     pub button: [f32; 4],
+    /// The line of 准备就绪 over it: x, y, w, h.
+    pub ready: [f32; 4],
     /// The board's grain in the atlas (x, y), and where this play's chalk starts on it.
     pub grain: [f32; 4],
 }

@@ -234,6 +234,39 @@ impl Shape {
         pen as f64 / 64.0
     }
 
+    /// Text fitted to the pixels it stands on: its line between two of them, and so the top of its small letters and both
+    /// edges of every level bar in it (=, −, +), which are then sharp instead of spread over a pixel more.
+    pub fn add_crisp(&mut self, fonts: &Fonts, px: f64, at: Pt, text: &str) -> f64 {
+        let (first, base) = (self.lines.len(), at[1].round());
+        let advance = self.add_text(fonts, false, px, [at[0], base], text);
+        let mut small = Shape::default();
+        small.add_text(fonts, false, px, [0.0, 0.0], "x");
+        let high = -small.rect()[1];
+        let fit = if high > 2.0 { high.round() / high } else { 1.0 };
+        let new = &mut self.lines[first..];
+        new.iter_mut().for_each(|(a, b)| [a, b].into_iter().for_each(|p| p[1] = base + (p[1] - base) * fit));
+        // A bar is two level lines, one close under the other.
+        let level: Vec<[f64; 3]> = new
+            .iter()
+            .filter(|(a, b)| a[1] == b[1] && (a[0] - b[0]).abs() > 0.15 * px)
+            .map(|(a, b)| [a[0].min(b[0]), a[0].max(b[0]), a[1]])
+            .collect();
+        for top in &level {
+            let under = |l: &&[f64; 3]| l[2] > top[2] && l[2] < top[2] + 0.12 * px && l[0] < top[1] && l[1] > top[0];
+            let Some(low) = level.iter().find(under) else { continue };
+            let thick = (low[2] - top[2]).round().max(1.0);
+            let edge = ((low[2] + top[2] - thick) / 2.0).round();
+            for p in new.iter_mut().flat_map(|(a, b)| [a, b]).filter(|p| p[0] > top[0] - 0.01 && p[0] < top[1] + 0.01) {
+                if p[1] == top[2] {
+                    p[1] = edge;
+                } else if p[1] == low[2] {
+                    p[1] = edge + thick;
+                }
+            }
+        }
+        advance
+    }
+
     /// The strokes of the letter whose outline is every line from `first` on.
     fn by_hand(&mut self, ch: char, first: usize) {
         let mut b = None;

@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 use super::atlas::{Atlas, Tile};
 use super::light::{blur, Image};
 use super::play_times::{hand, roll, smooth, some};
-use super::prim::{Frame, WRITE};
+use super::prim::{Frame, HALO, WRITE};
 use super::text::{Fonts, Shape};
 use super::INK;
 use crate::draw::{ease_out, win, Pt};
@@ -41,10 +41,12 @@ pub fn it(text: &str) -> String {
 /// A formula's letters fly off as this many specks.
 const SPECKS: usize = 64;
 
-/// Letters and their glow in one picture: red their chalk, blue its glow, green and alpha when it gets there and, as their
-/// highest bit, whether it is the accent's.
+/// Letters in one picture, red their chalk, blue how close a stroke is, green and alpha when the chalk gets there and, as
+/// their highest bit, whether it is the accent's; and their glow in another.
 pub struct Lit {
     pub tile: Tile,
+    /// Their glow, at half the size.
+    pub glow: Tile,
     pub rect: [f64; 4],
 }
 
@@ -153,6 +155,14 @@ pub struct Style {
     pub ends: bool,
 }
 
+impl Lit {
+    /// Its glow and then its letters, into `rect`.
+    pub fn paint(&self, f: &mut Frame, rect: [f64; 4], how: [f64; 4], colors: [(&str, f64); 2]) {
+        f.tile(HALO, self.glow, rect, how, colors);
+        f.tile(WRITE, self.tile, rect, how, colors);
+    }
+}
+
 /// The picture of letters set as shapes, and for whoever wants to pick points on it its ink and when that is written.
 fn light_up(px: f64, ink: &Shape, accent: &Shape, way: &Way, atlas: &mut Atlas) -> (Lit, Vec<f32>, Vec<(f32, f32)>) {
     let mut both = ink.clone();
@@ -171,7 +181,6 @@ fn light_up(px: f64, ink: &Shape, accent: &Shape, way: &Way, atlas: &mut Atlas) 
         .map(|(x, y)| (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0)
         .collect();
     let (near, far) = (blur(&small, sw, sh, px * 0.05), blur(&small, sw, sh, px * 0.2));
-    let glow: Vec<f32> = near.iter().zip(&far).map(|(&a, &b)| a * 0.9 + b * 0.75).collect();
     // Back to full size, smoothly.
     let grown = |a: &[f32], x: usize, y: usize| {
         let step = |v: usize, n: usize| {
@@ -185,17 +194,26 @@ fn light_up(px: f64, ink: &Shape, accent: &Shape, way: &Way, atlas: &mut Atlas) 
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     let over = way.over(px, (x0, y0), (w, h));
-    // Where there is only glow it comes evenly, whichever stroke is the nearest.
-    let even = blur(&over.iter().map(|o| o.0).collect::<Vec<_>>(), w, h, px * 0.3);
+    // The glow is a picture of its own, half the size: it comes evenly, whichever stroke is the nearest, and lies under
+    // strokes not written yet as well.
+    let early: Vec<f32> = (0..sw * sh).map(|i| over[i / sw * 2 * w + i % sw * 2].0).collect();
+    let soft = blur(&early, sw, sh, px * 0.16);
+    let glow = (0..sw * sh)
+        .flat_map(|i| {
+            let when = (soft[i].clamp(0.0, 1.0) * 65535.0) as u32;
+            [(when >> 8) as u8, (when & 255) as u8, byte(near[i] * 0.9 + far[i] * 0.75), 255]
+        })
+        .collect();
+    let glow = atlas.add(&Image { w: sw, h: sh, rgba: glow });
     let rgba = (0..w * h)
         .flat_map(|i| {
-            let (when, press) = if all[i] > 0.01 { over[i] } else { (even[i], 1.0) };
+            let (when, press) = over[i];
             let bits = (when.clamp(0.0, 1.0) * 32767.0) as u32 | u32::from(green[i] > red[i]) << 15;
-            [byte(all[i] * press), (bits >> 8) as u8, byte(grown(&glow, i % w, i / w)), (bits & 255) as u8]
+            [byte(all[i] * press), (bits >> 8) as u8, byte(grown(&near, i % w, i / w)), (bits & 255) as u8]
         })
         .collect();
     let tile = atlas.add(&Image { w, h, rgba });
-    (Lit { tile, rect: [x0, y0, w as f64, h as f64] }, all, over)
+    (Lit { tile, glow, rect: [x0, y0, w as f64, h as f64] }, all, over)
 }
 
 /// One letter in the accent's color, there all at once: a figure that is swapped for the next.
@@ -228,6 +246,8 @@ pub fn lit(px: f64, ink: &Shape, accent: &Shape, style: Style, atlas: &mut Atlas
 pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atlas: &mut Atlas) -> Formula {
     let (mut ink, mut accent) = (Shape::default(), Shape::default());
     let small = px * 0.62;
+    // A root's and a fraction's bar, on whole pixels too.
+    let bar = (px * 0.055).round().max(1.0);
     let mut x = 0.0;
     let mut last = (0.0, 0.0, 0.0);
     let mut script: Option<(bool, f64)> = None;
@@ -239,7 +259,8 @@ pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atl
             Item::T(text, acc) | Item::Han(text, acc) => {
                 let han = matches!(item, Item::Han(..));
                 let out = if *acc { &mut accent } else { &mut ink };
-                let advance = out.add_text(fonts, han, px, [x, 0.0], text);
+                let at = [x, 0.0];
+                let advance = if han { out.add_text(fonts, true, px, at, text) } else { out.add_crisp(fonts, px, at, text) };
                 last = (x, x + advance, px * 0.66);
                 x += advance;
             }
@@ -248,25 +269,25 @@ pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atl
                 let stacked = script.is_some_and(|(s, _)| s != sup);
                 let left = if stacked { script.map_or(x, |s| s.1) } else { x };
                 let advance =
-                    ink.add_text(fonts, false, small, [left + px * 0.03, if sup { -px * 0.42 } else { px * 0.24 }], text);
+                    ink.add_crisp(fonts, small, [left + px * 0.03, if sup { -px * 0.42 } else { px * 0.24 }], text);
                 x = f64::max(x, left + px * 0.03 + advance);
                 next_script = Some((sup, left));
             }
             Item::Under(text) => {
                 let advance = fonts.advance(false, small, text);
                 let middle = (last.0 + last.1) / 2.0;
-                ink.add_text(fonts, false, small, [middle - advance / 2.0, last.2], text);
+                ink.add_crisp(fonts, small, [middle - advance / 2.0, last.2], text);
                 x = f64::max(x, middle + advance / 2.0);
             }
             Item::Root(text) => {
                 let mut sign = Shape::default();
-                let wide = sign.add_text(fonts, false, px, [x, 0.0], "√");
+                let wide = sign.add_crisp(fonts, px, [x, 0.0], "√");
                 let top = if sign.is_empty() { -px * 0.8 } else { sign.rect()[1] };
                 ink.add(&sign);
                 x += wide;
                 let advance = fonts.advance(false, px, text);
-                ink.add_rect(x - px * 0.04, top, advance + px * 0.1, px * 0.055);
-                ink.add_text(fonts, false, px, [x + px * 0.03, 0.0], text);
+                ink.add_rect(x - px * 0.04, top.round(), advance + px * 0.1, bar);
+                ink.add_crisp(fonts, px, [x + px * 0.03, 0.0], text);
                 x += advance + px * 0.1;
             }
             Item::Frac(top, bottom) => {
@@ -274,15 +295,9 @@ pub fn formula(fonts: &Fonts, items: &[Item], px: f64, at: Pt, style: Style, atl
                 let (a, b) = (fonts.advance(false, fp, top), fonts.advance(false, fp, bottom));
                 let span = a.max(b) + px * 0.24;
                 let axis = -px * 0.3;
-                ink.add_rect(x + px * 0.04, axis - px * 0.03, span - px * 0.08, px * 0.055);
-                ink.add_text(fonts, false, fp, [x + (span - a) / 2.0, axis - px * 0.16], top);
-                ink.add_text(
-                    fonts,
-                    false,
-                    fp,
-                    [x + (span - b) / 2.0, axis + px * 0.16 + fonts.ascent(false, fp) * 0.78],
-                    bottom,
-                );
+                ink.add_rect(x + px * 0.04, (axis - px * 0.03).round(), span - px * 0.08, bar);
+                ink.add_crisp(fonts, fp, [x + (span - a) / 2.0, axis - px * 0.16], top);
+                ink.add_crisp(fonts, fp, [x + (span - b) / 2.0, axis + px * 0.16 + fonts.ascent(false, fp) * 0.78], bottom);
                 x += span;
             }
         }
@@ -361,7 +376,7 @@ impl Formula {
             // The chalk's brightness goes out over the last strokes, not at once.
             let writing = 1.0 - smooth(win(t, end - 0.05, end + 0.25));
             let how = [hand(write) * (1.0 + fresh), 1.0 / fresh, gone, writing];
-            f.tile(WRITE, self.lit.tile, self.lit.rect, how, [(self.tint, 1.0), (self.mark, 1.0)]);
+            self.lit.paint(f, self.lit.rect, how, [(self.tint, 1.0), (self.mark, 1.0)]);
             f.nib(nib(t), u, self.tint, smooth(win(t, start, start + 0.08)) * (1.0 - smooth(win(t, end - 0.06, end + 0.06))));
         }
         let shed = some(play, 12);
@@ -388,8 +403,8 @@ impl Formula {
             let k = ((k - delay) / (1.0 - delay)).clamp(0.0, 1.0);
             let a = smooth(k / 0.15) * (1.0 - k * k);
             let p = [
-                at[0] + ((6.0 + 20.0 * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k) * s,
-                at[1] + (-7.0 * dice(11) * ease_out(k) + (16.0 + 30.0 * dice(8)) * k.powf(1.7)) * s,
+                at[0] + ((6.0 + 28.0 * dice(9) * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k) * s,
+                at[1] + (-7.0 * dice(11) * ease_out(k) + (16.0 + 42.0 * dice(8)) * k.powf(1.7)) * s,
             ];
             f.disc(p, (0.6 + 0.9 * dice(12) * dice(12)) * s.max(0.9 * u), 0.35, INK, 0.9 * a);
         }
