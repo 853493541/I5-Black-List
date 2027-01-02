@@ -1,6 +1,8 @@
 //! The names on the cards: a Chinese face (Microsoft YaHei on Windows),
 //! measured as QFontMetrics measures it and drawn with ab_glyph's coverage rasterizer.
 
+use std::sync::OnceLock;
+
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use tiny_skia::Color;
 
@@ -11,6 +13,8 @@ pub struct Face {
     /// The face Qt takes the line metrics from when the glyphs come from a fallback (fontconfig maps
     /// Microsoft YaHei to the system sans, Inter on the Linux CI, and draws the Chinese from WenQuanYi).
     metrics: Option<FontVec>,
+    /// From `system`: its names are set in the system's bold face.
+    system: bool,
 }
 
 fn em_scale(font: &FontVec, px: f32) -> PxScale {
@@ -29,14 +33,33 @@ pub const SYSTEM_FACES: &[(&str, u32)] = &[
     ("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 0),
 ];
 
+/// The bold of it, for the names on the cards and the words on the button, which v1.0.1 set in 600: Windows has no
+/// weight between regular and bold there, and takes the bold.
+pub const BOLD_FACES: &[(&str, u32)] =
+    &[("C:\\Windows\\Fonts\\msyhbd.ttc", 0), ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 2)];
+
+fn first(faces: &[(&str, u32)]) -> Option<Face> {
+    faces.iter().find_map(|(path, index)| std::fs::read(path).ok().and_then(|b| Face::from_bytes(b, *index)))
+}
+
 impl Face {
     pub fn from_bytes(bytes: Vec<u8>, index: u32) -> Option<Face> {
-        FontVec::try_from_vec_and_index(bytes, index).ok().map(|font| Face { font, metrics: None })
+        FontVec::try_from_vec_and_index(bytes, index).ok().map(|font| Face { font, metrics: None, system: false })
     }
 
     /// The first Chinese face installed, or None (the caller shows the marks without names then).
     pub fn system() -> Option<Face> {
-        SYSTEM_FACES.iter().find_map(|(path, index)| std::fs::read(path).ok().and_then(|b| Face::from_bytes(b, *index)))
+        first(SYSTEM_FACES).map(|face| Face { system: true, ..face })
+    }
+
+    /// The bold face beside the system's; this face itself for any other, or where no bold one is installed. Read once,
+    /// when the first name or word is drawn: the file is as big as the regular one.
+    pub fn bold(&self) -> &Face {
+        static BOLD: OnceLock<Option<Face>> = OnceLock::new();
+        if !self.system {
+            return self;
+        }
+        BOLD.get_or_init(|| first(BOLD_FACES)).as_ref().unwrap_or(self)
     }
 
     /// Line metrics from `bytes` (the primary face Qt resolved), glyphs still from this face.
