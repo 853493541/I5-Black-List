@@ -1,0 +1,61 @@
+name: win10-probe
+
+# Temporary: why 数学公式's paper is missing on Windows 10 without a graphics card (win10-check 53290666394).
+on:
+  push:
+    branches: ["claude/kind-galileo-08dymi"]
+    paths: [".github/workflows/win10-probe.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        working-directory: rust
+        run: cargo build -p scenes --example paper_probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paper-probe
+          path: rust/target/debug/examples/paper_probe.exe
+          retention-days: 2
+      - name: On this Windows Server
+        working-directory: rust
+        run: ./target/debug/examples/paper_probe.exe 6
+  win10:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: paper-probe
+          path: oem
+      - name: Windows 10
+        run: |
+          mkdir -p shared storage
+          printf '@echo off\r\n"%%~dp0paper_probe.exe" 8 > C:\\probe.txt 2>&1\r\necho exit %%errorlevel%% >> C:\\probe.txt\r\ncopy /y C:\\probe.txt \\\\host.lan\\Data\\probe.txt\r\necho done > \\\\host.lan\\Data\\done.txt\r\n' > oem/install.bat
+          cat oem/install.bat
+          for try in 1 2; do
+            docker run -d --name win10 -e VERSION=10 -e LANGUAGE=Chinese -e RAM_SIZE=8G -e CPU_CORES=4 -e DISK_SIZE=40G \
+              --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -v "$PWD/storage:/storage" -v "$PWD/oem:/oem" \
+              -v "$PWD/shared:/data" -v "$PWD/shared:/shared" --stop-timeout 120 dockurr/windows
+            for i in $(seq 1 160); do
+              [ -f shared/done.txt ] && { cat shared/probe.txt; exit 0; }
+              docker ps -q -f name=win10 | grep -q . || break
+              sleep 10
+            done
+            docker logs --tail 30 win10 2>&1 || true; docker rm -f win10 > /dev/null; sudo rm -rf storage; mkdir -p storage
+          done
+          exit 1

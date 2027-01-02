@@ -10,14 +10,14 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SHADER: &str = concat!(include_str!("equation.wgsl"), include_str!("shapes.wgsl"), include_str!("paper.wgsl"));
 
 pub struct Renderer {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
     layout: wgpu::BindGroupLayout,
     shapes: wgpu::RenderPipeline,
     base: wgpu::RenderPipeline,
     paper_maker: wgpu::RenderPipeline,
     target: wgpu::Texture,
-    paper: wgpu::Texture,
+    pub paper: wgpu::Texture,
     lobby: wgpu::TextureView,
     atlas: wgpu::TextureView,
     blank: wgpu::TextureView,
@@ -125,7 +125,7 @@ impl Renderer {
         let (base, paper_maker) = (pipeline("vs_all", "fs_base", None), pipeline("vs_all", "fs_paper", None));
         let target = texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let paper =
-            texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+            texture(&device, width, height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC);
         let atlas = if atlas.height > 0 {
             picture(chip, atlas.width as u32, atlas.height as u32, &atlas.rgba)
         } else {
@@ -174,7 +174,7 @@ impl Renderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(if making_paper && std::env::var_os("PROBE_RED").is_some() { wgpu::Color::RED } else { wgpu::Color::TRANSPARENT }), store: wgpu::StoreOp::Store },
                 })],
                 ..Default::default()
             });
