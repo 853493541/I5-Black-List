@@ -7,11 +7,13 @@ The user's words; a status each. Done means proven, with the evidence named. Old
 |---|---|---|
 | C1 | "What was the latest progress on this project?" | Done, in chat |
 | C2 | "Explain the bugs to me." | Done, in chat |
-| C3 | "Rank them by critical or to non-critical, and spin up subagents to fix those." | Merged, all nine rows; the full Windows run on the result is going |
-| C4 | "keep fixing" | Building |
-| C5 | "come up with a way to check with all featrues work correctly in windows 10" | Built and merged; its first full run on Windows 10 waits for the builds (HANDOFF.md, section 3) |
+| C3 | "Rank them by critical or to non-critical, and spin up subagents to fix those." | Merged, all nine rows; the Windows runs on the result pass |
+| C4 | "keep fixing" | Two more bugs found by the Windows 10 check, fixed (HANDOFF.md, section 2) |
+| C5 | "come up with a way to check with all featrues work correctly in windows 10" | Done: all five parts pass on Windows 10 22H2 (HANDOFF.md, section 3) |
 | C6 | "look into ooutdated CI tests" | Merged (77645b7); rust-switchover and tests green |
 | C7 | "about the stream part, come up with a plan, possiblity of downlading that on win 10 of your mahicnes and test? if not, a plan to check on my pc?" | Done in part: 直播姬 installs on GitHub's Windows but needs a login, so OBS, which it is built on, stands in; two bugs found and fixed; the plan for the user's PC is in `docs/dev/stream-check.md` |
+| C8 | "Come up with a thing about running the stream thing on your PC ... my Windows is actually Windows 11 ... It doesn't really match" | Done with a real OBS on Windows 10; 直播姬's own parts pass on Windows Server only, its installer is refused now |
+| C9 | "You can connect to my PC. You can test it right now." | A session on that PC is ready and waits for the user's "go" (HANDOFF.md, section 4) |
 
 ## The ranking (C3)
 

@@ -7,8 +7,8 @@
 
 | Check | Where | What it proves |
 |---|---|---|
-| `rust/app/input_test/stream.py` | rust-input (windows-2022), win10-check `setups` (Windows 10 22H2) | WGC gets 直播画面 with the marks, and the streamer never sees it on the desktop |
-| `rust/app/input_test/stream_obs.py` | rust-preview's `viewers` (windows-2022, windows-2025), win10-check `setups` | A real OBS 33.1.0 with the game and 直播画面: clear before a check, marks where the streamer sees them, the 嘉宾 scene moving, clear again after the lobby closes, and back after 直播画面 was minimised |
+| `rust/app/input_test/stream.py` | rust-input (windows-2022), win10-check `stream` (Windows 10 22H2) | WGC gets 直播画面 with the marks, and the streamer never sees it on the desktop |
+| `rust/app/input_test/stream_obs.py` | rust-preview's `viewers` (windows-2022, windows-2025), win10-check `stream` | A real OBS 33.1.0 with the game and 直播画面: clear before a check, marks where the streamer sees them, the 嘉宾 scene moving, clear again after the lobby closes, and back after 直播画面 was minimised |
 | `rust/app/input_test/stream_livehime.py` | win10-check `livehime` (only when named) | 直播姬's own `obs.dll`, `libobs-winrt.dll` and `win-capture.dll`, loaded without 直播姬 itself, get the same cases |
 
 windows-2022 (build 20348) captures as Windows 10 does, windows-2025 (build 26100) as Windows 11 24H2.
@@ -37,12 +37,15 @@ for 直播画面: an opaque black window over the game (53257138248). Which one 
 
 ## On the user's PC
 
-What only it can show: 直播姬 itself, MuMu with the real game, a real graphics card, sound, two screens.
+What only it can show: 直播姬 itself, MuMu with the real game, a real graphics card, sound, two screens. It is Windows 11 (build
+26300), so it proves nothing about Windows 10; the closest real PC for that is the friend's laptop (build 19045).
 
 The user does three things once:
 1. Opens 直播姬 and MuMu as for a stream. No need to go live.
-2. In the Claude desktop app: Settings, Claude Code, Remote Control, on, with a folder for the test.
-3. Says so in the chat, and allows the connection when asked.
+2. In the Claude desktop app: Settings, Claude Code, Remote Control, on.
+3. Allows the connection when asked, and says "go" in the chat of the session on that PC.
+
+On 2027-01-02 that PC did not lend its folders to a cloud session, but a new session could be started on it.
 
 Then the agent, over that connection, in a data folder of its own (`--data`), never in the player's list, settings or v1.0.1:
 1. Unpacks the newest test copy and starts it with 直播模式 on and a made-up list.

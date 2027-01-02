@@ -1,13 +1,13 @@
 Read CLAUDE.md and docs/dev/PLANNER.md first. This file is state only. The user's asks, with where each stands, are in
 ASKS.md beside it: that list is what "done" means; report against it.
 
-# State 2027-01-02 03:20 UTC: every known bug of 2.0 is fixed; the Windows checks are running on the result. Not released.
+# State 2027-01-02 07:00 UTC: 2.0 passes every part of the Windows 10 check; the real 直播姬 is still to be seen. Not released.
 
 ## 1. Snapshot
 
 - `main` and `1.x` 3c8d990 (v1.0.1). Untouched.
 - 2.0 (Rust) is on `claude/kind-galileo-08dymi`, the only branch this session may push. No helper branch is left.
-- Test copy for the user: `1月 2.0 测试3` (`build_label!` in `rust/app/src/preview.rs`), from the newest green `rust-preview` run.
+- Test copy for the user: `1月 2.0 测试4` (`build_label!` in `rust/app/src/preview.rs`), rust-preview run 53251356216.
 
 ## 2. What changed since 2026-12-30
 
@@ -20,17 +20,33 @@ ASKS.md beside it: that list is what "done" means; report against it.
 - 直播模式: `docs/dev/stream-check.md`. Two bugs found with OBS and fixed: no marks for viewers on Windows 11 24H2
   (v1.0.1 has it too), and none after 直播画面 was minimised.
 
-## 3. Order of the Windows checks
+- Found by the Windows 10 check and fixed (c255f42): a first start opened the window partly under the taskbar, and with a
+  windowed game every mark sat 10 to 20 px off (2.0 never asked Windows where the game's window is).
 
-1. Push; `rust` runs by itself. Dispatch `rust-preview` and `rust-input`.
-2. `upgrade-check` with `build_run` = the `rust` run: it needs only that run's `app-windows-release`, there about 15 minutes in.
-3. `win10-check` with `setups`, `upgrade_kit` and `upgrade` true, `upgrade_run` and `input_run` = the two runs above.
-   `app-full-zip` is kept 3 days, `windows-tests` and `app-a11y-preview` 7.
+## 3. The Windows checks
+
+Results on the app code of c255f42 (Windows 10 Pro 22H2, 19045, Chinese, 150 %):
+
+| Part | Run | |
+|---|---|---|
+| update, folder, clicks | 53253846336 | pass |
+| scenes | 53256472496 | pass (Rust tests 259) |
+| stream | 53262059513 | pass (marks 56, stream 38, a real OBS 21) |
+
+Order for a new build: push (`rust` runs by itself); dispatch `rust-preview` and `rust-input`; `upgrade-check` with `build_run` =
+the `rust` run; `win10-check` with `upgrade_run` and `input_run` = the two runs above, `parts` empty for all five side by side or
+some by name. Artifacts last 3 to 14 days. A part that says "Not through after N minutes" with no check started is the virtual
+machine hanging: dispatch that part again.
 
 ## 4. Waiting on
 
-1. The user: their PC for the real 直播姬 and the real game (`docs/dev/stream-check.md`, last part).
-2. The user: the word to release ("Don't release anything until I say so"). Signing needs the release key on the user's PC.
+1. The real 直播姬: session `直播姬 test on Andy (I5 2.0)` on the user's PC (Windows 11, build 26300; 直播姬 8.2.0.10943) has the test
+   copy ready and waits for the user's "go". What to settle first: their 直播姬 captures on 自动, which in plain OBS puts a black
+   window over the game (`docs/dev/stream-check.md`).
+2. 数学公式 once came out 27.7 dB from its preview on Windows 10 without a graphics card (53253846336, limit 40); it passed
+   there before and after. Cause unknown; the test now prints which of the two pictures was off.
+3. 直播姬's own capture parts on Windows 10: part `livehime`, when bilibili lets its installer be downloaded again.
+4. The user: the word to release ("Don't release anything until I say so"). Signing needs the release key on the user's PC.
 
 ## 5. Known limits, not fixed
 
