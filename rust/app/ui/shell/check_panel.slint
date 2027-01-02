@@ -90,7 +90,7 @@ export component CheckCard inherits Rectangle {
             }
             InfoButton { y: 2px; p: p; accessible-name: "显示说明"; clicked => { display-guide(); } }
         }
-        Rectangle { height: 1px; background: p.border; }
+        Rectangle { height: 1phx; background: p.border; }
         CheckRow {
             label: "方式";
             p: p;
@@ -121,7 +121,7 @@ export component CheckCard inherits Rectangle {
             StyledText { min-width: 0px; preferred-width: 0px; text: @markdown("<u>\{hotkey-note}</u>"); default-font-size: 12px; default-color: p.muted; }
         }
         if hotkey-note != "": Rectangle { height: 8px; }
-        Rectangle { height: 1px; background: p.border; }
+        Rectangle { height: 1phx; background: p.border; }
         CheckRow {
             label: "直播模式";
             p: p;
@@ -133,7 +133,7 @@ export component CheckCard inherits Rectangle {
                 on: stream-on;
                 status: stream-on ? stream-state : "";
                 tone-ok: stream-ok;
-                status-room: 183px;
+                status-room: 192px;
                 choice-changed(on) => { stream-changed(on); }
             }
         }

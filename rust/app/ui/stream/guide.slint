@@ -3,7 +3,6 @@
 // stub: ui-kit (the Modal frame, its ✕ and the primary button); swap for the kit's when it lands.
 
 import { Palette, Light, Dark } from "../theme.slint";
-import { StreamTones } from "parts.slint";
 
 // One row: words 178 px wide, the picture fitted in 465 x 150 beside it.
 component GuideRow inherits HorizontalLayout {
@@ -50,7 +49,6 @@ export component StreamGuideDialog inherits Window {
     background: p.surface;
     // Without it the Chinese fell back to a font that lacks some of these characters (观, 设).
     default-font-family: "Microsoft YaHei";
-    init => { StreamTones.dark = dark; }
     VerticalLayout {
         VerticalLayout {
             padding-left: 25px;
@@ -104,7 +102,7 @@ export component StreamGuideDialog inherits Window {
                 height: 32px;
                 border-radius: 6px;
                 background: ok.has-hover ? p.accent-line : p.accent;
-                ok-words := Text { text: "知道了"; font-size: 14px; font-weight: 700; color: StreamTones.on-accent; }
+                ok-words := Text { text: "知道了"; font-size: 14px; font-weight: 700; color: p.on-accent; }
                 ok := TouchArea { clicked => { done(); } }
             }
         }

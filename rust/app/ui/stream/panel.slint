@@ -3,7 +3,7 @@
 // ui-shell puts it in the row; src/stream fills `status` and `tone-ok` (row_status) and takes the callbacks.
 
 import { Palette } from "../theme.slint";
-import { Segments, IconButton, StreamTones } from "parts.slint";
+import { Segments, IconButton } from "parts.slint";
 
 export component StreamInfo inherits IconButton {
     icon: "info";
@@ -41,7 +41,7 @@ export component StreamPanel inherits HorizontalLayout {
             text: status;
             visible: status != "";
             font-size: 12px;
-            color: tone-ok ? StreamTones.green : p.red;
+            color: tone-ok ? p.green : p.red;
             overflow: elide;
             vertical-alignment: center;
         }
