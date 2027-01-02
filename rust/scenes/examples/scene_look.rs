@@ -2,7 +2,7 @@
 //! previews' crop of a lobby (made-up names).
 //!
 //! Run from rust/: cargo run -p scenes --example scene_look -- <equation|lyre> <folder> <screen|crop> [seed=N] [light]
-//! [width=N] [seconds ... | frames]
+//! [width=N] [on=<picture>] [seconds ... | frames]
 //! Writes t<seconds>.png for each time, or all of them at 30 a second (000.png on) for a video.
 
 use std::path::Path;
@@ -14,9 +14,11 @@ use scenes::play::{Level, STILL};
 use scenes::{button, equation, lyre};
 
 const CROP: (f64, f64) = (1635.0, 848.0);
-/// A whole game screen in the design's points, where the crop lies on it, and its dark edge (app's notices::glow).
-const SCREEN: (f64, f64) = (1800.0, 1012.5);
-const CROP_AT: (f64, f64) = (28.0, 26.0);
+/// A whole game screen in the design's points and where the crop lies on it, as measured on 85 real 1920x1080 frames
+/// (the button ends at 86.2 % of the height, and the room goes on under it). `on=<picture>` is that whole screen; without
+/// it the rest is a plain dark edge, which no player sees.
+const SCREEN: (f64, f64) = (1769.3, 995.2);
+const CROP_AT: (f64, f64) = (11.0, 25.1);
 const EDGE: Rgba<u8> = Rgba([12, 16, 23, 255]);
 const MARKS_AT: f64 = 0.2;
 
@@ -34,7 +36,12 @@ fn main() -> Result<(), String> {
     let crop = image::open(assets.join("sample-lobby.jpg")).map_err(|e| e.to_string())?.to_rgba8();
     let crop = imageops::resize(&crop, (CROP.0 * s).round() as u32, (CROP.1 * s).round() as u32, imageops::FilterType::Triangle);
     let mut lobby = RgbaImage::from_pixel(w, h, EDGE);
-    imageops::replace(&mut lobby, &crop, (at.0 * s).round() as i64, (at.1 * s).round() as i64);
+    if let Some(picture) = rest.iter().find_map(|a| a.strip_prefix("on=")) {
+        let picture = image::open(picture).map_err(|e| e.to_string())?.to_rgba8();
+        lobby = imageops::resize(&picture, w, h, imageops::FilterType::Triangle);
+    } else {
+        imageops::replace(&mut lobby, &crop, (at.0 * s).round() as i64, (at.1 * s).round() as i64);
+    }
 
     let [x, y, bw, bh] = button::sample(s);
     let button = [x + at.0 * s, y + at.1 * s, bw, bh];
