@@ -263,6 +263,26 @@ fn keys(_store: &data::store::Store, _log: &startup::AppLog) -> Box<dyn Keys> {
     Box::new(app::wiring::runner::NoKeys)
 }
 
+/// Tells the launcher this version runs, again every few seconds while the mark cannot be deleted (held by an antivirus):
+/// left there, v1.0.1's launcher undoes the update at the next start. Then the old version goes.
+fn confirm_until_told(runner: Rc<RefCell<Runner>>, ui: Rc<ui_app::MainUi>, install: std::path::PathBuf) {
+    slint::Timer::single_shot(Duration::from_millis(app::wiring::life::CONFIRM_UPDATE_MS), move || {
+        for line in app::wiring::life::confirm_update(&install, VERSION) {
+            let log = &runner.borrow().log;
+            match line {
+                app::wiring::life::Confirmed::Log { warn: true, text } => log.warn(&text),
+                app::wiring::life::Confirmed::Log { warn: false, text } => log.info(&text),
+                app::wiring::life::Confirmed::Say(text) => ui.say(&text),
+            }
+        }
+        if data::update::stage::unconfirmed(&install) {
+            confirm_until_told(runner, ui, install);
+        } else {
+            sweep_once_it_reads(runner, install);
+        }
+    });
+}
+
 /// Sweeps what the release no longer ships, off the window's thread, once names can be read here. Where the models never
 /// load, the old version's files stay: they are the way back.
 fn sweep_once_it_reads(runner: Rc<RefCell<Runner>>, install: std::path::PathBuf) {
@@ -392,18 +412,7 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
     // Three seconds after the window came up, not before its
     // first frame: a crash while it starts still leaves update.old for the launcher to put back.
     if let Some(install) = install.filter(|_| !app::preview::ON) {
-        let (confirming, told) = (runner.clone(), ui.clone());
-        slint::Timer::single_shot(Duration::from_millis(app::wiring::life::CONFIRM_UPDATE_MS), move || {
-            let log = &confirming.borrow().log;
-            for line in app::wiring::life::confirm_update(&install, VERSION) {
-                match line {
-                    app::wiring::life::Confirmed::Log { warn: true, text } => log.warn(&text),
-                    app::wiring::life::Confirmed::Log { warn: false, text } => log.info(&text),
-                    app::wiring::life::Confirmed::Say(text) => told.say(&text),
-                }
-            }
-            sweep_once_it_reads(confirming.clone(), install);
-        });
+        confirm_until_told(runner.clone(), ui.clone(), install);
     }
     let (on_close, closing) = (runner.clone(), window.as_weak());
     window.window().on_close_requested(move || {

@@ -136,7 +136,12 @@ fn a_whole_fetch_goes_as_in_python() {
             Ok(None) => assert!(case["release"].is_null() && case["error"].is_null(), "{name}"),
             Err(error) => assert_eq!(Some(error.message()), case["error"].as_str(), "{name}"),
         }
-        assert_eq!(pages.asked, strings(&case["asked"]), "{name}");
+        let mut asked = strings(&case["asked"]);
+        if name == "same version" {
+            // Unlike v1.0.1: an answer that is not newer is checked with one more address.
+            asked.push(format!("{}{}", update::MIRRORS[1], update::MANIFEST_URL));
+        }
+        assert_eq!(pages.asked, asked, "{name}");
         assert_eq!(saved(&folder.path().join(MIRROR_FILE)), written(&case["after"]), "{name}");
     }
 }

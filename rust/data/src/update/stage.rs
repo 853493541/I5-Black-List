@@ -216,14 +216,26 @@ pub fn begin_start(root: &Path) -> bool {
     if starts > MAX_STARTS && root.join(BACKUP).is_dir() {
         return std::fs::rename(&starting, &pending).is_ok();
     }
-    if std::fs::write(&starting, starts.to_string()).is_ok() {
-        let _ = std::fs::remove_file(&pending);
+    if crate::store::files::write_through(&starting, starts.to_string().as_bytes()).is_ok() {
+        // Tried for a second: v1.0.1's launcher undoes the update if the mark is still there at the next click, and an
+        // antivirus may be looking at it just now.
+        for _ in 0..20 {
+            if !pending.exists() || std::fs::remove_file(&pending).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
     false
 }
 
+/// The new version runs, and the launcher was not told yet.
+pub fn unconfirmed(root: &Path) -> bool {
+    [PENDING, STARTING].iter().any(|mark| root.join(mark).exists())
+}
+
 /// The new version (`current`) is running: the old one need not go back. True if that was not known yet; false when it
-/// cannot be noted now, which the next start does. The old version's files stay in update.old until names can be read
+/// cannot be noted now (`unconfirmed`: the app tries again). The old version's files stay in update.old until names can be read
 /// (switchover::after_good_start). The restart count goes once the version it counts has gone in.
 pub fn confirm_started(root: Option<&Path>, current: &str) -> bool {
     let Some(root) = root else { return false };
