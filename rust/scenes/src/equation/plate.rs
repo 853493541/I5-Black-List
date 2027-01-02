@@ -133,8 +133,13 @@ impl Plate {
 
     /// Letters set in the drawing, there from `when` on.
     pub fn letters(&mut self, shape: &Shape, alpha: f64, when: f64) {
+        self.shape(shape, alpha, when, true);
+    }
+
+    /// Any filled shape; `white` as the letters are.
+    pub fn shape(&mut self, shape: &Shape, alpha: f64, when: f64, white: bool) {
         for (i, c) in shape.raster(self.rect[0], self.rect[1], self.w, self.h, 1.0).into_iter().enumerate() {
-            if f64::from(c) * alpha > f64::from(self.guide[i]) {
+            if white && f64::from(c) * alpha > f64::from(self.guide[i]) {
                 self.white[i] = 1.0;
             }
             self.lay(i, f64::from(c) * alpha, when);

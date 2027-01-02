@@ -23,7 +23,7 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
 // Chalk of this cover: its edge as sharp as it was drawn, and in it the paper's tooth, a little lighter where the chalk
 // did not reach the bottom.
 fn chalk(cover: f32, b: vec4<f32>) -> f32 {
-    return cover * (1.0 - 0.3 * smoothstep(0.55, 1.0, b.x) - 0.2 * (b.w - 0.5));
+    return cover * (1.0 - 0.2 * smoothstep(0.5, 1.0, b.x) - 0.12 * (b.w - 0.5));
 }
 
 // What is left of a chalk mark `gone` of the way through its crumbling.
@@ -81,15 +81,16 @@ fn formula(in: Out, p: vec2<f32>) -> vec4<f32> {
     let gone = clamp(1.3 * in.s2.z - 0.3 * when, 0.0, 1.0);
     let fresh = in.s2.w * exp(-0.22 * behind);
     // Light strokes on a dark sheet look thinner than they are: their edges are laid on a little stronger.
-    let letter = chalk(1.0 - pow(1.0 - m.r, 1.45), b);
+    let letter = chalk(1.0 - pow(1.0 - m.r, 1.75), b);
     let ink = mix(mix(INK, in.c0.rgb, 0.07), in.c1.rgb, f32(bits >> 15u));
     // The glow is gone by the picture's own edge.
     let rim = clamp(min(min(p.x - in.s0.x, in.s0.x + in.s0.z - p.x), min(p.y - in.s0.y, in.s0.y + in.s0.w - p.y))
         / (7.0 * g.size.z), 0.0, 1.0);
-    let glow = in.c0.rgb * rim * m.b * (0.42 + 0.3 * fresh) * (1.0 - gone);
+    // It comes up over a letter or two, so that it has no edge of its own.
+    let glow = in.c0.rgb * rim * m.b * (0.5 + 0.3 * fresh) * (1.0 - gone) * smoothstep(0.0, 1.0, 0.2 * behind);
     // A breath of powder close round the strokes.
     let powder = 0.14 * smoothstep(0.72, 1.0, b.x) * smoothstep(0.25, 0.8, m.b);
-    return on(vec4(ink, 1.0) * max(letter * 0.97, powder) * left_of(gone, b), shine(glow)) * there * in.c0.a;
+    return on(vec4(ink, 1.0) * max(letter * 0.98, powder) * left_of(gone, b) * there, shine(glow)) * in.c0.a;
 }
 
 fn far16(m: vec4<f32>) -> f32 {
@@ -120,13 +121,13 @@ fn trace(in: Out, p: vec2<f32>) -> vec4<f32> {
     let there = clamp(behind / (2.0 * u) + 0.5, 0.0, 1.0);
     let d = off * 14.0 * u;
     let ember = exp(-max(behind, 0.0) / (46.0 * u)) * step(in.s2.x, 0.9999);
-    let soft = clamp(1.0 - d / (9.0 * u), 0.0, 1.0);
-    c = on(c, shine(in.c0.rgb * soft * soft * (0.2 + 0.18 * ember) * there * (1.0 - in.s2.z)));
+    let soft = clamp(1.0 - d / (10.0 * u), 0.0, 1.0);
+    c = on(c, shine(in.c0.rgb * soft * soft * (0.27 + 0.18 * ember) * there * (1.0 - in.s2.z)));
     // Pressed hardest along its middle, where it is nearly white; its own color at both sides.
-    let hard = smoothstep(1.7 * u, 0.25 * u, d);
+    let hard = smoothstep(1.5 * u, 0.2 * u, d);
     let along = board(vec2(when * in.s2.y * 0.7, 90.0) + g.grain.zw);
-    let body = clamp(1.5 * u + 0.5 - d, 0.0, 1.0) * (0.8 + 0.2 * hard) * (0.93 + 0.14 * (along.y - 0.5));
-    let powder = 0.16 * smoothstep(0.74, 1.0, b.x) * smoothstep(3.6 * u, 1.2 * u, d);
+    let body = clamp(1.5 * u + 0.5 - d, 0.0, 1.0) * (0.8 + 0.2 * hard) * (0.97 + 0.1 * (along.y - 0.5));
+    let powder = 0.12 * smoothstep(0.74, 1.0, b.x) * smoothstep(3.4 * u, 1.2 * u, d);
     let color = mix(in.c0.rgb, in.c1.rgb, hard * (0.82 + 0.18 * ember));
     return on(vec4(color, 1.0) * max(chalk(body, b), powder) * there * stay, c) * in.c0.a;
 }
@@ -146,12 +147,14 @@ fn glass(in: Out, p: vec2<f32>) -> vec4<f32> {
     let b = board(p + g.grain.zw);
     let power = g.heart.z;
     let edge = clamp((1.0 - out) / slope + 0.5, 0.0, 1.0);
-    let grown = smoothstep(out - 0.04, out + 0.05, in.s2.x) * left_of(in.s2.y, b);
-    let rim = pow(1.0 - m.b, 1.5);
-    var rose = mix(vec3(0.70, 0.30, 0.46), vec3(0.97, 0.60, 0.74), 0.2 + 0.8 * rim);
+    // At the end it pales as much as it crumbles.
+    let stay = smoothstep(in.s2.y * 1.8 - 0.8, in.s2.y * 1.8, 0.4 * b.x + 0.6 * b.y);
+    let grown = smoothstep(out - 0.04, out + 0.05, in.s2.x) * stay;
+    let rim = pow(1.0 - m.b, 1.7);
+    var rose = mix(vec3(0.60, 0.27, 0.46), vec3(0.98, 0.56, 0.72), smoothstep(0.0, 0.75, rim));
     rose = mix(rose, vec3(1.0, 0.84, 0.90), clamp(1.1 * (m.a - 0.4), 0.0, 0.5)) * (1.0 - 0.35 * clamp(0.4 - m.a, 0.0, 0.4) / 0.4);
-    let thick = (0.25 + 0.33 * rim + 0.22 * clamp(m.a - 0.4, 0.0, 0.6) + 0.1 * power) * (0.95 + 0.1 * b.y)
-        * (1.0 - 0.1 * smoothstep(0.55, 1.0, b.x));
+    let thick = (0.2 + 0.44 * rim + 0.26 * clamp(m.a - 0.4, 0.0, 0.6) + 0.09 * power) * (0.97 + 0.06 * b.y)
+        * (1.0 - 0.05 * b.x);
     // Growing, its front is a fine lighter line.
     let front = 0.4 * exp(-pow((out - in.s2.x) / 0.03, 2.0)) * (1.0 - smoothstep(0.75, 1.0, in.s2.x));
     let body = vec4(rose, 1.0) * clamp(thick + front, 0.0, 1.0) * edge * grown;

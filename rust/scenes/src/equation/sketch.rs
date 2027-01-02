@@ -58,10 +58,10 @@ impl Sketch {
             let dice = |ask: u32| roll(play.seed, index + j, ask);
             let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
             let from = self.at((j as f64 * 0.618_034 + dice(8) * 0.02).fract());
-            let a = smooth(k / 0.18) * (1.0 - k).powf(1.3);
+            let a = smooth(k / 0.15) * (1.0 - k * k);
             let side = (4.0 + 16.0 * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k;
             let p = [from[0] + side * self.u, from[1] + ((14.0 + 28.0 * dice(11)) * k.powf(1.7) - 4.0 * ease_out(k)) * self.u];
-            f.disc(p, (0.5 + 0.7 * dice(12) * dice(12)) * self.u, 0.4, FLOUR, 0.85 * a);
+            f.disc(p, (0.6 + 0.8 * dice(12) * dice(12)) * self.u, 0.4, FLOUR, 0.9 * a);
         }
     }
 }

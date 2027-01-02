@@ -185,9 +185,11 @@ fn light_up(px: f64, ink: &Shape, accent: &Shape, way: &Way, atlas: &mut Atlas) 
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     let over = way.over(px, (x0, y0), (w, h));
+    // Where there is only glow it comes evenly, whichever stroke is the nearest.
+    let even = blur(&over.iter().map(|o| o.0).collect::<Vec<_>>(), w, h, px * 0.3);
     let rgba = (0..w * h)
         .flat_map(|i| {
-            let (when, press) = over[i];
+            let (when, press) = if all[i] > 0.01 { over[i] } else { (even[i], 1.0) };
             let bits = (when.clamp(0.0, 1.0) * 32767.0) as u32 | u32::from(green[i] > red[i]) << 15;
             [byte(all[i] * press), (bits >> 8) as u8, byte(grown(&glow, i % w, i / w)), (bits & 255) as u8]
         })
@@ -384,12 +386,12 @@ impl Formula {
             let dice = |ask: u32| roll(play.seed, index * 70 + i, ask);
             let delay = 0.3 * when + 0.15 * dice(7);
             let k = ((k - delay) / (1.0 - delay)).clamp(0.0, 1.0);
-            let a = smooth(k / 0.18) * (1.0 - k).powf(1.3);
+            let a = smooth(k / 0.15) * (1.0 - k * k);
             let p = [
                 at[0] + ((6.0 + 20.0 * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k) * s,
                 at[1] + (-7.0 * dice(11) * ease_out(k) + (16.0 + 30.0 * dice(8)) * k.powf(1.7)) * s,
             ];
-            f.disc(p, (0.5 + 0.75 * dice(12) * dice(12)) * s.max(0.9 * u), 0.35, INK, 0.85 * a);
+            f.disc(p, (0.6 + 0.9 * dice(12) * dice(12)) * s.max(0.9 * u), 0.35, INK, 0.9 * a);
         }
     }
 }

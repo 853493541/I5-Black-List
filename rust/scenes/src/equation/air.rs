@@ -81,7 +81,7 @@ pub fn drift(e: &Equation, f: &mut Frame, t: f64, play: Play) {
         let near = ((size - 0.66) / 0.37).clamp(0.0, 1.0);
         let side = SIDE * u * size;
         let there = ease_out(win(t, born, born + 0.6)) * ease_out(win(t, 0.2, 1.0)) * stays(t);
-        let twinkle = 0.62 + 0.38 * (t * 2.3 + phase + TAU * dice(6)).sin();
+        let twinkle = 0.56 + 0.44 * (t * 2.3 + phase + TAU * dice(6)).sin();
         let clear = e
             .boxes
             .iter()

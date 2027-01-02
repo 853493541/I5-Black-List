@@ -88,7 +88,7 @@ impl Heart {
         let line = line.done(atlas);
         let glass = glass(&heart_points(centre[0], centre[1], size, 240), middle, k, atlas);
         let axes = axes(origin, k, u, fonts, atlas);
-        let specks = traced.iter().step_by(2).map(|p| p.0).collect();
+        let specks = traced.iter().map(|p| p.0).collect();
         Self { u, k, origin, middle, terms, line, glass, axes, specks }
     }
 
@@ -132,7 +132,7 @@ impl Heart {
                 self.line.0,
                 grown(self.line.1),
                 [if lap >= 1.0 { 1.1 } else { lap }, 480.0 * self.u, gone, 0.0],
-                [(PINK, 1.0), ("#ffe3ec", 1.0)],
+                [(PINK, 1.0), ("#fff0f4", 1.0)],
             );
         }
         self.circles(f, t, lap * TAU);
@@ -162,8 +162,8 @@ impl Heart {
             let side = (3.0 + 14.0 * dice(11)) * k + 2.5 * (TAU * (dice(9) + 0.7 * k)).sin() * k;
             let down = (14.0 + 30.0 * dice(12)) * k.powf(1.7) - 4.0 * ease_out(k);
             let p = [at[0] + out[0] * far + side * self.u, at[1] + out[1] * far + down * self.u];
-            let a = smooth(k / 0.18) * (1.0 - k).powf(1.3);
-            f.disc(p, (0.5 + 0.8 * dice(10).powi(2)) * self.u, 0.4, "#f7d9e2", 0.85 * a);
+            let a = smooth(k / 0.15) * (1.0 - k * k);
+            f.disc(p, (0.6 + 1.0 * dice(10).powi(2)) * self.u, 0.4, "#f7d9e2", 0.9 * a);
         }
     }
 
@@ -266,7 +266,7 @@ fn axes(o: Pt, k: f64, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Drawn {
         let at = |far: f64, side: f64| [tip[0] + back[0] * far + back[1] * side, tip[1] + back[1] * far + back[0] * side];
         let mut head = Shape::default();
         head.outline(&[tip, at(1.1, 0.42), at(0.8, 0.0), at(1.1, -0.42)]);
-        p.letters(&head, 0.66, 0.9);
+        p.shape(&head, 0.66, 0.9, false);
     }
     let mut names = Shape::default();
     let mut put = |text: &str, px: f64, x: f64, y: f64, align: f64| {
