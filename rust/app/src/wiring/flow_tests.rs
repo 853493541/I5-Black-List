@@ -1049,7 +1049,7 @@ fn auto_says_a_black_picture_once_per_start_of_the_game() {
     glance(&mut rig, Done::GlancedBlack, 9.0);
     assert!(rig.calls().is_empty(), "a loading screen is black for a moment too");
     glance(&mut rig, Done::GlancedBlack, 10.0);
-    assert_eq!(rig.calls(), [said.clone()]);
+    assert_eq!(rig.calls(), [said.as_str()]);
     glance(&mut rig, Done::GlancedBlack, 60.0);
     assert!(rig.calls().is_empty(), "once");
     rig.flow.front_program = || 8;
