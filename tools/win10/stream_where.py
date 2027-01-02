@@ -46,6 +46,14 @@ def main() -> None:
         for other in windows_of(app.proc.pid):
             if other != mirror:
                 user32.ShowWindow(other, 6)
+        # Its taskbar button given back (no WS_EX_NOACTIVATE), as on Windows 10: Windows 11's build 26100 captures no window
+        # without one.
+        style = user32.GetWindowLongW(mirror, -20)
+        user32.ShowWindow(mirror, 0)
+        user32.SetWindowLongW(mirror, -20, style & ~0x08000000)
+        user32.ShowWindow(mirror, 4)  # SW_SHOWNOACTIVATE
+        root.pump(1)
+        print(f"style {style & 0xFFFFFFFF:#x} -> {user32.GetWindowLongW(mirror, -20) & 0xFFFFFFFF:#x}")
         scene = obs.ask("GetCurrentProgramScene")["currentProgramSceneName"]
         print("offered", obs.capture(scene, "mirror", TITLE)[0])
         root.tk.attributes("-topmost", True)
