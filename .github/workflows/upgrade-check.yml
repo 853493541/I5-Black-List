@@ -38,12 +38,16 @@ jobs:
           GIVEN: ${{ inputs.build_run }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions"
-          # newest <workflow> <input>: the newest green run of a workflow on this branch.
+          # newest <workflow> <input> <artifact>: the newest green run of a workflow on this branch that made the artifact (a run
+          # of its checks alone makes none).
           newest() {
-            local id
-            id=$(gh api -X GET "$api/workflows/$1.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -f per_page=1 --jq '.workflow_runs[0].id // empty')
-            [ -n "$id" ] || { echo "::error::No green $1 run on $GITHUB_REF_NAME. Start $1 there first and wait until it is green, or give $2 the number of a run to use." >&2; return 1; }
-            echo "$id"
+            local id kept
+            for id in $(gh api -X GET "$api/workflows/$1.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -f per_page=20 --jq '.workflow_runs[].id'); do
+              kept=$(gh api -X GET "$api/runs/$id/artifacts" -f name="$3" --jq '[.artifacts[] | select(.expired | not)] | length') || kept=0
+              if [ "$kept" -gt 0 ]; then echo "$id"; return 0; fi
+            done
+            echo "::error::No green $1 run on $GITHUB_REF_NAME has a $3. Start $1 there first and wait until it is green, or give $2 the number of a run to use." >&2
+            return 1
           }
           # holds <run> <workflow> <artifact>: the run still has the artifact (GitHub drops them after some days).
           holds() {
@@ -53,7 +57,7 @@ jobs:
           }
           # said <run> <what>: which build this is, in the log and the summary.
           said() { gh api "$api/runs/$1" --jq "\"- $2: run \\(.id), \\(.head_branch) at \\(.head_sha[0:7])\"" | tee -a "$GITHUB_STEP_SUMMARY"; }
-          run=${GIVEN:-$(newest rust build_run)}
+          run=${GIVEN:-$(newest rust build_run app-windows-release)}
           holds "$run" rust app-windows-release
           holds "$run" rust ocr-models
           said "$run" "2.0 build"
