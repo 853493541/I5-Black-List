@@ -45,7 +45,8 @@ machine hanging: dispatch that part again.
 2. 数学公式 once came out 27.7 dB from its preview on Windows 10 without a graphics card (53253846336, limit 40); it passed
    there before and after. Cause unknown; the test now prints which of the two pictures was off.
 3. 直播姬's own capture parts on Windows 10: part `livehime`, when bilibili lets its installer be downloaded again.
-4. The user: the word to release ("Don't release anything until I say so"). Signing needs the release key on the user's PC.
+4. The user: the word to release ("Don't release anything until I say so"). Signing needs the release key on the user's PC. The plan:
+   `docs/dev/release-plan-2.0.md`.
 
 ## 5. Known limits, not fixed
 

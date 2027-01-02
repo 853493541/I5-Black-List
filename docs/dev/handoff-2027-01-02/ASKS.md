@@ -14,6 +14,8 @@ The user's words; a status each. Done means proven, with the evidence named. Old
 | C7 | "about the stream part, come up with a plan, possiblity of downlading that on win 10 of your mahicnes and test? if not, a plan to check on my pc?" | Done in part: 直播姬 installs on GitHub's Windows but needs a login, so OBS, which it is built on, stands in; two bugs found and fixed; the plan for the user's PC is in `docs/dev/stream-check.md` |
 | C8 | "Come up with a thing about running the stream thing on your PC ... my Windows is actually Windows 11 ... It doesn't really match" | Done with a real OBS on Windows 10; 直播姬's own parts pass on Windows Server only, its installer is refused now |
 | C9 | "You can connect to my PC. You can test it right now." | Done: full-screen, windowed, minimised and a 嘉宾 scene pass in the real 直播姬, with a picture of a lobby (stream-check.md) |
+| C10 | "save the picture that you used to my desktop so I can manually check" | Done: `lobby-test-picture.png` on the user's desktop; their own look is open |
+| C11 | "can we release one version that does both ... The first step is something backup ... come up with a release plan?" | Written: `docs/dev/release-plan-2.0.md`; waits for the user's yes |
 
 ## The ranking (C3)
 
