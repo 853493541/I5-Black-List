@@ -11,9 +11,13 @@ on:
         description: "Build the app from this commit (the driver stays this run's), e.g. a commit before a fix"
         required: false
         default: ""
+      exe_run:
+        description: "Only the real clicks (drive.py), on the app this rust-input run built; empty: everything"
+        required: false
+        default: ""
 
 concurrency:
-  group: rust-input-${{ github.ref }}-${{ github.event_name }}
+  group: rust-input-${{ github.ref }}-${{ github.event_name }}-${{ inputs.exe_run }}
   cancel-in-progress: false
 
 jobs:
@@ -21,6 +25,7 @@ jobs:
   # inference.onnx beside its inference.yml (the dictionary). On Linux: paddle2onnx's Windows wheel fails to load its
   # DLL. Cached: they change only with these versions. Handed to the input job (marks.py) as a one-day artifact.
   models:
+    if: ${{ !inputs.exe_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -63,6 +68,7 @@ jobs:
   # data), and that made-up data folder for the Rust screens to start from. Handed to the input job (screens.py and
   # compare.py) as a one-day artifact. Made-up names only.
   v1-shots:
+    if: ${{ !inputs.exe_run }}
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -122,7 +128,7 @@ jobs:
   input:
     needs: [models, v1-shots]
     # The clicks run even when the models could not be fetched; only the marks step needs them.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.exe_run }}
     runs-on: windows-2022
     timeout-minutes: 100
     defaults:
@@ -360,11 +366,49 @@ jobs:
           path: ${{ runner.temp }}/input-report
           retention-days: 14
 
+  # Only the clicks, on an app built before (input exe_run): a changed drive.py is tried in ten minutes, not in an hour.
+  clicks:
+    if: ${{ inputs.exe_run }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q uiautomation==2.0.20 pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-a11y-preview
+          path: ${{ runner.temp }}/app
+          run-id: ${{ inputs.exe_run }}
+          github-token: ${{ github.token }}
+      - name: Real input
+        run: |
+          python -I rust/app/input_test/drive.py "$RUNNER_TEMP/app/blacklist-detect.exe" "$RUNNER_TEMP/input-home" "$RUNNER_TEMP/input-report"
+      - name: Failures (the last lines of the log)
+        if: always()
+        run: find "$RUNNER_TEMP/input-report" -name failures.txt -exec cat {} \;
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: input-report
+          path: ${{ runner.temp }}/input-report
+          retention-days: 14
+
   # The side-by-side pictures and their table, on the branch ci-screens (replaced each run), so they can be read with
   # git where the run's artifacts cannot be downloaded. Pictures of made-up data only; no release, nothing else.
   screens-branch:
     needs: input
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.exe_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

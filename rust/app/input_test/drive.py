@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 import wave
 from array import array
 from ctypes import wintypes
@@ -33,6 +34,23 @@ from PIL import ImageChops, ImageGrab  # noqa: E402
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
+
+
+def _while_there(call, gone):  # noqa: ANN001, ANN202
+    """`call`, and `gone` once what it asks about has left the page (UIA_E_ELEMENTNOTAVAILABLE): 撤销 and toasts go by
+    themselves, also in the middle of a look for them."""
+    def asked(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        try:
+            return call(*args, **kwargs)
+        except Exception as error:  # noqa: BLE001 - comtypes' COMError
+            if getattr(error, "hresult", None) != -2147220991:
+                raise
+        return gone
+    return asked
+
+
+for _name, _gone in (("GetFirstChildControl", None), ("GetNextSiblingControl", None), ("_CompareFunction", False)):
+    setattr(auto.Control, _name, _while_there(getattr(auto.Control, _name), _gone))
 # 64-bit handles and pointers: ctypes would cut them to an int.
 kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
 kernel32.GlobalAlloc.restype = ctypes.c_void_p
@@ -263,6 +281,9 @@ class App:
         env = dict(os.environ, APPDATA=str(home), LOCALAPPDATA=str(home), USERPROFILE=str(home),
                    BLACKLIST_DETECT_SILENT="1")
         env.pop("BLACKLIST_DETECT_SOUND", None)
+        # The folders a user's own has: without them Windows' file window opens on "Location is not available".
+        for known in ("Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"):
+            (home / known).mkdir(parents=True, exist_ok=True)
         # A v1.0.1 folder with one made-up name: the preview copies it at its first start, so the pages have rows.
         old = home / "BlackListDetect"
         old.mkdir(parents=True, exist_ok=True)
@@ -1545,7 +1566,8 @@ def guarded(step, app: App, *args) -> None:
     try:
         step(app, *args)
     except Exception as error:  # noqa: BLE001 - the report must still be written
-        record(f"{step.__name__} crashed", False, repr(error)[:300])
+        where = traceback.extract_tb(error.__traceback__)[1:]
+        record(f"{step.__name__} crashed", False, f"{error!r}"[:300] + " at " + " < ".join(f"{f.name}:{f.lineno}" for f in reversed(where))[:300])
 
 
 def main() -> int:
