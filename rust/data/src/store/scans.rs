@@ -71,7 +71,7 @@ pub fn read(saved: &Fields) -> serde_json::Result<Vec<Scan>> {
         let names = row.rows("names")?.iter().map(Seat::read).collect();
         Ok(Scan { at: row.text("at").unwrap_or_default(), elapsed: row.get("elapsed"), names })
     };
-    saved.rows("scans")?.into_iter().map(scan).collect()
+    saved.main_rows("scans")?.into_iter().map(scan).collect()
 }
 
 fn readable(names: &[Seat]) -> Vec<String> {

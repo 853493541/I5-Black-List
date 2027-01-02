@@ -133,7 +133,7 @@ fn a_reset_clears_a_file_that_was_held_at_start_too() {
     let clock = Clock { fixed: Some("2026-12-02T09:30:05+08:00".parse().unwrap()) };
     fs::create_dir_all(dir.path().join("blacklist.unreadable-20261202-093005.json/taken")).unwrap();
     let mut store = Store::open(Some(dir.path().to_path_buf()), clock);
-    assert!(store.load_warning.contains("黑名单文件读不了"));
+    assert!(store.load_warning.contains("黑名单读不了"));
     let_go(&path, &held);
     store.save_entries().unwrap();
     assert_eq!(fs::read(&path).unwrap(), held, "not saved over by an ordinary change");
