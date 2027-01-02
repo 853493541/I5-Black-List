@@ -44,15 +44,26 @@ the sample lobby (a picture in a browser window, at the user's word: no real gam
 
 | Case | Marks in the preview | Where | After the lobby closes |
 |---|---|---|---|
-| Lobby full-screen | yes | 4 px off at most at 1920x1080, fitted and centred (see below) | gone |
-| Lobby in a window | yes | 1 px off at most, in a 2160x1215 preview | not seen: 直播姬 was minimised by then |
+| Lobby full-screen, in a scene made for a small window | yes, but not on the game | misplaced (see The misfit) | gone |
+| Lobby in a window, also with a screenshot of the user's | yes | 1 px off at most, in a 2160x1215 preview | not seen: 直播姬 was minimised by then |
 | 直播画面 minimised first | yes, it came back by itself | 1 px off at most | gone after 12.0 s |
 | 嘉宾 scene (玫瑰花边) | yes, moving for about 4 s | not measured | gone after 1.0 s |
 
 Before the check the game shows through 直播画面. 直播姬's scene file and the player's own data were the same before and after.
 直播姬 updated itself from 8.10.0 to 8.17.1 as it opened, so nothing here is about 8.10.0. Its log says why there is no black window:
-on 自动 it chooses WGC for 直播画面, where plain OBS chose BitBlt. In its Scene 2 the game's source is scaled for a smaller window, so
-about a third of a full-screen game is in the picture; the app says so in its log and draws the marks fitted and centred, not on the game.
+on 自动 it chooses WGC for 直播画面, where plain OBS chose BitBlt.
+
+The misfit (first written down here as a pass: the marks had been compared with the streamer's screen, not with the game as
+viewers see it). Scene 2 was made for a small window; with the game full-screen only 31 % of it is in the picture.
+`where_livehime_has_it` (`rust/win/src/livehime/follow.rs`) follows the game only while at least half of it is in the picture, so the
+marks are drawn fitted and centred, as if the game filled it: ring, card and glow are not on the game, and the log says so. The user
+calls this breaking the app on purpose and expects no fix.
+
+Measured in 直播画面's own window, not in 直播姬 (its capture was gone from Scene 2 by then): on a whole 16:9 game the glow is on all
+four edges to the pixel full-screen, and within 6 px in a window; ring and card are within 2 px of the screen's, but for the card's
+right edge, which is further left because the stream's card hides the name (玩家一). A cropped lobby picture puts the glow off the
+picture's edges: check that on a whole screen (`SCREEN_IN_CROP`).
+
 Not covered: MuMu with the real game, a second screen, sound, and an actual broadcast.
 
 ## On the user's PC

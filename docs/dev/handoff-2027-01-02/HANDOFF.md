@@ -40,7 +40,7 @@ machine hanging: dispatch that part again.
 
 ## 4. Waiting on
 
-1. Nothing more in the real 直播姬: every case passes there (`docs/dev/stream-check.md`). The comments in `stream_marks.rs` still say
+1. Nothing more in the real 直播姬: every case of normal use passes there (`docs/dev/stream-check.md`; one misfit in an unusual scene, not to be fixed). The comments in `stream_marks.rs` still say
    every Windows 11 from 26100 on refuses a window without a taskbar button; the user's 26300 does not. Put right with the next change there.
 2. 数学公式 once came out 27.7 dB from its preview on Windows 10 without a graphics card (53253846336, limit 40); it passed
    there before and after. Cause unknown; the test now prints which of the two pictures was off.
