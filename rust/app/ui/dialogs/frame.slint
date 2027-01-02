@@ -69,7 +69,7 @@ export component LineIcon inherits Rectangle {
     }
 }
 
-// The filled signs of the sound buttons, 12 px: play, back, pause, stop.
+// The filled signs of the sound buttons, 12 px: play, pause, stop, and the nudge's earlier (‹) and later (›).
 export component Glyph inherits Rectangle {
     in property <string> name;
     in property <color> tone;
@@ -82,7 +82,8 @@ export component Glyph inherits Rectangle {
         viewbox-height: 12;
         fill: tone;
         commands: name == "play" ? "M2.4 1.2 L10.8 6 L2.4 10.8 Z"
-            : name == "back" ? "M9.6 1.2 L1.2 6 L9.6 10.8 Z"
+            : name == "earlier" ? "M7.9 1.2 L3.1 6 L7.9 10.8 L9.2 9.5 L5.7 6 L9.2 2.5 Z"
+            : name == "later" ? "M4.1 1.2 L8.9 6 L4.1 10.8 L2.8 9.5 L6.3 6 L2.8 2.5 Z"
             : name == "pause" ? "M2.4 1.44 L5.04 1.44 L5.04 10.56 L2.4 10.56 Z M6.96 1.44 L9.6 1.44 L9.6 10.56 L6.96 10.56 Z"
             : "M2.16 2.16 L9.84 2.16 L9.84 9.84 L2.16 9.84 Z";
     }
@@ -90,9 +91,10 @@ export component Glyph inherits Rectangle {
 
 // A button of the dialogs: "plain" (outlined), "primary" (filled accent) or "danger" (red outline).
 export component DialogButton inherits Rectangle {
-    // UIAutomation (and screen readers) see it as a button named by its words.
+    // UIAutomation (and screen readers) see it as a button named by its words, or by this when it has only a sign.
+    in property <string> accessible-name;
     accessible-role: button;
-    accessible-label: label;
+    accessible-label: accessible-name != "" ? accessible-name : label;
     // A greyed-out button (批量导入's 导入 with nothing pasted) is disabled to UIAutomation too, as v1.0.1's is.
     accessible-enabled: enabled;
     in property <string> label;
@@ -220,7 +222,7 @@ export component DialogFooter inherits Rectangle {
     background: p.bg;
     border-bottom-left-radius: 11px;
     border-bottom-right-radius: 11px;
-    Rectangle { x: 0; y: 0; height: 1px; width: parent.width; background: p.border; }
+    Rectangle { x: 0; y: 0; height: 1phx; width: parent.width; background: p.border; }
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;

@@ -85,18 +85,21 @@ export component SetupWindow inherits Window {
                 }
                 Text { text: heading; font-size: 18px; font-weight: 600; color: p.text; vertical-alignment: center; }
             }
-            Rectangle {
-                height: 6px;
-                border-radius: 3px;
-                background: p.hover;
+            // 16 px from the bar to the first step.
+            VerticalLayout {
+                padding-bottom: 4px;
                 Rectangle {
-                    x: 0;
-                    width: parent.width * clamp(progress, 0, 1);
+                    height: 6px;
                     border-radius: 3px;
-                    background: state == "failed" ? p.red : state == "ok" ? green : p.accent-line;
+                    background: p.hover;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * clamp(progress, 0, 1);
+                        border-radius: 3px;
+                        background: state == "failed" ? p.red : state == "ok" ? green : p.accent-line;
+                    }
                 }
             }
-            Rectangle { height: 4px - 12px; }
             for step in steps: HorizontalLayout {
                 spacing: 10px;
                 Mark {
@@ -133,8 +136,8 @@ export component SetupWindow inherits Window {
                     height: 32px;
                     width: retry-words.preferred-width + 28px;
                     border-radius: 6px;
-                    background: retry-touch.has-hover ? p.accent-line : p.accent;
-                    retry-words := Text { text: retry-label; font-size: 14px; color: dark ? #15171b : #ffffff; }
+                    background: retry-touch.has-hover ? p.accent-hover : p.accent;
+                    retry-words := Text { text: retry-label; font-size: 14px; color: p.on-accent; }
                     retry-touch := TouchArea { clicked => { root.retry(); } }
                 }
             }

@@ -3,7 +3,6 @@
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { StreamPanel, StreamInfo } from "panel.slint";
-import { StreamTones } from "parts.slint";
 import { StreamGuideDialog } from "guide.slint";
 import { StreamMirrorWindow } from "mirror.slint";
 
@@ -20,7 +19,6 @@ export component StreamPanelShot inherits Window {
     // The 检查 panel's row: 直播模式 and its ⓘ in a 107 px column, then the panel.
     height: 56px;
     background: p.surface;
-    init => { StreamTones.dark = dark; }
     HorizontalLayout {
         padding-left: 21px;
         padding-right: 24px;
@@ -39,7 +37,7 @@ export component StreamPanelShot inherits Window {
             on: on;
             status: status;
             tone-ok: tone-ok;
-            status-room: 183px;
+            status-room: 192px;
         }
     }
 }

@@ -749,8 +749,8 @@ pub fn scenes(store: &Store, bus: &Bus, assets: &std::path::Path) -> Result<Open
     })
 }
 
-/// The room for the words' pills in 游戏词 (480 px card less its 24 px sides).
-pub const GAME_WORD_ROOM: f32 = 432.0;
+/// The room for the words' pills in 游戏词 (480 px card less its 24 px sides, and 12 px for the scroll mark).
+pub const GAME_WORD_ROOM: f32 = 420.0;
 
 /// 游戏词 (黑名单 › 游戏词 › 管理, under the 标签 list): the player's own game words as pills, a box to add one; a click on a pill takes it
 /// out. Each change goes to the store at once as SetGameWords; the dialog keeps its own copy to show.

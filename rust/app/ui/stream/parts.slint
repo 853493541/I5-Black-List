@@ -1,15 +1,8 @@
 // Pieces the stream UI needs that ui/kit.slint does not have yet.
-// stub: ui-kit (SegmentedControl, IconButton, the green and on-accent colours); swap for the kit's when it lands.
+// stub: ui-kit (SegmentedControl, IconButton); swap for the kit's when it lands.
 
-import { Palette, Palettes } from "../theme.slint";
+import { Palette } from "../theme.slint";
 import { Icon } from "../kit.slint";
-
-// The colours ui/theme.slint's Palette does not carry yet (green and on-accent).
-export global StreamTones {
-    in property <bool> dark;
-    out property <color> green: dark ? Palettes.blue-dark.green : Palettes.blue-light.green;
-    out property <color> on-accent: dark ? #0e1116 : #ffffff;
-}
 
 // Segments side by side, the chosen one filled in the accent.
 export component Segments inherits Rectangle {
@@ -32,7 +25,7 @@ export component Segments inherits Rectangle {
             border-bottom-left-radius: index == 0 ? 6px : 0;
             border-top-right-radius: index == choices.length - 1 ? 6px : 0;
             border-bottom-right-radius: index == choices.length - 1 ? 6px : 0;
-            words := Text { text: choice.label; font-size: 14px; color: on ? StreamTones.on-accent : p.text; }
+            words := Text { text: choice.label; font-size: 14px; color: on ? p.on-accent : p.text; }
             touch := TouchArea {
                 clicked => {
                     if (!on) {

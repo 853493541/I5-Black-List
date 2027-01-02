@@ -14,8 +14,8 @@ export component PrimaryButton inherits Rectangle {
     height: 32px;
     width: words.preferred-width + 28px;
     border-radius: 6px;
-    background: touch.has-hover ? p.accent-line : p.accent;
-    words := Text { text: label; font-size: 14px; color: #ffffff; }
+    background: touch.has-hover ? p.accent-hover : p.accent;
+    words := Text { text: label; font-size: 14px; color: p.on-accent; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -28,10 +28,10 @@ component CloseButton inherits Rectangle {
     border-radius: 6px;
     background: touch.has-hover ? p.hover : transparent;
     Path {
-        x: 6px;
-        y: 6px;
-        width: 16px;
-        height: 16px;
+        x: 4px;
+        y: 4px;
+        width: 20px;
+        height: 20px;
         viewbox-width: 24;
         viewbox-height: 24;
         stroke: p.muted;
@@ -116,7 +116,7 @@ export component UpdateDialogCard inherits Rectangle {
             background: p.bg;
             border-bottom-left-radius: 11px;
             border-bottom-right-radius: 11px;
-            Rectangle { y: 0px; height: 1px; background: p.border; }
+            Rectangle { y: 0px; height: 1phx; background: p.border; }
             HorizontalLayout {
                 padding-left: 24px;
                 padding-right: 24px;

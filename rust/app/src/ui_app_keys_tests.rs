@@ -7,7 +7,7 @@ use slint::{Global, LogicalPosition, Model};
 
 const SIZE: (f32, f32) = (900.0, 560.0);
 /// 嘉宾's rows in the window: the first one's top, the last one's foot, and how tall each is.
-const ROWS: (f32, f32) = (158.0, 535.0);
+const ROWS: (f32, f32) = (155.0, 535.0);
 const ROW: f32 = 40.0;
 
 /// 嘉宾 with 30 嘉宾 under the 我 row, 黑名单 with over a hundred names, on `page`.

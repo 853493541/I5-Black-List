@@ -3,7 +3,7 @@
 
 import { Palette, Light, Dark } from "../theme.slint";
 import { GuestTones, GuestColors, GuestIcon, GuestButton, GuestTag, SceneCell, MenuLine } from "parts.slint";
-import { ClearMark, RowKeys, TextMenu } from "../list/parts.slint";
+import { ClearMark, Glyph, RowKeys, TextMenu } from "../list/parts.slint";
 
 export struct GuestPerson { name: string, present: bool }
 
@@ -62,7 +62,7 @@ export component GuestsPage inherits Rectangle {
     property <GuestTones> g: dark ? GuestColors.dark : GuestColors.light;
     property <length> pad: 24px;
     property <length> row-h: 40px;
-    property <length> head-h: 41px;
+    property <length> head-h: 38px;
     property <length> least: 72px;
     property <length> room: list.width - 2px;
     // Too narrow for the widths dragged: the columns give way from the right, none under `least`.
@@ -130,10 +130,10 @@ export component GuestsPage inherits Rectangle {
             width: 267px;
             border-radius: 6px;
             border-width: 1px;
-            border-color: field.has-focus ? p.muted : p.border;
+            border-color: field.has-focus ? p.accent-line : p.border;
             background: p.surface;
-            GuestIcon { x: 12px; name: "search"; size: 16px; tone: p.muted; }
-            if search == "": Text { x: 39px; y: (parent.height - self.height) / 2; text: "搜索"; font-size: 14px; color: p.muted; }
+            GuestIcon { x: 9px; name: "search"; size: 16px; tone: p.muted; }
+            if search == "": Text { x: 32px; y: (parent.height - self.height) / 2; text: "搜索"; font-size: 14px; color: p.muted; }
             TextMenu {
                 p: p;
                 filled: field.text != "";
@@ -145,8 +145,8 @@ export component GuestsPage inherits Rectangle {
                 pick-all => { field.select-all(); }
             }
             field := TextInput {
-                x: 39px;
-                width: parent.width - 39px - 30px;
+                x: 32px;
+                width: parent.width - self.x - 30px;
                 y: (parent.height - self.height) / 2;
                 text <=> search;
                 font-size: 14px;
@@ -168,21 +168,21 @@ export component GuestsPage inherits Rectangle {
         }
         if show-toolbar: GuestButton { x: 275px; label: "场景管理"; p: p; clicked => { GuestsBridge.manage-scenes(); } }
         if show-toolbar: GuestButton {
-            x: parent.width - 28px - 8px - 86px - 8px - self.width;
+            x: parent.width - 32px - 8px - 86px - 8px - self.width;
             label: "添加组合";
             enabled: add-combo-enabled;
             p: p;
             clicked => { GuestsBridge.add-combo(); }
         }
-        if show-toolbar: GuestButton { x: parent.width - 28px - 8px - self.width; width: 86px; label: "添加嘉宾"; primary: true; p: p; clicked => { GuestsBridge.add-guest(); } }
+        if show-toolbar: GuestButton { x: parent.width - 32px - 8px - self.width; width: 86px; label: "添加嘉宾"; primary: true; p: p; clicked => { GuestsBridge.add-guest(); } }
         if show-more: Rectangle {
-            x: parent.width - 28px;
+            x: parent.width - 32px;
             accessible-role: button;
             accessible-label: "更多";
-            width: 28px;
+            width: 32px;
             border-radius: 6px;
             background: more-touch.has-hover ? p.hover : transparent;
-            GuestIcon { name: "more"; size: 16px; tone: p.muted; }
+            Glyph { name: "more"; size: 18px; line: 2.6px; tone: more-touch.has-hover ? p.text : p.muted; }
             more-touch := TouchArea { mouse-cursor: pointer; clicked => { more-menu.show(); } }
         }
         more-menu := PopupWindow {
@@ -213,7 +213,7 @@ export component GuestsPage inherits Rectangle {
         width: parent.width - 2 * pad;
         height: parent.height - self.y - pad;
         visible: show-table;
-        border-radius: 6px;
+        border-radius: 8px;
         border-width: 1px;
         border-color: p.border;
         background: p.surface;
@@ -228,7 +228,7 @@ export component GuestsPage inherits Rectangle {
                 x: i == 0 ? 0 : cols[0] + (i > 1 ? cols[1] : 0) + (i > 2 ? cols[2] : 0) + (i > 3 ? cols[3] : 0);
                 width: cols[i];
                 Text { x: 14px; y: (parent.height - self.height) / 2; text: title; font-size: 13px; color: p.muted; }
-                if i > 0: Rectangle { x: 0; y: 10px; width: 1px; height: parent.height - 20px; background: p.border; }
+                if i > 0: Rectangle { x: 0; y: parent.height * 0.25; width: 1px; height: parent.height * 0.5; background: p.border; }
                 TouchArea {
                     x: parent.width - 5px;
                     width: 5px;
@@ -272,10 +272,10 @@ export component GuestsPage inherits Rectangle {
                     height: row-h;
                     background: row.kind == 0 ? (r == current ? g.green-hover : g.green-wash)
                         : r == current ? p.selected : touch.has-hover ? p.hover : transparent;
-                    if row.kind == 0: GuestTag { x: 13px; y: (parent.height - self.height) / 2; label: "我"; ink: g.green; wash: p.surface; }
-                    if row.kind == 1: GuestTag { x: 13px; y: (parent.height - self.height) / 2; label: "组合"; ink: g.blue; wash: g.blue-wash; }
+                    if row.kind == 0: GuestTag { x: 14px; y: (parent.height - self.height) / 2; label: "我"; ink: g.green; wash: p.surface; }
+                    if row.kind == 1: GuestTag { x: 14px; y: (parent.height - self.height) / 2; label: "组合"; ink: g.blue; wash: g.blue-wash; }
                     if row.kind == 0: Text {
-                        x: 13px + 28px + 6px;
+                        x: 14px + 28px + 6px;
                         y: (parent.height - self.height) / 2;
                         width: cols[0] + cols[1] - self.x - 8px;
                         text: row.name;
@@ -284,7 +284,7 @@ export component GuestsPage inherits Rectangle {
                         overflow: elide;
                     }
                     if row.kind == 1: HorizontalLayout {
-                        x: 13px + 41px + 6px;
+                        x: 14px + 41px + 6px;
                         width: cols[0] + cols[1] - self.x - 8px;
                         alignment: start;
                         for person[k] in row.people: HorizontalLayout {
@@ -306,7 +306,7 @@ export component GuestsPage inherits Rectangle {
                         }
                     }
                     if row.kind == 2: Text {
-                        x: 16px;
+                        x: 14px;
                         y: (parent.height - self.height) / 2;
                         width: cols[0] - 24px;
                         text: row.name;
@@ -315,7 +315,7 @@ export component GuestsPage inherits Rectangle {
                         overflow: elide;
                     }
                     if row.kind == 2: Text {
-                        x: cols[0] + 16px;
+                        x: cols[0] + 14px;
                         y: (parent.height - self.height) / 2;
                         width: cols[1] - 24px;
                         text: row.nickname;
@@ -325,7 +325,7 @@ export component GuestsPage inherits Rectangle {
                         overflow: elide;
                     }
                     SceneCell {
-                        x: cols[0] + cols[1] + 16px;
+                        x: cols[0] + cols[1] + 14px;
                         width: cols[2] - 24px;
                         clip: true;
                         dots: row.dots;
@@ -333,7 +333,7 @@ export component GuestsPage inherits Rectangle {
                         ink: p.text;
                     }
                     Text {
-                        x: cols[0] + cols[1] + cols[2] + 16px;
+                        x: cols[0] + cols[1] + cols[2] + 14px;
                         y: (parent.height - self.height) / 2;
                         width: cols[3] - 24px;
                         text: row.reason;
@@ -342,16 +342,16 @@ export component GuestsPage inherits Rectangle {
                         overflow: elide;
                     }
                     Text {
-                        x: cols[0] + cols[1] + cols[2] + cols[3] + 16px;
+                        x: cols[0] + cols[1] + cols[2] + cols[3] + 14px;
                         y: (parent.height - self.height) / 2;
                         width: cols[4] - 24px;
                         text: row.met;
                         font-size: 14px;
-                        // 最近遇到 in grey, a 嘉宾's and a 组合's alike.
+                        // 最近遇到 in grey, a 嘉宾's and a 组合's alike, and as 黑名单's.
                         color: p.muted;
                         overflow: elide;
                     }
-                    Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }
+                    Rectangle { y: parent.height - 1phx; height: 1phx; background: p.border; }
                     if drag-from >= 0 && drag-to == r && drag-to != drag-from: Rectangle {
                         y: drag-to > drag-from ? parent.height - 2px : 0;
                         height: 2px;

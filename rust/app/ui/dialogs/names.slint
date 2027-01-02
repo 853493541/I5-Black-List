@@ -34,20 +34,19 @@ component PreviewTable inherits Rectangle {
         padding: 1px;
         Rectangle {
             height: 28px;
-            background: root.p.surface;
+            background: root.p.bg;
             HorizontalLayout {
                 padding-left: 8px;
-                Text { width: name-width - 8px; text: first; font-size: 14px; color: root.p.muted; vertical-alignment: center; }
-                Text { width: tag-width; text: "标签"; font-size: 14px; color: root.p.muted; vertical-alignment: center; }
-                Text { text: "原因"; font-size: 14px; color: root.p.muted; vertical-alignment: center; }
+                Text { width: name-width - 8px; text: first; font-size: 13px; color: root.p.muted; vertical-alignment: center; }
+                Text { width: tag-width; text: "标签"; font-size: 13px; color: root.p.muted; vertical-alignment: center; }
+                Text { text: "原因"; font-size: 13px; color: root.p.muted; vertical-alignment: center; }
             }
-            Rectangle { y: parent.height - 1px; height: 1px; background: root.p.border; }
+            Rectangle { y: parent.height - 1phx; height: 1phx; background: root.p.border; }
         }
         ListView {
             for row[index] in rows: Rectangle {
                 height: 30px;
                 background: touch.has-hover && boxes ? root.p.hover : transparent;
-                property <float> fade: row.checked ? 1 : 0.45;
                 HorizontalLayout {
                     padding-left: 8px;
                     padding-right: 8px;
@@ -68,19 +67,18 @@ component PreviewTable inherits Rectangle {
                                 if row.checked: Text { text: "✓"; font-size: 12px; color: root.t.on-accent; }
                             }
                         }
-                        Text { text: row.name; font-size: 13px; color: root.p.text; opacity: fade; vertical-alignment: center; overflow: elide; }
+                        Text { text: row.name; font-size: 13px; color: root.p.text; opacity: row.checked ? 1 : 0.75; vertical-alignment: center; overflow: elide; }
                     }
                     HorizontalLayout {
                         width: tag-width;
                         spacing: 6px;
                         alignment: start;
-                        opacity: fade;
                         for chip in row.tags: VerticalLayout {
                             alignment: center;
                             TagPill { text: chip.text; active: true; p: root.p; t: root.t; }
                         }
                     }
-                    Text { text: row.reason; font-size: 13px; color: root.p.muted; opacity: fade; vertical-alignment: center; overflow: elide; }
+                    Text { text: row.reason; font-size: 13px; color: root.p.muted; vertical-alignment: center; overflow: elide; }
                     if status: Text {
                         text: row.status;
                         font-size: 14px;

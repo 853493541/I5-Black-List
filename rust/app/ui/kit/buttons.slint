@@ -73,7 +73,7 @@ export component IconButton inherits Rectangle {
     border-radius: Tokens.radius;
     background: touch.pressed ? p.selected : touch.has-hover ? p.hover : transparent;
     animate background { duration: Motion.hover; easing: cubic-bezier(0.33, 1, 0.68, 1); }
-    LineIcon { name: icon; size: 16px; tone: tone; opacity: enabled ? 1 : 0.5; }
+    LineIcon { name: icon; size: icon == "more" ? 18px : 16px; tone: tone; opacity: enabled ? 1 : 0.5; }
     touch := TouchArea {
         enabled: enabled;
         clicked => { root.clicked(); }

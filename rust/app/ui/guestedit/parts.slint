@@ -193,7 +193,22 @@ export component ScenePane inherits VerticalLayout {
     alignment: start;
     HorizontalLayout {
         alignment: start;
-        TickBox { label: "播放场景"; on: playing; p: p; t: t; toggled => { play-toggled(); } }
+        // As high as the label beside it (名字, 已添加的嘉宾), so their words are on one line; the box lies round that line.
+        Rectangle {
+            width: box.width;
+            height: line.preferred-height;
+            line := Text { text: "播放场景"; font-size: 14px; visible: false; }
+            box := TickBox {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: self.preferred-width;
+                label: "播放场景";
+                on: playing;
+                p: p;
+                t: t;
+                toggled => { play-toggled(); }
+            }
+        }
     }
     HorizontalLayout {
         list := Flickable {
@@ -227,8 +242,8 @@ export component DialogButton inherits Rectangle {
     accessible-role: button;
     accessible-label: accessible-name != "" ? accessible-name : label;
     accessible-action-default => { root.clicked(); }
-    height: 34px;
-    width: max(58px, words.preferred-width + 32px);
+    height: 32px;
+    width: words.preferred-width + 28px;
     border-radius: 6px;
     border-width: 1px;
     border-color: kind == "primary" ? p.accent : kind == "danger" ? p.danger : touch.has-hover ? p.accent-line : p.border;
@@ -316,21 +331,21 @@ export component DialogCard inherits Rectangle {
             padding-left: 24px;
             padding-right: 12px;
             padding-bottom: 16px;
-            height: 18px + 32px + 16px;
+            height: 18px + 28px + 16px;
             Text { text: title; font-size: 18px; font-weight: 700; color: p.text; vertical-alignment: center; }
             Rectangle {
-                width: 32px;
-                height: 32px;
+                width: 28px;
+                height: 28px;
                 border-radius: 6px;
                 background: shut.has-hover ? p.hover : transparent;
                 Path {
-                    width: 14px;
-                    height: 14px;
+                    width: 20px;
+                    height: 20px;
                     viewbox-width: 24;
                     viewbox-height: 24;
                     stroke: p.muted;
                     stroke-width: 1.6px;
-                    commands: "M5 5 L19 19 M19 5 L5 19";
+                    commands: "M6 6 L18 18 M18 6 L6 18";
                 }
                 shut := TouchArea { clicked => { close(); } }
             }
@@ -342,16 +357,16 @@ export component DialogCard inherits Rectangle {
 // The band along the card's foot: 删除 apart on the left, the main action on the right.
 export component DialogFooter inherits Rectangle {
     in property <Palette> p;
-    height: 59px;
+    height: 60px;
     background: p.bg;
     border-radius: 11px;
     Rectangle { y: 0; height: 12px; background: p.bg; }
-    Rectangle { y: 0; height: 1px; background: p.border; }
+    Rectangle { y: 0; height: 1phx; background: p.border; }
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;
-        padding-top: 12px;
-        padding-bottom: 12px;
+        padding-top: 14px;
+        padding-bottom: 14px;
         @children
     }
 }

@@ -125,7 +125,7 @@ export component PeopleTable inherits Rectangle {
                 Text { horizontal-stretch: 1; text: "原因"; font-size: 13px; color: p.muted; vertical-alignment: center; }
                 Text { width: 92px; text: "结果"; font-size: 13px; color: p.muted; vertical-alignment: center; }
             }
-            Rectangle { y: parent.height - 1px; height: 1px; background: p.border; }
+            Rectangle { y: parent.height - 1phx; height: 1phx; background: p.border; }
             TouchArea {
                 width: 34px;
                 x: 0;
@@ -144,7 +144,6 @@ export component PeopleTable inherits Rectangle {
                 height: 30px;
                 background: touch.has-hover || (keys.has-focus && at == i) ? p.hover
                     : Math.mod(i, 2) == 1 ? p.bg.with-alpha(0.5) : transparent;
-                property <float> fade: row.checked ? 1 : 0.5;
                 accessible-role: checkbox;
                 accessible-label: row.name + " " + row.status;
                 accessible-checkable: true;
@@ -161,7 +160,8 @@ export component PeopleTable inherits Rectangle {
                         text: row.name;
                         font-size: 13px;
                         color: p.text;
-                        opacity: fade;
+                        // Only the name of a row not ticked pales: its 标签 and 原因 are what the player decides by.
+                        opacity: row.checked ? 1 : 0.75;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -169,7 +169,6 @@ export component PeopleTable inherits Rectangle {
                         width: 88px;
                         spacing: 4px;
                         alignment: start;
-                        opacity: fade;
                         // The last one off is "+2", the 标签 past the ones there is room for.
                         for chip in row.tags: VerticalLayout {
                             alignment: center;
@@ -182,7 +181,6 @@ export component PeopleTable inherits Rectangle {
                         text: row.reason;
                         font-size: 13px;
                         color: p.muted;
-                        opacity: fade;
                         vertical-alignment: center;
                         overflow: elide;
                     }

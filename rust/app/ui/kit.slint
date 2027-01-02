@@ -3,7 +3,7 @@
 // Icon: in name (settings | help | info | chevron | pencil), in size, in tone.
 // ChoiceBox: in choices, in-out value, in enabled, in p; callback chosen(string). Words and a chevron; the list drops.
 // PlainButton: in label, in danger, in p. The outlined button (KitButton has every kind).
-// Hairline: in p. The 1 px line between two settings.
+// Hairline: in p. The thin line between two settings.
 
 import { Palette } from "theme.slint";
 
@@ -202,6 +202,7 @@ export component PlainButton inherits Rectangle {
 // The thin line between two settings.
 export component Hairline inherits Rectangle {
     in property <Palette> p;
-    height: 1px;
+    // One pixel of the screen: 1 px is one or two of them at 150 %, by where the row falls.
+    height: 1phx;
     background: p.border;
 }

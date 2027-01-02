@@ -4,6 +4,7 @@
 import { Stage, DialogCard, DialogBody, DialogFooter, Spread, DialogButton, Field, TextBox, TagPill } from "frame.slint";
 import { Modal } from "modal.slint";
 import { TagLine } from "names.slint";
+import { ScrollMark } from "batch_table.slint";
 
 export component GameWordsDialog inherits Stage {
     // Here as well as on Stage: set only on Stage, the window came up with its frame (CI run 44500120089).
@@ -55,25 +56,29 @@ export component GameWordsDialog inherits Stage {
             if count > 0: VerticalLayout {
                 spacing: 8px;
                 Text { text: "已加 \{count} 个，点一下就能删掉"; font-size: 12px; color: root.p.muted; }
-                Flickable {
-                    height: min(words.preferred-height, 220px);
-                    content-height: words.preferred-height;
-                    words := VerticalLayout {
-                        alignment: start;
-                        spacing: 8px;
-                        for line in root.word-lines: HorizontalLayout {
-                            spacing: 8px;
+                // Six lines and half of the next, and the mark at the side: there is more below.
+                Rectangle {
+                    height: min(words.preferred-height, 6 * 36px + 14px);
+                    list := Flickable {
+                        content-height: words.preferred-height;
+                        words := VerticalLayout {
                             alignment: start;
-                            for chip in line.chips: TagPill {
-                                text: chip.text;
-                                active: chip.active;
-                                clickable: true;
-                                p: root.p;
-                                t: root.t;
-                                toggled(word) => { root.remove(word); }
+                            spacing: 8px;
+                            for line in root.word-lines: HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                for chip in line.chips: TagPill {
+                                    text: chip.text;
+                                    active: chip.active;
+                                    clickable: true;
+                                    p: root.p;
+                                    t: root.t;
+                                    toggled(word) => { root.remove(word); }
+                                }
                             }
                         }
                     }
+                    ScrollMark { content: list.content-height; page: list.height; at: list.content-y; p: root.p; }
                 }
             }
         }

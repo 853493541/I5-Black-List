@@ -96,8 +96,8 @@ export component Button inherits Rectangle {
     border-radius: 6px;
     border-width: primary ? 0px : 1px;
     border-color: touch.has-hover ? p.accent-line : p.border;
-    background: primary ? (touch.has-hover ? p.accent-line : p.accent) : touch.has-hover ? p.hover : p.surface;
-    words := Text { text: label; font-size: 14px; color: primary ? #ffffff : p.text; }
+    background: primary ? (touch.has-hover ? p.accent-hover : p.accent) : touch.has-hover ? p.hover : p.surface;
+    words := Text { text: label; font-size: 14px; color: primary ? p.on-accent : p.text; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 

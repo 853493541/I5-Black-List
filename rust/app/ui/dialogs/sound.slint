@@ -126,6 +126,8 @@ export component SoundTrimDialog inherits Stage {
             // The strip takes the keys: Tab reaches it, a press on it too, and ← → move
             // the part picked by a nudge.
             wave-keys := FocusScope {
+                // The strip's own height: without it the layout gives it almost none and the wave lies over its neighbours.
+                height: 104px;
                 key-pressed(event) => {
                     if event.modifiers.control || event.modifiers.alt || event.modifiers.shift || event.modifiers.meta {
                         return reject;
@@ -168,8 +170,8 @@ export component SoundTrimDialog inherits Stage {
             }
             HorizontalLayout {
                 spacing: 8px;
-                DialogButton { glyph: "back"; repeat: true; p: root.p; t: root.t; clicked => { root.nudge(-1); } }
-                DialogButton { glyph: "play"; repeat: true; p: root.p; t: root.t; clicked => { root.nudge(1); } }
+                DialogButton { glyph: "earlier"; accessible-name: "往前 0.1 秒"; repeat: true; p: root.p; t: root.t; clicked => { root.nudge(-1); } }
+                DialogButton { glyph: "later"; accessible-name: "往后 0.1 秒"; repeat: true; p: root.p; t: root.t; clicked => { root.nudge(1); } }
                 Text { text: nudge-label; font-size: 12px; color: root.p.muted; vertical-alignment: center; }
                 Spread { }
                 DialogButton {
