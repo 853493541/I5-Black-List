@@ -1,7 +1,7 @@
 Read CLAUDE.md and docs/dev/PLANNER.md first. This file is state only. The user's asks, with where each stands, are in
 ASKS.md beside it: that list is what "done" means; report against it.
 
-# State 2027-01-02 07:00 UTC: 2.0 passes every part of the Windows 10 check; the real 直播姬 is still to be seen. Not released.
+# State 2027-01-02 07:45 UTC: 2.0 passes every part of the Windows 10 check, and its marks show in the user's real 直播姬. Not released.
 
 ## 1. Snapshot
 
@@ -18,7 +18,7 @@ ASKS.md beside it: that list is what "done" means; report against it.
   自动, 开机启动 after a real restart, the Windows-only Rust tests, every result asserted, and a real OBS.
 - upgrade-check also lets 2.0 update itself (`self-update`). That found 已更新到 hidden under 环境测试's card; fixed.
 - 直播模式: `docs/dev/stream-check.md`. Two bugs found with OBS and fixed: no marks for viewers on Windows 11 24H2
-  (v1.0.1 has it too), and none after 直播画面 was minimised.
+  (v1.0.1 has it too, where Windows refuses: not on the user's PC), and none after 直播画面 was minimised.
 
 - Found by the Windows 10 check and fixed (c255f42): a first start opened the window partly under the taskbar, and with a
   windowed game every mark sat 10 to 20 px off (2.0 never asked Windows where the game's window is).
@@ -40,9 +40,8 @@ machine hanging: dispatch that part again.
 
 ## 4. Waiting on
 
-1. The real 直播姬: session `直播姬 test on Andy (I5 2.0)` on the user's PC (Windows 11, build 26300; 直播姬 8.2.0.10943) has the test
-   copy ready and waits for the user's "go". What to settle first: their 直播姬 captures on 自动, which in plain OBS puts a black
-   window over the game (`docs/dev/stream-check.md`).
+1. The 嘉宾 scene in the real 直播姬: session `直播姬 test on Andy (I5 2.0)` runs it once the user's PC is idle. The other cases pass
+   there (`docs/dev/stream-check.md`).
 2. 数学公式 once came out 27.7 dB from its preview on Windows 10 without a graphics card (53253846336, limit 40); it passed
    there before and after. Cause unknown; the test now prints which of the two pictures was off.
 3. 直播姬's own capture parts on Windows 10: part `livehime`, when bilibili lets its installer be downloaded again.

@@ -18,7 +18,9 @@ windows-2022 (build 20348) captures as Windows 10 does, windows-2025 (build 2610
 - Windows 11 from build 26100 (24H2) refuses to capture a window that never takes the focus (`WS_EX_NOACTIVATE`), as Windows 10
   does: 0x80070057 wherever it sits, so OBS has no picture at all (stream-probe 53238405630). With the style off it gets every
   mark, also with the window off the screen (53239010059). Taking the taskbar button away needs that style, so there
-  直播画面 keeps its button. **The released v1.0.1 sets the style on every Windows 11, so on 24H2 its viewers see no marks.**
+  直播画面 keeps its button. Both numbers are from Windows Server 2025 (26100). The user's own Windows 11 (26300) takes the window
+  without a button (2027-01-02, below), so v1.0.1, which sets the style on every Windows 11, is not broken on every PC from 24H2
+  on, only where Windows refuses. 2.0 asks Windows on each PC and does what it answers.
 - On build 20348 OBS gets the marks with 直播画面 on the screen or at its edge.
 - A minimised window gives no picture on any Windows; the app brings 直播画面 back when a check has something to show.
 
@@ -33,7 +35,22 @@ user's PC, where 直播姬 is logged in already.
 Its own parts were driven without it on windows-2022 (run 53254813152, 22 of 22): its `obs.dll` is OBS 32.0.4. On Windows 10 (19045)
 they have not run: bilibili's server answered 403 to every download after that one. Plain OBS 32.0.4 passes there (53255614592, 21 of 21).
 These checks ask for 采集方式 2 (Windows Graphics Capture). `win-capture.dll` starts with 0 (自动), which in plain OBS 32.0.4 means BitBlt
-for 直播画面: an opaque black window over the game (53257138248). Which one 直播姬 sets for a streamer is still to be seen on a real PC.
+for 直播画面: an opaque black window over the game (53257138248). The user's 直播姬 is on 自动 everywhere and shows no black window (below).
+
+### Result on the user's PC, 2027-01-02
+
+直播姬 8.17.1, logged in, every 窗口捕捉 on 自动; Windows 11 build 26300, 3840x2160 at 200 %; 2.0 测试4 in a data folder of its own;
+the sample lobby (a picture in a browser window, at the user's word: no real game). Measured in 直播姬's own preview; nothing went live.
+
+| Case | Marks in the preview | Where | After the lobby closes |
+|---|---|---|---|
+| Lobby full-screen | yes | not measured | gone |
+| Lobby in a window | yes | 1 px off at most, in a 2160x1215 preview | gone after 12.9 s |
+| 直播画面 minimised first | yes, it came back by itself | 1 px off at most | gone after 12.0 s |
+
+Before the check the game shows through 直播画面. 直播姬's scene file and the player's own data were the same before and after.
+直播姬 updated itself from 8.10.0 to 8.17.1 as it opened, so nothing here is about 8.10.0. Not covered: the 嘉宾 scene (waits for
+the PC to be idle), MuMu with the real game, and an actual broadcast.
 
 ## On the user's PC
 

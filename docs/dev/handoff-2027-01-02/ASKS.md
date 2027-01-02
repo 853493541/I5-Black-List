@@ -13,7 +13,7 @@ The user's words; a status each. Done means proven, with the evidence named. Old
 | C6 | "look into ooutdated CI tests" | Merged (77645b7); rust-switchover and tests green |
 | C7 | "about the stream part, come up with a plan, possiblity of downlading that on win 10 of your mahicnes and test? if not, a plan to check on my pc?" | Done in part: 直播姬 installs on GitHub's Windows but needs a login, so OBS, which it is built on, stands in; two bugs found and fixed; the plan for the user's PC is in `docs/dev/stream-check.md` |
 | C8 | "Come up with a thing about running the stream thing on your PC ... my Windows is actually Windows 11 ... It doesn't really match" | Done with a real OBS on Windows 10; 直播姬's own parts pass on Windows Server only, its installer is refused now |
-| C9 | "You can connect to my PC. You can test it right now." | A session on that PC is ready and waits for the user's "go" (HANDOFF.md, section 4) |
+| C9 | "You can connect to my PC. You can test it right now." | Done but the 嘉宾 scene: full-screen, windowed and minimised pass in the real 直播姬 with a picture of a lobby (stream-check.md) |
 
 ## The ranking (C3)
 
