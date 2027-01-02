@@ -19,6 +19,7 @@ fn psnr(a: &[u8], b: &[u8]) -> f64 {
 
 #[test]
 fn frames_match_python() {
+    let _turn = crate::render::one_at_a_time();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("cyber");
     let Ok(lobby) = image::open(dir.join("lobby_1920.png")) else { return };
     let scene = Cyber::sample(1920.0, 1080.0);

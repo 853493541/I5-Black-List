@@ -162,6 +162,7 @@ fn the_installed_folders_pictures_are_found() {
 /// A driver update or reset, or a call the chip refuses: said by `check` and `read`, where wgpu alone panics.
 #[test]
 fn a_lost_or_failing_device_says_so_and_never_panics() {
+    let _turn = one_at_a_time();
     use crate::paint::{Adapter, Offscreen, Painter};
     let Ok(gpu) = Gpu::new(Adapter::Default) else { return };
     let format = wgpu::TextureFormat::Rgba8Unorm;

@@ -21,6 +21,7 @@ pub fn psnr(a: &[u8], b: &[u8]) -> f64 {
 
 #[test]
 fn frames_stay_close_to_python() {
+    let _turn = crate::render::one_at_a_time();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("neon");
     // The frames are made by py_frames.py and not committed (as the spike's): nothing to check without them.
     let Ok(lobby) = image::open(dir.join("lobby_1920.png")) else { return };

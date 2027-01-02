@@ -121,6 +121,13 @@ impl Headless {
     }
 }
 
+/// The tests that draw on the chip take turns: lavapipe (Linux's software Vulkan) can crash with several devices at once.
+#[cfg(test)]
+pub fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static CHIP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    CHIP.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A scene whose drop panics, as wgpu's queue does when its chip was lost or hangs.
 #[cfg(test)]
 pub struct PanicsDropped;
@@ -168,6 +175,7 @@ mod tests {
 
     #[test]
     fn in_basic_mode_the_scene_is_drawn_offscreen_for_the_stream_and_moves() {
+        let _turn = one_at_a_time();
         // No adapter here (no Mesa, no WARP): nothing to draw on.
         let Ok(gpu) = Gpu::new(Adapter::Default) else { return };
         let area = [100, 50, 320, 180];
