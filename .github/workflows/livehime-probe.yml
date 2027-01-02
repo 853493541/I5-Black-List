@@ -11,7 +11,25 @@ permissions:
   actions: read
 
 jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: shared/livehime-setup.exe
+          key: livehime-8.21.0.11860
+          enableCrossOsArchive: true
+      - run: |
+          mkdir -p shared
+          for try in 1 2 3 4; do
+            bash tools/win10/get_livehime.sh shared/livehime-setup.exe && exit 0
+            [ $try = 4 ] || sleep 300
+          done
+          exit 1
   probe:
+    needs: fetch
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -37,16 +55,19 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - uses: actions/cache/restore@v4
+        with:
+          path: shared/livehime-setup.exe
+          key: livehime-8.21.0.11860
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Install
         run: |
           python -m pip install -q pillow websocket-client uiautomation==2.0.20
-          curl -sS -D - -o "$RUNNER_TEMP/answer" -r 0-99 https://dl.hdslb.com/bili/bililive/win/Livehime-Win-beta-8.21.0.11860-x64.exe; head -c 600 "$RUNNER_TEMP/answer" | strings; echo
-          curl -sSfL -o "$RUNNER_TEMP/setup.exe" https://dl.hdslb.com/bili/bililive/win/Livehime-Win-beta-8.21.0.11860-x64.exe
-          sha256sum "$RUNNER_TEMP/setup.exe"; md5sum "$RUNNER_TEMP/setup.exe"
       - name: Silent install
         shell: pwsh
         run: |
-          $p = Start-Process "$env:RUNNER_TEMP\setup.exe" -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-'
+          $p = Start-Process "$pwd\shared\livehime-setup.exe" -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-'
           $null = $p.Handle; $p.WaitForExit(300000); "exit $($p.ExitCode)"; Get-Process livehime* | % Path
           Get-Process livehime* | Stop-Process -Force
           cd 'C:\Program Files\bililive\livehime'
