@@ -27,7 +27,7 @@ through the data crate equal item by item; old files byte-identical with unchang
 
 ## The build (`.github/workflows/rust-preview.yml`)
 
-On push to `feature/rust` or `feature/rust-preview`, or by hand (workflow_dispatch), on windows-latest:
+By hand (workflow_dispatch), on windows-latest:
 
 1. OpenCV 4.10 static (cache shared with `rust.yml`), `cargo build --release --features preview`.
 2. Models: PP-OCRv5_mobile_det, PP-OCRv5_mobile_rec, PP-OCRv6_medium_rec from PaddleX's `paddle3.0.0` tarballs,

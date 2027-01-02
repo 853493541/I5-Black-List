@@ -6,9 +6,29 @@ name: rust-switchover
 # exe, built from v1.0.1's Launcher.cs, and a probe exe linked the way the app must be (+crt-static).
 on:
   push:
-    branches: ["feature/rust*"]
+    branches: ["1.x", "claude/kind-galileo-08dymi"]
+    paths:
+      - "rust/data/**"
+      - "blacklist_detect/updater.py"
+      - "build/make_rust_release.py"
+      - "build/build_launcher.py"
+      - "build/launcher/**"
+      - "tools/rust_golden_switchover.py"
+      - "tests/test_rust_switchover.py"
+      - "tests/test_launcher.py"
+      - ".github/workflows/rust-switchover.yml"
   pull_request:
-    paths: ["rust/data/**", "build/make_rust_release.py", "tools/rust_golden_switchover.py", ".github/workflows/rust-switchover.yml"]
+    paths:
+      - "rust/data/**"
+      - "blacklist_detect/updater.py"
+      - "build/make_rust_release.py"
+      - "build/build_launcher.py"
+      - "build/launcher/**"
+      - "tools/rust_golden_switchover.py"
+      - "tests/test_rust_switchover.py"
+      - "tests/test_launcher.py"
+      - ".github/workflows/rust-switchover.yml"
+  workflow_dispatch:
 
 # Many branches push at once: a newer push to a branch cancels its older run instead of queueing behind it.
 concurrency:
@@ -37,10 +57,10 @@ jobs:
         run: |
           git fetch origin tag v1.0.1 --no-tags --depth=1
           git diff --exit-code v1.0.1 HEAD -- blacklist_detect/updater.py blacklist_detect/names.py
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install cryptography requests pytest
+      - run: python -m pip install -q cryptography==50.0.2 requests==2.34.2 pytest==9.1.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v4
         with:

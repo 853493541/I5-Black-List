@@ -7,11 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       build_run:
-        description: "The rust.yml run whose Windows build to use"
-        default: "47621395461"
-  push:
-    branches: ["claude/project-thread-xnq34n"]
-    paths: ["tools/upgrade_check.py", ".github/workflows/upgrade-check.yml"]
+        description: "The rust.yml run whose Windows build to use; empty: the newest green one on this branch"
+        default: ""
 
 permissions:
   contents: read
@@ -28,10 +25,37 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
-      BUILD_RUN: ${{ inputs.build_run || '47621395461' }}
     steps:
+      - name: Which rust run
+        id: build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIVEN: ${{ inputs.build_run }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          # newest <workflow> <input>: the newest green run of a workflow on this branch.
+          newest() {
+            local id
+            id=$(gh api -X GET "$api/workflows/$1.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -f per_page=1 --jq '.workflow_runs[0].id // empty')
+            [ -n "$id" ] || { echo "::error::No green $1 run on $GITHUB_REF_NAME. Start $1 there first and wait until it is green, or give $2 the number of a run to use." >&2; return 1; }
+            echo "$id"
+          }
+          # holds <run> <workflow> <artifact>: the run still has the artifact (GitHub drops them after some days).
+          holds() {
+            local kept
+            kept=$(gh api -X GET "$api/runs/$1/artifacts" -f name="$3" --jq '[.artifacts[] | select(.expired | not)] | length') || kept=0
+            [ "$kept" -gt 0 ] || { echo "::error::Run $1 has no $3 (expired, or that run never made one). Start $2 on $GITHUB_REF_NAME again and wait until it is green."; return 1; }
+          }
+          # said <run> <what>: which build this is, in the log and the summary.
+          said() { gh api "$api/runs/$1" --jq "\"- $2: run \\(.id), \\(.head_branch) at \\(.head_sha[0:7])\"" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          run=${GIVEN:-$(newest rust build_run)}
+          holds "$run" rust app-windows-release
+          holds "$run" rust ocr-models
+          said "$run" "2.0 build"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: python -m pip install -q cryptography==50.0.2 onnxruntime==1.32.0 psutil requests
@@ -39,13 +63,13 @@ jobs:
         with:
           name: app-windows-release
           path: ${{ runner.temp }}/app
-          run-id: ${{ env.BUILD_RUN }}
+          run-id: ${{ steps.build.outputs.run }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: ocr-models
           path: ${{ runner.temp }}/models
-          run-id: ${{ env.BUILD_RUN }}
+          run-id: ${{ steps.build.outputs.run }}
           github-token: ${{ github.token }}
       # 2.0's own store code as a program, to read the big 嘉宾 list back after the update (rust/data/examples/store_dump.rs).
       - uses: dtolnay/rust-toolchain@stable
