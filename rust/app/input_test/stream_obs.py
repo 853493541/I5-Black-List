@@ -119,8 +119,9 @@ class Obs:
             "boundsAlignment": 0, "positionX": 0, "positionY": 0, "alignment": 5})
         return True, names
 
-    def picture(self, source: str) -> Image.Image:
-        data = self.ask("GetSourceScreenshot", sourceName=source, imageFormat="png")["imageData"]
+    def picture(self, source: str, **size: int) -> Image.Image:
+        """What `source` shows now; imageWidth and imageHeight make it smaller, which is quicker."""
+        data = self.ask("GetSourceScreenshot", sourceName=source, imageFormat="png", **size)["imageData"]
         return Image.open(io.BytesIO(base64.b64decode(data.split(",", 1)[1]))).convert("RGB")
 
     def stop(self) -> None:
@@ -218,20 +219,22 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         if guest:
             playing = app.wait(r"Scene lace: playing [^\n]*", 40, root, start_at)
             print(f"  {playing.group(0) if playing else 'no scene line: ' + tail(app, start_at)[-600:]}")
-            # Every picture of the output while the scene plays (5 s), and a little after.
-            seen, end = [], time.time() + 8
+            # The output again and again while the scene plays (5 s), then once it is over: the scene is what only the
+            # first ones have. 玫瑰花边 is a border, under 2 % of the picture.
+            seen, end = [], time.time() + 9
             while time.time() < end:
-                seen.append(obs.picture(scene))
-                root.pump(0.1)
-            shares = [differs(before, picture) for picture in seen]
-            playing_in = [picture for picture, share in zip(seen, shares, strict=True) if share > 0.02]
-            moved = max((differs(a, b) for a, b in zip(playing_in, playing_in[1:], strict=False)), default=0.0)
-            for name, picture in (("2-marks", (playing_in or seen)[0]), ("3-later", (playing_in or seen)[-1])):
-                picture.save(report / f"obs-{case}-{name}.png")
-            print("  " + "; ".join(re.findall(r"Scene lace: [^\n]*", app.text()[start_at:])))
-            record(f"{case}: viewers see the 嘉宾's scene, and it moves", len(playing_in) > 1 and moved > 0.0005,
-                   f"in {len(playing_in)} of {len(seen)} pictures; changed shares {[f'{share:.1%}' for share in shares]}; "
-                   f"at most {moved:.2%} moved between two")
+                seen.append(obs.picture(scene, imageWidth=960, imageHeight=540))
+                root.pump(0.05)
+            over = seen.pop()
+            shares = [differs(over, picture) for picture in seen]
+            most = shares.index(max(shares))
+            seen[most].save(report / f"obs-{case}-2-marks.png")
+            over.save(report / f"obs-{case}-3-later.png")
+            frames = sum(share > 0.002 and differs(a, b) > 0.0005 for a, b, share in zip([over, *seen], seen, shares, strict=False))
+            print("  " + "\n  ".join(re.findall(r"(?:Scene|直播画面)[^\n]*", app.text()[start_at:])))
+            record(f"{case}: viewers see the 嘉宾's scene, and it moves", frames > 1,
+                   f"{frames} different frames of it in {len(seen)} pictures; more than once it is over: "
+                   f"{[f'{share:.2%}' for share in shares]}")
         else:
             # The streamer's own marks, from the screen onto the canvas as the game's window is. Looked at together with the
             # output until they agree: the glow fades in and breathes, and the two pictures are never of one moment.
