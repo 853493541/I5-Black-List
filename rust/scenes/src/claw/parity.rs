@@ -28,6 +28,7 @@ fn python(name: &str, w: u32, h: u32) -> Vec<u8> {
 
 #[test]
 fn the_strike_matches_python() {
+    let _turn = crate::render::one_at_a_time();
     let (w, h) = (1920u32, 1080u32);
     // The Python frames are not committed (claw/py_frames.py writes them): nothing to compare with.
     if !root().join("claw/py_t3.1.png").exists() {
@@ -54,6 +55,7 @@ fn the_strike_matches_python() {
 
 #[test]
 fn the_marks_match_python() {
+    let _turn = crate::render::one_at_a_time();
     let Ok(mut gpu) = Renderer::new(512, 320) else { return };
     let mut m = Marks::new(&Sizes { cover_h: 80.0, badge: 60.0, card: [260.0, 140.0], lead: 24.0 }, 1.0, &root().join("../../blacklist_detect/assets")).unwrap();
     m.upload(&mut gpu);

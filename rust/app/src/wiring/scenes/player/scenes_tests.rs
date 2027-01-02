@@ -1,3 +1,4 @@
+use super::super::super::scene_feed::one_at_a_time;
 use super::super::super::stubs::{Rect, ScenePlayer, Stage, Target};
 use super::*;
 
@@ -8,6 +9,7 @@ fn stage(target: Target) -> Stage {
 /// The glance waits while a scene is over the game, and only then.
 #[test]
 fn the_stage_covers_the_screen_only_while_a_scene_plays() {
+    let _turn = one_at_a_time();
     let mut scenes = StageScenes::default();
     assert!(!scenes.covers_screen() && !scenes.running(), "nothing plays yet");
     // claw is made on a thread: covered from the play on, before its first frame.
@@ -54,6 +56,7 @@ mod on_the_stand_in {
 
     #[test]
     fn a_lost_gpu_ends_the_scene_and_the_next_one_opens_it_again() {
+        let _turn = one_at_a_time();
         let Some(mut scenes) = scenes() else { return };
         uncaught::take();
         for (round, target) in [Target::Screen, Target::Screen, Target::Stream, Target::Stream].into_iter().enumerate() {
@@ -79,6 +82,7 @@ mod on_the_stand_in {
 
     #[test]
     fn a_gpu_lost_between_scenes_or_while_one_is_made_is_opened_again() {
+        let _turn = one_at_a_time();
         let Some(mut scenes) = scenes() else { return };
         assert!(scenes.warm_ahead("claw", stage(Target::Screen)));
         lose(&scenes);
@@ -98,6 +102,7 @@ mod on_the_stand_in {
     /// The first frame not shown: the scene is made again on WARP, where its old pictures were another device's.
     #[test]
     fn a_scene_whose_first_frame_is_not_shown_plays_on_warp() {
+        let _turn = one_at_a_time();
         for key in ["ice", "claw"] {
             let Some(mut scenes) = scenes() else { return };
             assert!(scenes.warm_ahead("lyre", stage(Target::Screen)));
@@ -121,11 +126,32 @@ mod on_the_stand_in {
     /// A panic of wgpu's (a lost device under a wait) is answered as a loss is.
     #[test]
     fn a_panic_under_a_scene_ends_it_and_not_the_app() {
+        let _turn = one_at_a_time();
         let Some(mut scenes) = scenes() else { return };
         scenes.play("stars", stage(Target::Screen));
         scenes.safely(|_| panic!("Device::poll"));
         assert!(!scenes.running() && scenes.gpu.is_none() && SHOWN.get() == 0);
         scenes.play("stars", stage(Target::Screen));
         assert!(scenes.running());
+    }
+
+    /// wgpu panics as the last thing on a chip that was lost or hangs is dropped.
+    #[test]
+    fn a_panic_as_a_scene_is_let_go_of_never_closes_the_app() {
+        let _turn = one_at_a_time();
+        use super::super::super::super::scene_feed::PanicsDropped;
+        let Some(mut scenes) = scenes() else { return };
+        for target in [Target::Screen, Target::Stream] {
+            scenes.install("stars", Box::new(PanicsDropped), stage(target)).expect("it plays");
+            assert!(scenes.running());
+            scenes.stop();
+            assert!(!scenes.running() && SHOWN.get() == 0);
+            scenes.install("stars", Box::new(PanicsDropped), stage(target)).expect("it plays");
+            scenes.play("stars", stage(target));
+            assert!(scenes.running(), "{:?}", scenes.notes);
+        }
+        scenes.ahead.push(Ahead { key: "claw".into(), stage: stage(Target::Screen), state: AheadState::Made(Box::new(PanicsDropped)) });
+        scenes.drop_gpu();
+        assert!(scenes.ahead.is_empty() && scenes.gpu.is_none());
     }
 }

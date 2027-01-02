@@ -137,6 +137,7 @@ mod tests {
 
     #[test]
     fn draws_a_dot_over_the_lobby() {
+        let _turn = crate::render::one_at_a_time();
         let (w, h) = (64u32, 32u32);
         let lobby: Vec<u8> = (0..w * h).flat_map(|_| [0u8, 0, 255, 255]).collect();
         // No Vulkan, Metal or DX12 driver at all: nothing to test here.

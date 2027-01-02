@@ -34,6 +34,7 @@ fn psnr(a: &[u8], b: &[u8]) -> f64 {
 
 #[test]
 fn a_frame_matches_pythons() {
+    let _turn = crate::render::one_at_a_time();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fluffy");
     let (Ok(lobby), Ok(theirs)) = (image::open(dir.join("lobby_1920.png")), image::open(dir.join("py_t3.0.png"))) else {
         return;

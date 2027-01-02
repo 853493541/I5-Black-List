@@ -363,6 +363,7 @@ mod tests {
     /// least 53 dB PSNR; skipped without a Vulkan, Metal or DX12 adapter.
     #[test]
     fn matches_the_python_frames() {
+        let _turn = crate::render::one_at_a_time();
         use crate::lace::{check, gpu::Renderer};
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         // The Python frames are not in git: py_frames.py writes them (skipped until it has).

@@ -5,7 +5,6 @@
 
 use scenes::prim::{Frame, Prim, PICTURE};
 use std::sync::{Arc, OnceLock};
-use wgpu::util::DeviceExt;
 
 /// Which adapter to ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,16 +80,35 @@ impl Gpu {
         self.fault.get().map_or(Ok(()), |why| Err(why.clone()))
     }
 
-    /// Asks the chip now: a device lost while nothing was drawn only says so when it is used.
-    pub fn works(&self) -> bool {
+    /// Asks the device for a little memory: one lost while nothing was drawn only says so when it is used. Never
+    /// waits for what another thread draws.
+    pub fn answers(&self) -> bool {
         let _ = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 256,
             usage: wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.queue.submit([]);
         self.check().is_ok()
+    }
+
+    /// The same, its queue asked too: before a scene is made.
+    pub fn works(&self) -> bool {
+        self.queue.submit([]);
+        self.answers()
+    }
+
+    /// A buffer holding these bytes (a multiple of 4). Not wgpu's create_buffer_init: that one maps the buffer, and
+    /// panics when the device was lost.
+    fn buffer(&self, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: bytes.len() as u64,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&buffer, 0, bytes);
+        buffer
     }
 
     /// The adapter's name, kind and backend, e.g. "Microsoft Basic Render Driver (Cpu, Dx12)".
@@ -241,11 +259,7 @@ impl Painter {
         );
         let blank = texture(device, 1, 1, STILL, usage).create_view(&Default::default());
         let dims = [width as f32, height as f32, 0.0, 0.0];
-        let size = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&dims),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let size = gpu.buffer(bytemuck::cast_slice(&dims), wgpu::BufferUsages::UNIFORM);
         Self {
             pipeline: pipeline(device, &shader, format),
             still_pipeline: pipeline(device, &shader, STILL),
@@ -273,13 +287,7 @@ impl Painter {
             .copied()
             .filter(|p| self.with_lobby || !lobby_picture(p))
             .collect();
-        let storage = |bytes: &[u8]| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            })
-        };
+        let storage = |bytes: &[u8]| gpu.buffer(bytes, wgpu::BufferUsages::STORAGE);
         let one = [Prim::default()];
         let prim_buf = storage(bytemuck::cast_slice(if prims.is_empty() {
             &one

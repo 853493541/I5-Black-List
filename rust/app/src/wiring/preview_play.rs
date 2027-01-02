@@ -10,7 +10,7 @@ use stage::geom::sample_stage;
 use stage::paint::{Adapter, Gpu, Offscreen, Painter};
 use stage::scene::{make_on, shoot_into, Scene};
 
-use super::uncaught::catching;
+use super::uncaught::{catching, let_go};
 use super::worker::panic_text;
 
 /// The preview's pixels: twice the 448 px the dialogs show it at, less 192 for the GPU's sake, in the shape of the
@@ -97,7 +97,9 @@ impl ScenePreview {
             Err(panic) => panic_text(&*panic),
         };
         self.stop();
-        (self.off, self.gpu, self.lost) = (None, None, key);
+        let_go(self.off.take());
+        let_go(self.gpu.take());
+        self.lost = key;
         Err(format!("the graphics chip failed: {why}"))
     }
 
@@ -116,7 +118,7 @@ impl ScenePreview {
             std::thread::Builder::new()
                 .name("PreviewWarm".into())
                 .spawn(move || {
-                    let _ = catching(AssertUnwindSafe(|| sender.send(make_on(&made_key, &stage, &gpu))));
+                    let _ = catching(AssertUnwindSafe(move || sender.send(make_on(&made_key, &stage, &gpu))));
                 })
                 .map_err(|error| error.to_string())?;
             self.warming = Some(Warming { key: key.into(), made, since: Instant::now() });
@@ -171,8 +173,8 @@ impl ScenePreview {
     }
 
     pub fn stop(&mut self) {
-        self.playing = None;
-        self.warming = None;
+        let_go(self.playing.take());
+        let_go(self.warming.take());
         self.lost = None;
     }
 
@@ -251,6 +253,7 @@ impl ScenePreview {
 
 #[cfg(test)]
 mod tests {
+    use super::super::scene_feed::{one_at_a_time, PanicsDropped};
     use super::*;
 
     /// Whether 数学公式's fonts are on this machine (CI's Linux runner has none of them).
@@ -292,6 +295,7 @@ mod tests {
 
     #[test]
     fn a_picked_scene_plays_over_the_lobby_and_moves() {
+        let _turn = one_at_a_time();
         let Some(mut preview) = preview() else { return };
         let plain = lobby(Path::new("no-such-lobby.jpg"));
         let early = preview.frame_at(1.0).unwrap();
@@ -305,6 +309,7 @@ mod tests {
 
     #[test]
     fn replay_starts_the_same_scene_again_and_an_unknown_one_says_why() {
+        let _turn = one_at_a_time();
         let Some(mut preview) = preview() else { return };
         assert!(preview.restart().is_ok());
         assert_eq!(preview.key(), Some("stars"));
@@ -313,9 +318,24 @@ mod tests {
         assert!(preview.restart().is_err());
     }
 
+    /// wgpu panics as the last thing on a chip that was lost or hangs is dropped.
+    #[test]
+    fn a_panic_as_the_preview_is_let_go_of_never_closes_the_app() {
+        let _turn = one_at_a_time();
+        let Some(mut preview) = preview() else { return };
+        for _ in 0..2 {
+            preview.install("stars", Box::new(PanicsDropped));
+            preview.stop();
+            assert!(preview.key().is_none());
+        }
+        preview.install("stars", Box::new(PanicsDropped));
+        assert!(preview.start("stars").is_ok() && preview.frame().is_some());
+    }
+
     /// A driver update or reset: the preview stops where it is, and the next click plays on a GPU opened again.
     #[test]
     fn a_lost_gpu_stops_the_preview_and_the_next_click_opens_it_again() {
+        let _turn = one_at_a_time();
         let Some(mut preview) = preview() else { return };
         let lose = |preview: &ScenePreview| preview.gpu.as_ref().expect("a gpu").device.destroy();
         for round in 0..2 {
@@ -348,6 +368,7 @@ mod tests {
 
     #[test]
     fn every_scene_plays_in_the_preview() {
+        let _turn = one_at_a_time();
         let Some(mut preview) = preview() else { return };
         for key in stage::scene::KEYS {
             let asked = Instant::now();
@@ -368,6 +389,7 @@ mod tests {
 
 #[cfg(test)]
 mod warm_tests {
+    use super::super::scene_feed::one_at_a_time;
     use super::*;
 
     /// 竖琴清风 takes seconds to make (3.3 s on llvmpipe, longer on WARP): the click answers at once, and frames
@@ -376,6 +398,7 @@ mod warm_tests {
     /// What is checked is that the click returns with the scene still being made, not a tight time.
     #[test]
     fn a_warmed_scene_answers_at_once_and_plays_when_made() {
+        let _turn = one_at_a_time();
         let mut preview = ScenePreview::new(lobby(Path::new("no-such-lobby.jpg")));
         // The GPU opens with the first scene (seconds on WARP); the click under test comes after.
         if preview.start("stars").is_err() {

@@ -52,6 +52,14 @@ pub fn open() -> Result<Chip, String> {
     Ok(Chip { device, queue, info: adapter.get_info() })
 }
 
+/// The tests that draw take turns, each holding this while its device is there: lavapipe (Linux's software Vulkan) can
+/// crash with several devices at once. The app draws on one.
+#[cfg(test)]
+pub fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static CHIP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    CHIP.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Where a drawn frame goes: back to the CPU as RGBA bytes, or copied on the chip into a texture of the
 /// same device, size and format (the stage's still picture).
 pub enum Out<'a> {

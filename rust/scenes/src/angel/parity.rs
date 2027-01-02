@@ -21,6 +21,7 @@ fn psnr(a: &[u8], b: &[u8]) -> f64 {
 
 #[test]
 fn frames_match_python() {
+    let _turn = crate::render::one_at_a_time();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     if !root.join("angel/py_t4.0.png").exists() {
         eprintln!("skipped: no Python frames; run PYTHONPATH=. python rust/scenes/angel/py_frames.py from the root");

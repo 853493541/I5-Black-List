@@ -33,6 +33,8 @@ struct Shot {
     art: Art,
     gpu: Renderer,
     w: usize,
+    /// Let go of after the device (crate::render::one_at_a_time).
+    _turn: std::sync::MutexGuard<'static, ()>,
 }
 
 /// A part of the sample lobby (1920 pixels wide): left, top, right, bottom.
@@ -45,10 +47,11 @@ const BUTTON: Part = [614, 846, 1328, 1080];
 
 impl Shot {
     fn new(w: u32, h: u32) -> Option<Self> {
+        let turn = crate::render::one_at_a_time();
         let chip = crate::render::open().ok()?;
         let art = Art::new(Geo::sample(f64::from(w), f64::from(h)), 1.0).expect("pictures");
         let gpu = Renderer::on(&chip, w, h, &vec![0; (w * h * 4) as usize], &art).expect("renderer");
-        Some(Self { art, gpu, w: w as usize })
+        Some(Self { art, gpu, w: w as usize, _turn: turn })
     }
 
     fn at(&self, t: f64, play: Play) -> Vec<u8> {

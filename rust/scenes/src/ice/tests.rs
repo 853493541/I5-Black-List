@@ -27,6 +27,7 @@ fn nothing_but_the_lobby_at_the_start() {
 /// The Rust frames against the Python ones (ice/py_t*.png, written by ice/py_frames.py).
 #[test]
 fn matches_the_python_frames() {
+    let _turn = crate::render::one_at_a_time();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lobby = image::open(dir.join("spike/lobby_1920.png")).expect("lobby").to_rgba8();
     let scene = Ice::sample(1920.0, 1080.0);

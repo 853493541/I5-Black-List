@@ -12,6 +12,8 @@ struct Rig {
     gpu: Renderer,
     lobby: Vec<u8>,
     w: usize,
+    /// Let go of after the device (crate::render::one_at_a_time).
+    _turn: std::sync::MutexGuard<'static, ()>,
 }
 
 const LIGHT_STILL: Play = Play { level: Level::Light, ..STILL };
@@ -19,9 +21,10 @@ const LIGHT_STILL: Play = Play { level: Level::Light, ..STILL };
 impl Rig {
     fn over(w: u32, h: u32, lobby: Vec<u8>) -> Option<Self> {
         let scene = Equation::sample(f64::from(w), f64::from(h), &Fonts::load().ok()?);
+        let turn = crate::render::one_at_a_time();
         let gpu = Renderer::new(w, h, &lobby, &scene.atlas).ok()?;
         gpu.set_paper(&scene.paper());
-        Some(Self { scene, gpu, lobby, w: w as usize })
+        Some(Self { scene, gpu, lobby, w: w as usize, _turn: turn })
     }
 
     /// Over nothing, as the app's window is.
@@ -139,8 +142,10 @@ fn every_play_is_its_own_and_a_seed_repeats() {
         assert!(seven == rig.frame(t, play), "seed 7 came out differently at {t} s");
     }
     // A new scene, as the app makes one for every play, draws the same.
+    let first = rig.frame(3.0, STILL);
+    drop(rig);
     let Some(again) = Rig::clear(1280, 720) else { return };
-    assert!(rig.frame(3.0, STILL) == again.frame(3.0, STILL));
+    assert!(first == again.frame(3.0, STILL));
 }
 
 #[test]
