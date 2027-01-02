@@ -45,7 +45,7 @@ permissions:
 jobs:
   win10:
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v5
       - name: KVM
@@ -113,17 +113,29 @@ jobs:
         run: |
           cp tools/win10/upgrade.ps1 tools/upgrade_v1_script.py shared/
           ls -la shared/kit | head -20; du -sh shared/kit
+      # The Rust crates' own tests, built by the same rust-input run as the setups' exe (tools/win10/pack_tests.py).
+      - uses: actions/download-artifact@v4
+        if: inputs.setups
+        with:
+          name: windows-tests
+          path: shared/windows-tests
+          run-id: ${{ needs.runs.outputs.input_run || inputs.input_run }}
+          github-token: ${{ github.token }}
       # setups: Python and the driver's packages for Windows, fetched here; the drivers and the sample lobby in the
-      # repository's own layout (check_visible.py finds the lobby from its own path).
+      # repository's own layout (check_visible.py finds the lobby from its own path, marks.py the app's version), and an
+      # older ONNX Runtime for check_visible.py, which downloads one itself where there is internet.
       - name: Setups' files
         if: inputs.setups
         run: |
-          mkdir -p shared/py/wheels shared/repo/rust/app shared/repo/blacklist_detect
+          mkdir -p shared/py/wheels shared/py/old-ort shared/repo/rust/app shared/repo/blacklist_detect shared/repo/tools/win10
           curl -sSfL -o shared/py/python-installer.exe https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe
           python3 -m pip download -q --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp \
-            -d shared/py/wheels uiautomation==2.0.20 pillow
+            -d shared/py/wheels uiautomation==2.0.20 pillow pefile
+          python3 -m pip download -q --no-deps --only-binary=:all: --platform win_amd64 --python-version 3.11 --implementation cp \
+            -d shared/py/old-ort onnxruntime==1.22.0
           cp -r rust/app/input_test shared/repo/rust/app/
-          cp -r blacklist_detect/assets shared/repo/blacklist_detect/
+          cp -r blacklist_detect/assets blacklist_detect/__init__.py shared/repo/blacklist_detect/
+          cp tools/win10/rust_tests.py shared/repo/tools/win10/
           cp tools/win10/setups.ps1 shared/
           touch shared/setups.txt
           ls -la shared shared/py/wheels shared/a11y
@@ -137,10 +149,10 @@ jobs:
             --stop-timeout 120 dockurr/windows
       - name: Wait for the test inside Windows (download, setup, first sign-in, test)
         run: |
-          for i in $(seq 1 ${{ inputs.upgrade_kit && '760' || '520' }}); do
+          for i in $(seq 1 ${{ inputs.setups && '1120' || inputs.upgrade_kit && '760' || '520' }}); do
             if [ -f shared/out/done.txt ]; then echo "done after $((i*15)) s"; break; fi
-            # The second sign-in's scripts have 75 minutes in all (setups.ps1 caps each at 30 or less).
-            if [ -f shared/out/setups-started.txt ] && [ $(( $(date +%s) - $(stat -c %Y shared/out/setups-started.txt) )) -gt 4500 ]; then echo "setups ran past 75 min"; break; fi
+            # The second sign-in's scripts have 130 minutes in all (about 80 expected; setups.ps1 caps each at 40 or less).
+            if [ -f shared/out/setups-started.txt ] && [ $(( $(date +%s) - $(stat -c %Y shared/out/setups-started.txt) )) -gt 7800 ]; then echo "setups ran past 130 min"; break; fi
             if ! docker ps -q -f name=win10 | grep -q .; then echo "the VM stopped"; break; fi
             if [ $((i % 20)) -eq 0 ]; then echo "--- $((i*15)) s"; docker logs --tail 5 win10 2>&1; ls shared/out 2>/dev/null || true; fi
             sleep 15
@@ -153,7 +165,20 @@ jobs:
           cat shared/out/result.json || true
           echo; cat shared/out/check-stdout.txt || true; cat shared/out/check-stderr.txt || true
           { echo '### Windows 10 check'; echo '```'; cat shared/out/result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
-          grep -q '"check_exit": *0' shared/out/result.json && grep -q '"runtime_from_own_folder": *true' shared/out/result.json
+          python3 - <<'PY'
+          import json, sys
+          r = json.load(open("shared/out/result.json", encoding="utf-8-sig"))
+          bad = [words for words, ok in {
+              f"the name reader ended with {r.get('check_exit')} ({r.get('check_exit_hex')})": r.get("check_exit") == 0,
+              f"it read {r.get('check_seats')} seats of the sample lobby, not 12": r.get("check_seats") == 12,
+              "the app showed no window within 180 s": r.get("window_shown_s") is not None,
+              f"its runtime came from outside its folder, or none was seen: {r.get('runtime_dlls')}": r.get("runtime_from_own_folder") is True,
+              f"test.ps1 stopped early: {r.get('error')}": "error" not in r,
+          }.items() if not ok]
+          for words in bad:
+              print(f"::error::Windows 10: {words}")
+          sys.exit(1 if bad else 0)
+          PY
       - name: Upgrade's result (v1.0.1 in a Chinese-named folder to 2.0)
         if: always() && inputs.upgrade
         run: |
@@ -178,11 +203,22 @@ jobs:
           echo; echo '--- pip'; cat shared/out/pip.txt || true
           { echo '### Setups'; echo '```'; cat shared/out/setups-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           bad=0
-          for part in setups drive marks stream; do
+          for part in autostart setups drive marks stream scene visible frames rust; do
             echo "=== $part"; cat "shared/out/$part/stderr.txt" 2>/dev/null | tail -20; cat "shared/out/$part/stdout.txt" 2>/dev/null | tail -60
             cat "shared/out/$part/report.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
             if [ -f "shared/out/$part/failures.txt" ]; then cat "shared/out/$part/failures.txt"; grep -q '^FAIL' "shared/out/$part/failures.txt" && bad=1; else echo "no failures.txt for $part"; bad=1; fi
           done
+          # Each script's own end (a crash or a time-out after its failures.txt was written), and setups.ps1's.
+          python3 - <<'PY' || bad=1
+          import json, sys
+          r = json.load(open("shared/out/setups-result.json", encoding="utf-8-sig"))
+          scripts = ("autostart", "win10_setups", "drive", "marks", "stream", "scene", "visible", "frames", "rust")
+          bad = [f"{name}: {r.get(name, 'did not run')}" for name in scripts if r.get(name) != "exit 0"]
+          bad += [f"setups.ps1 stopped early: {r['error']}"] if "error" in r else []
+          for words in bad:
+              print(f"::error::Windows 10 setups: {words}")
+          sys.exit(1 if bad else 0)
+          PY
           # What viewers see (the captures of 直播画面), the export pictures and the desktop looks (the screen the moment the
           # game turns see-through), as base64 in the log, for sessions that can read the log but not the artifact.
           for png in shared/out/stream/*-stream.png shared/out/drive/settings-help-export-data*.png shared/out/stream/desktop-*-bare.png; do

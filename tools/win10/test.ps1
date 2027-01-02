@@ -78,7 +78,8 @@ try {
   $mods = foreach ($p in $procs) { try { $p.Modules } catch {} }
   $want = 'onnxruntime.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'
   $r.runtime_dlls = ($mods | Where-Object { $want -contains $_.ModuleName.ToLower() } | ForEach-Object { $_.FileName } | Sort-Object -Unique) -join '; '
-  $r.runtime_from_own_folder = -not ($mods | Where-Object { $want -contains $_.ModuleName.ToLower() -and -not $_.FileName.StartsWith($root) })
+  # Only when the running app's DLLs were seen: with no process there is nothing from outside either.
+  $r.runtime_from_own_folder = [bool]$mods -and -not ($mods | Where-Object { $want -contains $_.ModuleName.ToLower() -and -not $_.FileName.StartsWith($root) })
   $r.working_set_mb = [math]::Round((($procs | Measure-Object WorkingSet64 -Sum).Sum) / 1MB, 1)
   $cpu0 = ($procs | Measure-Object CPU -Sum).Sum; Start-Sleep 20; $cpu1 = (Get-Process -Id $procs.Id -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum
   $r.idle_cpu_percent = [math]::Round(($cpu1 - $cpu0) / 20 / [Environment]::ProcessorCount * 100, 2)
@@ -99,6 +100,8 @@ try {
   $r.app_log_written = Test-Path $applog
   if ($r.app_log_written) {
     $lines = Get-Content $applog -Encoding UTF8
+    $start = $lines | Select-String '==== Start (\S+) \(Rust' | Select-Object -Last 1
+    if ($start) { $r.app_version = $start.Matches[0].Groups[1].Value }
     $r.app_log_problem_lines = @($lines | Where-Object { $_ -match 'ERROR|WARN|panic|failed|失败' }) | Select-Object -First 12
   }
   $logs = Get-ChildItem $env:APPDATA -Recurse -Filter '*.log' -ErrorAction SilentlyContinue | Select-Object -First 5
@@ -160,6 +163,33 @@ if (Test-Path (Join-Path $share 'upgrade.txt')) {
 if ($setups) {
   # 150 % (the custom scale Windows applies at the next sign-in), 1920x1080 kept, then a restart; the account signs in
   # again by itself and the Startup entry runs setups.ps1.
+  Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root) } | Stop-Process -Force -ErrorAction SilentlyContinue
+  # 开机启动 as a player who turned it on has it, for the sign-in after this restart (setups.ps1 looks at what came up).
+  # The app writes the Run entry itself: at start it points an entry that is there at its own launcher (autostart.rs,
+  # refresh), so it is given the entry of a copy in another folder. 使用声明 agreed and 环境测试 done for this version:
+  # without them the first start shows its window, 开机启动 or not (life.rs, start_quiet). The account's own APPDATA,
+  # as a sign-in start has no other; its settings are put back by setups.ps1.
+  $auto = Join-Path $out 'autostart'
+  New-Item -ItemType Directory -Force $auto | Out-Null
+  try {
+    if (-not $r.app_version) { throw 'the app''s version is not in its log (==== Start)' }
+    $settings = Join-Path $env:APPDATA 'BlackListDetect\settings.json'
+    if (Test-Path $settings) { Copy-Item $settings 'C:\ProgramData\i5settings-before.json' -Force }
+    $agreed = @{ disclaimer_accepted = $true; env_checked = $r.app_version; welcomed = $true } | ConvertTo-Json
+    [IO.File]::WriteAllText($settings, $agreed)  # without a BOM
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }
+    Set-ItemProperty $run -Name BlackListDetect -Value "`"C:\i5old\$($launcher.Name)`" --background"
+    $wanted = "`"$($launcher.FullName)`" --background"
+    Start-Process $launcher.FullName -ArgumentList '--background' -WorkingDirectory $root
+    for ($i = 0; $i -lt 60 -and (Get-ItemProperty $run).BlackListDetect -ne $wanted; $i++) { Start-Sleep 1 }
+    $entry = (Get-ItemProperty $run).BlackListDetect
+    $word = if ($entry -eq $wanted) { 'PASS' } else { 'FAIL' }
+    $line = "$word the app writes its own 开机启动 entry: wanted $wanted, after $i s it is $entry"
+    Set-ItemProperty $run -Name BlackListDetect -Value $wanted  # the sign-in is tried either way
+    Start-Sleep 3
+  } catch { $line = "FAIL 开机启动 could not be set up: $_ at $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')" }
+  [IO.File]::WriteAllText((Join-Path $auto 'stdout.txt'), "$line`n")
   Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root) } | Stop-Process -Force -ErrorAction SilentlyContinue
   Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name LogPixels -Value 144 -Type DWord
   Set-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Win8DpiScaling -Value 1 -Type DWord
