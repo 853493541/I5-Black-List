@@ -1,5 +1,6 @@
 //! How a paste is cut into blocks and pieces: blocks under a heading, table rows, and names with their （原因）.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -20,6 +21,7 @@ macro_rules! regex {
 // The third choice, a bare number and spaces, counts only with something after it: list_mark checks that.
 regex!(LIST_MARK, r"^\s*(?:\d{1,3}\s*[.、．)）:：]\s*|[①-⑳]\s*[.、．)）:：]?\s*|(\d{1,3}\s+)|[-•·*●▪]\s*)");
 regex!(STAMP, r"\d{4}\s*[/.\-年]\s*\d{1,2}\s*[/.\-月]\s*\d{1,2}日?|\d{1,2}:\d{2}(?::\d{2})?");
+regex!(CLOCK, r"\d{1,2}:\d{2}");
 regex!(NAME_SPLIT, r"[，,、；;/|\s]+");
 regex!(NAME_NOTE, r"^\s*([^:：\-—－~～\s，,、；;/|]+)\s*[:：\-—－~～]+\s*(.+)$");
 regex!(OTHER, r"^其他[:：]?");
@@ -96,6 +98,37 @@ fn tags_only(text: &str, catalog: &[String]) -> Option<Vec<String>> {
     Some(unique)
 }
 
+/// Whether a cell is a table's heading: 名字, 原因 and the like.
+pub fn is_heading(cell: &str) -> bool {
+    HEADER_CELLS.contains(&cell.to_lowercase().as_str())
+}
+
+/// Whether a line is a chat copy's own: who wrote the message under it, and when (小明 2026/10/12 20:13:45).
+fn is_chat_header(line: &str) -> bool {
+    let writer = STAMP.replace_all(line, " ");
+    CLOCK.is_match(line) && !writer.contains([OPEN, CLOSE, ':', '：']) && split_names(&writer).len() == 1
+}
+
+/// 名字 原因 as 名字（原因）, for a line that starts with @ or is a message in a chat copy, where the words after the name
+/// are about that player. None when they are not: another @, a 标签 (read_plain knows those), or, without an @, more
+/// than two words.
+fn name_then_reason(line: &str, at: bool, catalog: &[String]) -> Option<String> {
+    if line.contains([OPEN, CLOSE, '@']) {
+        return None;
+    }
+    let kept = keep_latin_spaces(line.trim());
+    let (name, reason) = kept.split_once(char::is_whitespace)?;
+    let reason = reason.trim();
+    let second = reason.split_whitespace().next()?;
+    if split_names(name).len() != 1 || NAME_NOTE.is_match(&kept) || REASON_LABEL.is_match(&kept) {
+        return None;
+    }
+    if catalog.iter().any(|tag| second.contains(tag.as_str())) || (!at && second.len() != reason.len()) {
+        return None;
+    }
+    Some(format!("{name}{OPEN}{reason}{CLOSE}").replace(KEEP_SPACE, " "))
+}
+
 /// A spreadsheet or Markdown row as 名字：原因; "" for a header or rule row; None if not a row.
 fn table_row(line: &str) -> Option<String> {
     if !line.contains('\t') && !line.trim().starts_with('|') {
@@ -105,7 +138,7 @@ fn table_row(line: &str) -> Option<String> {
     if cells.is_empty() || cells.iter().all(|c| RULE_CELL.is_match(c)) {
         return Some(String::new());
     }
-    if cells.iter().all(|c| HEADER_CELLS.contains(&c.to_lowercase().as_str())) {
+    if cells.iter().all(|c| is_heading(c)) {
         return Some(String::new());
     }
     Some(if cells.len() == 1 { cells[0].to_string() } else { format!("{}：{}", cells[0], cells[1..].join("，")) })
@@ -127,6 +160,7 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
     let mut lines: Vec<String> = Vec::new();
     let mut heading: Vec<String> = Vec::new();
     let mut pending = String::new();
+    let mut in_chat = false;
     let close = |blocks: &mut Vec<(String, Vec<String>)>, lines: &mut Vec<String>, heading: &[String]| {
         if !lines.is_empty() {
             blocks.push((lines.join("\n"), heading.to_vec()));
@@ -135,8 +169,13 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
     };
     let translated = brackets(text);
     for raw in splitlines(&translated) {
+        in_chat |= is_chat_header(raw);
         let undecorated = DECOR.replace(raw, "");
         let mut line = list_mark(&undecorated).trim().to_string();
+        let mut at = raw[..raw.len() - undecorated.len()].contains('@');
+        if let Some(name) = line.strip_prefix('@') {
+            (at, line) = (true, name.trim_start().to_string());
+        }
         if let Some(row) = table_row(&line) {
             line = row;
         }
@@ -180,6 +219,9 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
                 }
             }
         }
+        if at || (in_chat && !is_chat_header(raw)) {
+            line = name_then_reason(&line, at, catalog).unwrap_or(line);
+        }
         // 名字 原因：说明 is 名字：说明. Inside brackets the label is dropped where the 原因 is read.
         if !line.contains(OPEN) {
             if let Some(found) = REASON_LABEL.find(&line) {
@@ -198,6 +240,22 @@ pub fn sections(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>)> {
     blocks
 }
 
+/// Where each （ of a line is closed, brackets inside it counted: both as the bytes from there to the line's end, which stay
+/// the same as the line is read from the left.
+fn closings(line: &str) -> HashMap<usize, usize> {
+    let (mut open, mut closed) = (Vec::new(), HashMap::new());
+    for (at, ch) in line.char_indices() {
+        if ch == OPEN {
+            open.push(line.len() - at);
+        } else if ch == CLOSE {
+            if let Some(opening) = open.pop() {
+                closed.insert(opening, line.len() - at);
+            }
+        }
+    }
+    closed
+}
+
 /// (names, 原因 or None, from a chat header line) in the order the paste has them.
 pub fn pieces(text: &str) -> Vec<(String, Option<String>, bool)> {
     let translated = brackets(text);
@@ -205,27 +263,29 @@ pub fn pieces(text: &str) -> Vec<(String, Option<String>, bool)> {
     let mut pieces: Vec<(String, Option<String>, bool)> = Vec::new();
     let mut index = 0;
     while index < lines.len() {
-        let mut rest = list_mark(lines[index]).to_string();
-        let header = STAMP.is_match(&rest);
-        if header {
-            rest = STAMP.replace_all(&rest, " ").into_owned();
-        }
+        let line = list_mark(lines[index]);
+        let header = STAMP.is_match(line);
+        let line = if header { STAMP.replace_all(line, " ") } else { line.into() };
+        let mut rest: &str = &line;
+        let mut closed = closings(rest);
         index += 1;
         while !rest.trim().is_empty() {
             let Some(opening) = rest.find(OPEN) else {
-                pieces.push((rest.clone(), None, header));
+                pieces.push((rest.to_string(), None, header));
                 break;
             };
             let names = rest[..opening].to_string();
             let after_open = opening + OPEN.len_utf8();
             let mut note;
-            if let Some(closing) = rest[after_open..].find(CLOSE).map(|at| at + after_open) {
+            // One never closed ends at the first ） there is.
+            let own = closed.get(&(rest.len() - opening)).map(|left| rest.len() - left);
+            if let Some(closing) = own.or_else(|| rest[after_open..].find(CLOSE).map(|at| at + after_open)) {
                 note = rest[after_open..closing].to_string();
                 let tail = rest[closing + CLOSE.len_utf8()..].trim_start_matches(['，', ',', '、', '；', ';', ' ']);
-                rest = list_mark(tail).to_string();
+                rest = list_mark(tail);
             } else {
                 note = rest[after_open..].to_string();
-                rest = String::new();
+                rest = "";
                 // Look ahead for the ） that closes it.
                 let mut ahead = index;
                 while ahead < lines.len() && !lines[ahead].contains(OPEN) && !lines[ahead].contains(CLOSE) {
@@ -236,7 +296,8 @@ pub fn pieces(text: &str) -> Vec<(String, Option<String>, bool)> {
                     if line.find(OPEN).is_none_or(|open_at| close_at < open_at) {
                         note += &lines[index..ahead].concat();
                         note += &line[..close_at];
-                        rest = line[close_at + CLOSE.len_utf8()..].to_string();
+                        rest = &line[close_at + CLOSE.len_utf8()..];
+                        closed = closings(rest);
                         index = ahead + 1;
                     }
                 }

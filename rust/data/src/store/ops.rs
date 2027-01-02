@@ -3,7 +3,7 @@
 use super::scans::{self, Recorded, Seat};
 use super::settings::{Settings, MAX_CUSTOM_TAGS};
 use super::sounds::Scenes;
-use super::text::{clean_nickname, clean_stored_name, clean_tag, coerce_tags, fold, kept_name, kept_note, merge_reason, order_tags, tags_and_reason};
+use super::text::{clean_nickname, clean_stored_name, clean_tag, coerce_tags, fold, kept_name, kept_note, merge_reason, order_tags, same_person, tags_and_reason};
 use super::text::{MAX_NAME, TAGS};
 use super::unsaved::{retry, File, RETRY};
 use super::{files, Combo, Entry, Like, Store};
@@ -159,9 +159,12 @@ impl Store {
     }
 
     /// Add each (name, tags, reason, None); fold each (name, tags, reason, Some(index)) into that entry: (added, merged).
+    /// Two rows can be one entry's fuller name, 心动小鹿小王 and 心动小鹿大王 for 心动小鹿: the first gets the entry, the
+    /// other is a player of its own.
     pub fn import_rows(&mut self, rows: &[(String, Vec<String>, String, Option<usize>)]) -> io::Result<(usize, usize)> {
         let stamp = self.clock.utc_stamp();
-        let mut taken: Vec<String> = self.entries.iter().map(|e| fold(&e.name)).collect();
+        let mut taken: HashSet<String> = self.entries.iter().map(|e| fold(&e.name)).collect();
+        let mut renamed: HashSet<usize> = HashSet::new();
         let (mut added, mut merged) = (0, 0);
         for (name, tags, reason, target) in rows {
             let cleaned = kept_name(name);
@@ -171,7 +174,8 @@ impl Store {
             }
             let (chosen, detail) = coerce_tags(tags, reason);
             let chosen = self.remember_tags(&chosen)?;
-            if let Some(target) = target.filter(|t| *t < self.entries.len()) {
+            let still_them = |t: &usize| !renamed.contains(t) || same_person(&key, &fold(&self.entries[*t].name));
+            if let Some(target) = target.filter(|t| *t < self.entries.len()).filter(still_them) {
                 let entry = self.entries[target].clone();
                 let old = fold(&entry.name);
                 let fuller = key.chars().count() > old.chars().count() && key.starts_with(&old) && !taken.contains(&key);
@@ -184,14 +188,16 @@ impl Store {
                     tags: order_tags(&dedup(all), &self.tag_catalog()),
                     added_at: entry.added_at,
                 };
-                taken.push(key);
+                if fuller {
+                    renamed.insert(target);
+                }
+                taken.insert(key);
                 merged += 1;
                 continue;
             }
-            if taken.contains(&key) {
+            if !taken.insert(key) {
                 continue;
             }
-            taken.push(key);
             self.entries.push(Entry { name: cleaned, reason: detail, tags: chosen, added_at: stamp.clone() });
             added += 1;
         }

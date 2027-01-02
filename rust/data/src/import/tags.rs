@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 pub use common::limits::{MAX_NAME, MAX_NOTE, MAX_TAG, OLD_SHARE_MARKS, SHARE_MARK, TAGS};
+use common::text::drop_space;
 use super::text::{clean_stored_name, fold, head, splitlines};
 
 const REASON_MARK: &str = "原因：";
@@ -37,9 +38,8 @@ pub fn is_shared(text: &str) -> bool {
     })
 }
 
-static COMMA: LazyLock<Regex> = LazyLock::new(|| Regex::new("[,，]").unwrap());
-
-/// The players of a 分享 paste, as (name, 标签, 原因), each once: every part before 原因： is a 标签.
+/// The players of a 分享 paste, as (name, 标签, 原因), each once: every part before 原因： is a 标签, and everything after it
+/// is the 原因 as written, its commas too.
 pub fn parse_shared(text: &str) -> Vec<(String, Vec<String>, String)> {
     let mut rows = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -48,38 +48,50 @@ pub fn parse_shared(text: &str) -> Vec<(String, Vec<String>, String)> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let parts: Vec<&str> = COMMA.split(line).map(str::trim).collect();
-        let name = head(&clean_stored_name(parts[0]), MAX_NAME).to_string();
+        let (first, mut left) = cut_at_comma(line);
+        let name = head(&clean_stored_name(first), MAX_NAME).to_string();
         let key = fold(&name);
         if key.is_empty() || !seen.insert(key) {
             continue;
         }
         let mut tags: Vec<String> = Vec::new();
-        let mut reason = String::new();
-        for (index, part) in parts.iter().enumerate().skip(1) {
-            if let Some(after) = part.strip_prefix(REASON_MARK) {
-                let mut joined = vec![after];
-                joined.extend(&parts[index + 1..]);
-                reason = joined.join("，").trim().to_string();
+        let mut reason = "";
+        while let Some(rest) = left {
+            if let Some(after) = rest.trim_start().strip_prefix(REASON_MARK) {
+                reason = after.trim();
                 break;
             }
+            let (part, next) = cut_at_comma(rest);
+            left = next;
             let tag = clean_tag(part);
             if !tag.is_empty() && !tags.contains(&tag) {
                 tags.push(tag);
             }
         }
-        rows.push((name, tags, head(&reason, MAX_NOTE).to_string()));
+        rows.push((name, tags, head(reason, MAX_NOTE).to_string()));
     }
     rows
+}
+
+/// The text up to its first comma, and the text after it.
+fn cut_at_comma(text: &str) -> (&str, Option<&str>) {
+    text.split_once([',', '，']).map_or((text, None), |(part, rest)| (part, Some(rest)))
+}
+
+/// A 原因 as two are compared: without its spaces and line breaks, and with one kind of comma. 分享 puts a 原因 on one
+/// line, so its own text is the same 原因.
+fn compared(reason: &str) -> String {
+    drop_space(reason).replace('，', ",")
 }
 
 /// Two 原因 as one, none said twice.
 pub fn merge_reason(old: &str, new: &str) -> String {
     let (old, new) = (old.trim(), new.trim());
-    if new.is_empty() || old.contains(new) {
+    let (had, more) = (compared(old), compared(new));
+    if had.contains(&more) {
         return old.to_string();
     }
-    if old.is_empty() || new.contains(old) {
+    if more.contains(&had) {
         return head(new, MAX_NOTE).to_string();
     }
     head(&format!("{old}；{new}"), MAX_NOTE).to_string()

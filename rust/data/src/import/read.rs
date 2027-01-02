@@ -1,10 +1,12 @@
 //! Reading a paste: every person in it, and what importing each one does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Bound;
 
+use super::csv;
 use super::model::Entry;
 use super::paste::{
-    pieces, sections, split_names, width_halves, JOINED_NAMES, KEEP_SPACE, NAME_MAX, NAME_NOTE,
+    is_heading, list_mark, pieces, sections, split_names, width_halves, JOINED_NAMES, KEEP_SPACE, NAME_MAX, NAME_NOTE,
     OPEN, OTHER, REASON_LABEL, REASON_WORDS, TITLE,
 };
 use super::tags::{is_shared, merge_reason, order_tags, parse_shared, tags_and_reason, MAX_NAME, MAX_NOTE};
@@ -127,10 +129,53 @@ fn mostly_pairs(lines: &[&str], catalog: &[String]) -> bool {
     two.len() >= 2 && tagged * 2 >= two.len()
 }
 
+/// Whether this is 导出数据's file pasted in: it holds both lists, and is not read here.
+pub fn is_export(text: &str) -> bool {
+    text.contains(crate::export::FORMAT)
+}
+
+/// The players of a .csv table, its heading row first: the 名字 column, and the others as 标签 and 原因.
+fn read_table(rows: &[Vec<String>], catalog: &[String]) -> Vec<Person> {
+    let headings: Vec<String> = rows[0].iter().map(|cell| cell.to_lowercase()).collect();
+    let about_name = |heading: &String| !["原因", "理由", "备注", "说明", "标签", "时间", "序号", "编号"].contains(&heading.as_str());
+    let name_at = headings.iter().position(about_name).unwrap_or(0);
+    let is_number = |at: usize| headings.get(at).is_some_and(|heading| heading == "序号" || heading == "编号");
+    let mut people = Vec::new();
+    for row in &rows[1..] {
+        if row.iter().all(|cell| is_heading(cell)) {
+            continue;
+        }
+        // A row typed with the other kind of comma.
+        let retyped: Vec<String>;
+        let row = if row.len() == 1 {
+            retyped = row[0].splitn(headings.len(), [',', '，']).map(|cell| cell.trim().to_string()).collect();
+            &retyped
+        } else {
+            row
+        };
+        let about: Vec<&str> = (row.iter().enumerate())
+            .filter(|&(at, cell)| at != name_at && !is_number(at) && !cell.is_empty())
+            .map(|(_, cell)| cell.as_str())
+            .collect();
+        let (tags, reason) = tags_and_reason(&about.join("，"), catalog);
+        for name in split_names(row.get(name_at).map_or("", |cell| list_mark(cell))) {
+            let name = clean(&name);
+            if !name.is_empty() {
+                people.push((name, tags.clone(), reason.clone()));
+            }
+        }
+    }
+    people
+}
+
 /// (name, 标签, 原因, from a chat header line) for every person, in the paste's order.
 fn read(text: &str, catalog: &[String]) -> Vec<(String, Vec<String>, String, bool)> {
-    if is_shared(text) {
-        return parse_shared(text).into_iter().map(|(name, tags, reason)| (name, tags, reason, false)).collect();
+    if is_export(text) {
+        return Vec::new();
+    }
+    let listed = if is_shared(text) { Some(parse_shared(text)) } else { csv::rows(text).map(|rows| read_table(&rows, catalog)) };
+    if let Some(listed) = listed {
+        return listed.into_iter().map(|(name, tags, reason)| (name, tags, reason, false)).collect();
     }
     let mut people = Vec::new();
     let blocks = sections(text, catalog);
@@ -171,18 +216,17 @@ pub fn read_paste(text: &str, catalog: &[String]) -> Vec<Person> {
     read(text, catalog).into_iter().map(|(name, tags, reason, _)| (name, tags, reason)).collect()
 }
 
-/// The entry this name is: the same comparison form, else one of 4 or more that starts the other (the game cut it).
-/// `keys` are the entries' comparison forms, worked out once for the whole paste: a list of thousands would fold
-/// every name again for every row.
-fn find(key: &str, keys: &[String]) -> i64 {
-    if let Some(index) = keys.iter().position(|other| other == key) {
+/// The entry this name is: the same comparison form, else one of 4 or more that starts the other (the game cut it); the
+/// first on the list when several are. `keys` are the entries' comparison forms in order, each with its place on the
+/// list, worked out once for the whole paste: a search of a list of thousands for every row took seconds.
+fn find(key: &str, keys: &BTreeMap<String, usize>) -> i64 {
+    if let Some(&index) = keys.get(key) {
         return index as i64;
     }
-    let long_enough = |name: &str| name.chars().count() >= SAME_PREFIX;
-    let cut = |other: &String| {
-        (other.starts_with(key) && long_enough(key)) || (key.starts_with(other.as_str()) && long_enough(other))
-    };
-    keys.iter().position(cut).map_or(-1, |index| index as i64)
+    let cuts = key.char_indices().skip(SAME_PREFIX).filter_map(|(end, _)| keys.get(&key[..end]));
+    let fuller = keys.range::<str, _>((Bound::Included(key), Bound::Unbounded)).take_while(|(other, _)| other.starts_with(key)).map(|(_, index)| index);
+    let long_enough = key.chars().count() >= SAME_PREFIX;
+    cuts.chain(fuller.filter(|_| long_enough)).min().map_or(-1, |&index| index as i64)
 }
 
 fn adds_to(row: &ImportRow, entry: &Entry) -> bool {
@@ -222,7 +266,10 @@ pub fn plan_import(text: &str, entries: &[Entry], catalog: &[String], elsewhere:
             headers.insert(key);
         }
     }
-    let keys: Vec<String> = entries.iter().map(|entry| fold(&entry.name)).collect();
+    let mut keys: BTreeMap<String, usize> = BTreeMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        keys.entry(fold(&entry.name)).or_insert(index);
+    }
     let others: HashSet<String> = elsewhere.iter().map(|other| fold(&other.name)).collect();
     for row in &mut rows {
         let key = fold(&row.name);

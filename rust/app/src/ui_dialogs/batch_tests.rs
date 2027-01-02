@@ -111,6 +111,18 @@ fn text_brings_the_table_and_clearing_it_brings_the_empty_look_back() {
 }
 
 #[test]
+fn an_export_file_pasted_in_is_named_and_gives_nobody() {
+    let (opened, _bus, dir) = open();
+    let ui = ui(&opened);
+    let store = Store::open(Some(dir.path().to_path_buf()), data::store::Clock::default());
+    edit(ui, &data::export::FullExport::from_store(&store, "v2.0.0", "2026-12-30T12:00:00+08:00").to_json());
+    assert_eq!((ui.get_rows().row_count(), ui.get_count()), (0, 0));
+    assert_eq!(ui.get_error(), "这是导出的数据文件，不能在这里导入");
+    edit(ui, "路过的猫");
+    assert_eq!((ui.get_count(), ui.get_error().as_str()), (1, ""));
+}
+
+#[test]
 fn each_kind_is_counted_and_the_ones_with_nobody_are_left_out() {
     let (opened, _bus, _dir) = open();
     let ui = ui(&opened);
