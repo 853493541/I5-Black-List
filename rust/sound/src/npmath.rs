@@ -56,19 +56,19 @@ pub fn interp(x: f64, xp: &[f64], fp: &[f64]) -> f64 {
 }
 
 /// np.interp where xp is 0, 1, 2, ... (fp's index): no search needed.
-pub fn interp_unit(x: f64, fp: &[f64]) -> f64 {
-    let last = fp.len() - 1;
+pub fn interp_unit<T: Copy + Into<f64>>(x: f64, fp: &[T]) -> f64 {
+    let (last, at) = (fp.len() - 1, |j: usize| fp[j].into());
     if x <= 0.0 {
-        return fp[0];
+        return at(0);
     }
     if x >= last as f64 {
-        return fp[last];
+        return at(last);
     }
     let j = x.floor() as usize;
     if j as f64 == x {
-        return fp[j];
+        return at(j);
     }
-    (fp[j + 1] - fp[j]) * (x - j as f64) + fp[j]
+    (at(j + 1) - at(j)) * (x - j as f64) + at(j)
 }
 
 /// np.linspace(start, stop, num, endpoint).

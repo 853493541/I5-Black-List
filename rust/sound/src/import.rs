@@ -85,23 +85,23 @@ pub fn decode(source: &Path) -> Result<Decoded, ImportError> {
 
 /// An integer PCM WAV, 8 to 32 bits, any rate and channels.
 fn read_wav(source: &Path) -> Result<(Vec<i16>, bool), WavError> {
-    let pcm = wav::read(source, None)?;
-    if pcm.width > 4 || pcm.channels < 1 || pcm.rate < 1000 {
-        return Err(WavError::Format(format!("{}-bit, {} channels at {} Hz", pcm.width * 8, pcm.channels, pcm.rate)));
+    let mut mono = Vec::new();
+    let head = wav::read_blocks(source, Some(MAX_DECODE_S), |head, block| {
+        let floats: Vec<f32> = block
+            .iter()
+            .map(|&v| match head.width {
+                1 | 2 => v as f32 / if head.width == 1 { 128.0 } else { 32768.0 },
+                3 => v as f32 / (1 << 23) as f32,
+                _ => (f64::from(v) / f64::from(1u32 << 31)) as f32,
+            })
+            .collect();
+        mono.extend(to_mono(&floats, usize::from(head.channels)));
+    })?;
+    if head.width > 4 || head.channels < 1 || head.rate < 1000 {
+        return Err(WavError::Format(format!("{}-bit, {} channels at {} Hz", head.width * 8, head.channels, head.rate)));
     }
-    let wanted = pcm.frames.min(u64::from(MAX_DECODE_S) * u64::from(pcm.rate));
-    let nch = usize::from(pcm.channels);
-    let keep = (wanted as usize * nch).min(pcm.samples.len());
-    let floats: Vec<f32> = pcm.samples[..keep]
-        .iter()
-        .map(|&v| match pcm.width {
-            1 | 2 => v as f32 / if pcm.width == 1 { 128.0 } else { 32768.0 },
-            3 => v as f32 / (1 << 23) as f32,
-            _ => (f64::from(v) / f64::from(1u32 << 31)) as f32,
-        })
-        .collect();
-    let mono = to_mono(&floats, nch);
-    Ok((resample(&mono, pcm.rate), pcm.frames > wanted))
+    let wanted = u64::from(MAX_DECODE_S) * u64::from(head.rate);
+    Ok((resample(&mono, head.rate), head.frames > wanted))
 }
 
 /// Interleaved float samples, the channels mixed into one, as int16.
@@ -125,6 +125,5 @@ pub fn resample(samples: &[i16], rate: u32) -> Vec<i16> {
     }
     let count = (samples.len() as f64 * f64::from(RATE) / f64::from(rate)) as usize;
     let ratio = f64::from(rate) / f64::from(RATE);
-    let fp: Vec<f64> = samples.iter().map(|&s| f64::from(s)).collect();
-    (0..count).map(|i| crate::npmath::to_i16(interp_unit(i as f64 * ratio, &fp))).collect()
+    (0..count).map(|i| crate::npmath::to_i16(interp_unit(i as f64 * ratio, samples))).collect()
 }

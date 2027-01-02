@@ -17,7 +17,12 @@ use crate::import::{resample, to_mono, MAX_DECODE_S, RATE};
 const AAC_PRIMING: usize = 1024;
 
 /// The sound of source, mono 16-bit at RATE, and whether it was cut at MAX_DECODE_S; None when it cannot be read.
+/// symphonia panics on some damaged files (a webm half downloaded, a WAV at 0 Hz): those cannot be read either.
 pub fn read_any(source: &Path, kind: &str) -> Option<(Vec<i16>, bool)> {
+    std::panic::catch_unwind(|| read(source, kind)).ok().flatten()
+}
+
+fn read(source: &Path, kind: &str) -> Option<(Vec<i16>, bool)> {
     let file = File::open(source).ok()?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -66,6 +71,8 @@ pub fn read_any(source: &Path, kind: &str) -> Option<(Vec<i16>, bool)> {
     if rate == 0 {
         return None;
     }
+    // The last packet may run far past it at a rate of a few Hz, which would become gigabytes at RATE.
+    mono.truncate((u64::from(MAX_DECODE_S) * u64::from(rate)) as usize);
     let mut samples = resample(&mono, rate);
     let most = (MAX_DECODE_S * RATE) as usize;
     if samples.len() >= most {

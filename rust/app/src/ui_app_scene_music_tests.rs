@@ -339,6 +339,36 @@ fn the_window_goes_on_while_a_file_is_read() {
     assert_eq!(store.borrow().scene_songs("ice").len(), 2);
 }
 
+/// A video half downloaded makes the decoder panic: said in red under the 配乐, and not as 出了点问题 in the pill too.
+#[test]
+fn a_damaged_video_is_refused_and_the_next_file_comes_in() {
+    use app::wiring::uncaught;
+    let (ui, store) = opened();
+    let files = tempfile::tempdir().unwrap();
+    step(&ui, UiEvent::Scenes(S::Show("ice".into())));
+    // As the app's own panic hook (main.rs log_panics), for the thread that reads alone: other tests run beside this.
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() == Some("upload") {
+            uncaught::note();
+        }
+        before(info);
+    }));
+    let cut = files.path().join("视频.webm");
+    std::fs::write(&cut, &include_bytes!("../../sound/tests/fixtures/tone.webm")[..3775]).unwrap();
+    uncaught::take();
+    ui.read_soon("ice", cut);
+    wait_read(&ui);
+    assert!(!uncaught::take(), "answered here, not 出了点问题 in the pill");
+    assert_eq!(*ui.sound.note.borrow(), ("这个视频里没有能放的声音".to_string(), true, "ice".to_string()));
+    assert_eq!(scene_note(&ui), "这个视频里没有能放的声音");
+    assert!(store.borrow().scene_songs("ice").is_empty());
+
+    ui.read_soon("ice", upload_file(files.path(), 3.0));
+    wait_read(&ui);
+    assert_eq!((store.borrow().scene_songs("ice").len(), scene_note(&ui)), (1, String::new()));
+}
+
 fn scene_note(ui: &MainUi) -> String {
     let current = ui.current.borrow();
     current.as_ref().and_then(|o| o.dialog::<SceneManagerDialog>()).map(|d| d.get_sound_note().to_string()).unwrap()
