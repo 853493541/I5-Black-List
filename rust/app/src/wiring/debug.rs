@@ -1,7 +1,7 @@
 //! 调试截图: with settings.save_debug_frames on, each check's capture is kept as
 //! <data folder>\debug\<YYYYmmdd-HHMMSS>.png, and only the newest 30 stay.
 
-use super::stubs::CheckError;
+use super::stubs::{CheckError, CheckResult, Rect};
 use super::worker::Screen;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -58,11 +58,22 @@ impl<S: Screen> Screen for DebugCapture<S> {
     fn top_band(&mut self) -> Result<Frame, CheckError> {
         self.inner.top_band()
     }
-    fn game_band(&mut self, game: super::stubs::Rect) -> Result<Frame, CheckError> {
+    fn game_band(&mut self, game: Rect) -> Result<Frame, CheckError> {
         self.inner.game_band(game)
     }
     fn black(&mut self, picture: &Frame, band: bool) -> bool {
         self.inner.black(picture, band)
+    }
+    /// Where the game's window is, asked of Windows: left to the trait's own answer (none), every mark, scene and
+    /// 直播画面 went by the lobby's estimate, some 15 pixels off a game in a window.
+    fn window_order(&mut self) -> Vec<isize> {
+        self.inner.window_order()
+    }
+    fn game_area(&mut self, result: &CheckResult, order: &[isize]) -> Option<Rect> {
+        self.inner.game_area(result, order)
+    }
+    fn window_frame(&mut self, result: &CheckResult, order: &[isize]) -> Option<Rect> {
+        self.inner.window_frame(result, order)
     }
 }
 
@@ -79,6 +90,36 @@ mod tests {
         fn top_band(&mut self) -> Result<Frame, CheckError> {
             Ok(Frame { width: 1, height: 1, rgb: vec![0; 3] })
         }
+        fn game_band(&mut self, game: Rect) -> Result<Frame, CheckError> {
+            Ok(Frame { width: game.w as usize, height: 1, rgb: Vec::new() })
+        }
+        fn black(&mut self, _picture: &Frame, band: bool) -> bool {
+            band
+        }
+        fn window_order(&mut self) -> Vec<isize> {
+            vec![7, 9]
+        }
+        fn game_area(&mut self, _result: &CheckResult, order: &[isize]) -> Option<Rect> {
+            (order == [7, 9]).then_some(GAME)
+        }
+        fn window_frame(&mut self, _result: &CheckResult, order: &[isize]) -> Option<Rect> {
+            (order == [7, 9]).then_some(WINDOW)
+        }
+    }
+
+    const GAME: Rect = Rect { x: 171, y: 106, w: 1600, h: 900 };
+    const WINDOW: Rect = Rect { x: 171, y: 60, w: 1638, h: 946 };
+
+    #[test]
+    fn a_check_through_it_knows_the_games_window() {
+        let root = tempfile::tempdir().unwrap();
+        let mut screen = DebugCapture { inner: Fake, dir: root.path().join("debug"), on: Arc::new(AtomicBool::new(false)) };
+        let order = screen.window_order();
+        assert_eq!(screen.game_area(&CheckResult::default(), &order), Some(GAME));
+        assert_eq!(screen.window_frame(&CheckResult::default(), &order), Some(WINDOW));
+        let picture = screen.game_band(GAME).unwrap();
+        assert_eq!(picture.width, 1600);
+        assert!(screen.black(&picture, true) && !screen.black(&picture, false));
     }
 
     fn pngs(dir: &Path) -> Vec<String> {

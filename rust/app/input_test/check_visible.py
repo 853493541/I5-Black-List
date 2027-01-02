@@ -211,6 +211,25 @@ def normal(exe: Path, work: Path, old_dir: Path, lobby: Lobby, notepad: subproce
         app.stop()
 
 
+def holders(path: Path) -> list[str]:
+    """The programs that have `path` open, as Windows' Restart Manager names them."""
+    class App(ctypes.Structure):
+        _fields_ = [("pid", wintypes.DWORD), ("started", wintypes.FILETIME), ("name", ctypes.c_wchar * 256),
+                    ("service", ctypes.c_wchar * 64), ("kind", ctypes.c_int), ("status", wintypes.ULONG),
+                    ("session", wintypes.DWORD), ("restartable", wintypes.BOOL)]
+
+    manager, session, key = ctypes.WinDLL("rstrtmgr"), wintypes.DWORD(), ctypes.create_unicode_buffer(33)
+    if manager.RmStartSession(ctypes.byref(session), 0, key):
+        return ["Restart Manager did not start"]
+    try:
+        manager.RmRegisterResources(session, 1, (wintypes.LPCWSTR * 1)(str(path)), 0, None, 0, None)
+        needed, count, apps, reason = wintypes.UINT(), wintypes.UINT(32), (App * 32)(), wintypes.DWORD()
+        manager.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), apps, ctypes.byref(reason))
+        return [f"{app.name} ({app.pid}{', ' + app.service if app.service else ''})" for app in apps[:count.value]] or ["no one it knows of"]
+    finally:
+        manager.RmEndSession(session)
+
+
 def patiently(step, *args) -> None:  # noqa: ANN001, ANN002
     """`step(*args)` again for up to 30 s while Windows says the file is in use: the exe that loaded it has just been ended,
     and on Windows 10 Defender reads it a moment longer."""
@@ -221,6 +240,7 @@ def patiently(step, *args) -> None:  # noqa: ANN001, ANN002
             return
         except PermissionError:
             if time.time() > end:
+                print(f"  still in use after 30 s: {args[0] if args else ''}; held by {holders(Path(str(args[0]))) if args else '?'}")
                 raise
             time.sleep(0.5)
 

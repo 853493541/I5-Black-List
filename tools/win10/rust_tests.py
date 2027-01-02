@@ -51,8 +51,10 @@ def environment() -> dict[str, str]:
     data = tempfile.mkdtemp(prefix="i5-rust-tests-")
     # The screen in its own pixels, as the app sees it: the test programs do not ask, and at 150 % Windows would show
     # them a smaller, blurred copy of the desktop.
+    # One test at a time: Windows 10's own Direct3D for PCs without a graphics card can crash with several devices at once,
+    # as Linux's does (scene_feed.rs, one_at_a_time; win10-check 53249022139: 0xc0000005). The app makes one.
     return dict(os.environ, RUST_BACKTRACE="1", APPDATA=data, LOCALAPPDATA=data, BLACKLIST_DETECT_SILENT="1",
-                __COMPAT_LAYER="HighDpiAware")
+                RUST_TEST_THREADS="1", __COMPAT_LAYER="HighDpiAware")
 
 
 def judge(name: str, code: int | None, output: str) -> tuple[int, list[str], list[str]]:

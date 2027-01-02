@@ -66,10 +66,18 @@ fn played(gpu: &Gpu, key: &str, path: Path, area: [i32; 4]) -> Result<f64, Strin
         last = Some(frame);
         wait(60);
     }
-    wait(250);
-    let after = capture(area)?;
     let frame = last.ok_or("no frame")?;
     let expected = window.read_back_bgra(gpu, &frame).expect("the frame");
+    // Shown once the chip has drawn it: 流星雨 takes over 2 s a frame on a PC without a graphics card.
+    let end = Instant::now() + Duration::from_secs(15);
+    let mut after;
+    loop {
+        wait(250);
+        after = capture(area)?;
+        if Instant::now() > end || shown_share(&before, &after, &expected).is_none_or(|share| share >= SHOWN) {
+            break;
+        }
+    }
     save(&format!("{key}-{path:?}.png"), area, &after);
     window.hide();
     drop(window);

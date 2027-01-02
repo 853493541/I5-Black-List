@@ -43,6 +43,9 @@ PORT = 4466
 # Where the sample lobby, a crop, lies in a whole 1920x1080 frame: the app finds the game's frame from the lobby's own
 # marks, and with the crop just centred (check_visible's Lobby) that frame was bigger than the window OBS captures.
 WHOLE = (22, 28, 1755, 910)
+# How far the red may lie from where the streamer has it, in the output's pixels. At 24 this passed marks 13 pixels off,
+# the frame running through the button's words (win10-check 53249022139).
+APART = 8
 
 
 def whole_frame(width: int, height: int) -> Image.Image:
@@ -257,13 +260,13 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
                     canvas.paste(whole.crop((left, top, right, bottom)).resize(fitted.size, Image.BILINEAR), place)
                 own_count, own_box = added(*own)
                 away = max(abs(a - b) for a, b in zip(box, own_box, strict=True)) if box and own_box else None
-                if (count > 2000 and away is not None and away <= 24) or time.time() > end:
+                if (count > 2000 and away is not None and away <= APART) or time.time() > end:
                     break
                 root.pump(0.3)
             after.save(report / f"obs-{case}-2-marks.png")
             desk.resize((desk.width // 2, desk.height // 2)).save(report / f"obs-{case}-2-streamer.png")
             record(f"{case}: viewers see the red marks", count > 2000, f"{count} red pixels more than before, in {box}")
-            record(f"{case}: viewers see them where the streamer does", away is not None and away <= 24,
+            record(f"{case}: viewers see them where the streamer does", away is not None and away <= APART,
                    f"output {box}, the streamer's screen {own_box} ({own_count} pixels), furthest edge {away} px apart")
         # The lobby closes: a plain dark picture in the same window.
         label = next(iter(lobby.tk.winfo_children()))

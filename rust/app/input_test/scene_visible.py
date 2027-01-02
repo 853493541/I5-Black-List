@@ -285,8 +285,9 @@ def back_by(path: str, app, hwnd: int) -> str:
         title = cv.title(hwnd)
         bar = auto.PaneControl(ClassName="Shell_TrayWnd", searchDepth=1)
         button = bar.ButtonControl(searchDepth=8, Compare=lambda c, d: c.Name.startswith(title[:6]))
-        if not button.Exists(5):
-            return f"no taskbar button named like {title[:6]!r}"
+        if not button.Exists(20):
+            names = [c.Name for c, _ in auto.WalkControl(bar, maxDepth=8) if isinstance(c, auto.ButtonControl)]
+            return f"no taskbar button named like {title[:6]!r} in 20 s, there are {names}"
         x, y = button.GetClickablePoint()[:2]
         click(x, y)
         return f"clicked its taskbar button at ({x},{y})"
