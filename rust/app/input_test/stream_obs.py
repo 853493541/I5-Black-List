@@ -6,7 +6,7 @@ stream.py captures 直播画面 alone with the app's own code. Here OBS itself d
 account and no stream: a scene with the game's window at the bottom and 直播画面 above it, both 窗口捕获 (Windows Graphics
 Capture) fitted to a 1920x1080 canvas, asked for pictures of its output through obs-websocket.
   full      the sample lobby full-screen, 示例坏人 on 黑名单
-  windowed  the lobby in a window with a title bar (MuMu windowed), the same
+  windowed  the lobby in a window with a title bar (MuMu windowed), the same, 直播画面 minimised before the check
   guest     full-screen, 心动小鹿 a 嘉宾: the scene plays in the stream
 Each case asserts:
   offered        OBS lists 直播画面 and the game's window among the windows to capture
@@ -202,6 +202,11 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         record(f"{case}: before a check viewers see the game alone", differs(shown, before) < 0.02 and lit > 100_000,
                f"{differs(shown, before):.2%} of the output is not the game's picture; {lit} pixels lit; the game {alone.size}")
 
+        if windowed:
+            # As a click on its taskbar button or 显示桌面 leaves it: the check must bring 直播画面 back for the viewers.
+            user32.ShowWindow(mirror, 6)  # SW_MINIMIZE
+            root.pump(1.0)
+            record(f"{case}: 直播画面 minimised before the check", bool(user32.IsIconic(mirror)), "")
         desk_before = ImageGrab.grab(include_layered_windows=True)
         start_at = press(app, lobby, notepad)
         answer = app.wait(r"Check 1 shown: [^\n]*", 180, root, start_at)

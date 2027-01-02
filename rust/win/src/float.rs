@@ -167,6 +167,18 @@ pub fn to_bottom(hwnd: isize) -> bool {
     unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).is_ok() }
 }
 
+/// A minimised window shown again behind every other one, without taking the focus; true when it was minimised.
+pub fn back_behind(hwnd: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+    if !minimised(hwnd) {
+        return false;
+    }
+    // SAFETY: shows a window handle the caller owns.
+    let _ = unsafe { ShowWindow(HWND(hwnd as *mut core::ffi::c_void), SW_SHOWNOACTIVATE) };
+    to_bottom(hwnd);
+    true
+}
+
 /// 直播画面 on Windows 10, kept from the streamer's eyes while 直播姬 still captures it (Windows 10 keeps a capture up
 /// to date only for a window on a screen): `way` is "alpha" (one step above see-through), "cloak" (DWM's cloak) or
 /// "region" (an empty window region). True when Windows took it.
@@ -351,6 +363,44 @@ mod tests {
         assert!(!unsafe { IsIconic(hwnd) }.as_bool());
         // A window already up stays up.
         assert!(bring_back(hwnd.0 as isize));
+        let _ = unsafe { DestroyWindow(hwnd) };
+    }
+
+    /// 直播画面 minimised from its taskbar button: up again, without taking the front from the game.
+    #[test]
+    fn a_minimised_window_comes_back_behind_the_others() {
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SW_SHOWNOACTIVATE};
+        // SAFETY: a plain window of the system's STATIC class, made, shown and minimised here, destroyed below.
+        let hwnd = unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("behind"), WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None)
+        }
+        .expect("a window");
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        assert!(!back_behind(hwnd.0 as isize), "it was up");
+        let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+        assert!(back_behind(hwnd.0 as isize), "it was minimised");
+        assert!(!minimised(hwnd.0 as isize));
+        assert_ne!(unsafe { GetForegroundWindow() }, hwnd, "it took the front");
+        let _ = unsafe { DestroyWindow(hwnd) };
+    }
+
+    /// 直播画面's taskbar button taken away and given back, the window shown all along.
+    #[test]
+    fn a_taskbar_button_goes_and_comes_back() {
+        use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_SHOWNOACTIVATE};
+        // SAFETY: a plain window of the system's STATIC class, made and shown here, destroyed below.
+        let hwnd = unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("button"), WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None)
+        }
+        .expect("a window");
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        for button in [false, true, true] {
+            assert!(taskbar_button(hwnd.0 as isize, button), "the style did not hold: {button}");
+            // SAFETY: reads the window's style and state.
+            let never = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & WS_EX_NOACTIVATE.0 as isize != 0;
+            assert_eq!(never, !button);
+            assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
+        }
         let _ = unsafe { DestroyWindow(hwnd) };
     }
 

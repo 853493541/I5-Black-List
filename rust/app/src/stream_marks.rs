@@ -237,6 +237,15 @@ impl WithStream {
         }
     }
 
+    /// 直播画面 back when it was minimised (its taskbar button clicked, 显示桌面): Windows gives a capture no picture of a
+    /// minimised window, so viewers would see no mark from then on. Only when there is something to show them: 显示桌面
+    /// pressed twice brings the windows back as they were only while none of them came back by itself.
+    fn bring_back(&self) {
+        if self.window.as_ref().is_some_and(back_behind) {
+            self.log.info("直播画面: it was minimised; shown again behind every window.");
+        }
+    }
+
     /// Where 直播姬 has the game in its scene, so the marks land on the game in the stream; None for the fit 直播姬
     /// gives a new capture. A change goes to the log.
     fn follows(&mut self) -> Option<Follows> {
@@ -263,6 +272,7 @@ impl WithStream {
         let now = Instant::now();
         self.moving = (marked && overlay::layout::moves(&shown, overlay::Extras { checking: None, mine }, &self.look))
             .then_some(MovingMarks { game, result: shown, mine, since: now, drawn: now });
+        self.bring_back();
         // The game's whole window, what 直播姬's 窗口捕捉 shows.
         let area = MirrorRect::new(frame.x, frame.y, frame.w, frame.h);
         if self.area != Some(area) {
@@ -404,6 +414,9 @@ impl WithStream {
             if let Some(window) = self.window.as_ref() {
                 send_behind(window);
             }
+            if self.glow.is_some() || self.border.is_some() || !self.marks.is_empty() {
+                self.bring_back();
+            }
             let follows = self.follows();
             std::mem::replace(&mut self.follows, follows) != self.follows
         };
@@ -492,6 +505,20 @@ fn send_behind(window: &StreamMirrorWindow) {
 
 #[cfg(not(windows))]
 fn send_behind(_window: &StreamMirrorWindow) {}
+
+/// 直播画面 shown again behind every window where it is minimised; true when it was.
+#[cfg(windows)]
+fn back_behind(window: &StreamMirrorWindow) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = window.window().window_handle();
+    let Ok(RawWindowHandle::Win32(raw)) = handle.window_handle().map(|h| h.as_raw()) else { return false };
+    win::float::back_behind(raw.hwnd.get())
+}
+
+#[cfg(not(windows))]
+fn back_behind(_window: &StreamMirrorWindow) -> bool {
+    false
+}
 
 /// The 嘉宾 scene's frame as it is on the screen.
 fn border_from(shot: &SceneShot) -> Drawn {
