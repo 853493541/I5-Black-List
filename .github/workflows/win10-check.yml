@@ -174,9 +174,10 @@ jobs:
           mkdir -p shared/py/wheels shared/py/old-ort shared/repo/rust/app shared/repo/blacklist_detect shared/repo/tools/win10
           curl -sSfL -o shared/py/python-installer.exe https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe
           python3 -m pip download -q --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp \
-            -d shared/py/wheels uiautomation==2.0.20 pillow pefile
+            -d shared/py/wheels uiautomation==2.0.20 pillow pefile websocket-client
           python3 -m pip download -q --no-deps --only-binary=:all: --platform win_amd64 --python-version 3.11 --implementation cp \
             -d shared/py/old-ort onnxruntime==1.22.0
+          bash tools/win10/get_obs.sh shared/obs.zip
           cp -r rust/app/input_test shared/repo/rust/app/
           cp -r blacklist_detect/assets blacklist_detect/__init__.py shared/repo/blacklist_detect/
           cp tools/win10/rust_tests.py shared/repo/tools/win10/
@@ -247,7 +248,7 @@ jobs:
           echo; echo '--- pip'; cat shared/out/pip.txt || true
           { echo '### Setups'; echo '```'; cat shared/out/setups-result.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
           bad=0
-          for part in autostart setups drive marks stream scene visible frames rust; do
+          for part in autostart setups drive marks stream viewers scene visible frames rust; do
             echo "=== $part"; cat "shared/out/$part/stderr.txt" 2>/dev/null | tail -20; cat "shared/out/$part/stdout.txt" 2>/dev/null | tail -60
             cat "shared/out/$part/report.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
             if [ -f "shared/out/$part/failures.txt" ]; then cat "shared/out/$part/failures.txt"; grep -q '^FAIL' "shared/out/$part/failures.txt" && bad=1; else echo "no failures.txt for $part"; bad=1; fi
@@ -256,7 +257,7 @@ jobs:
           python3 - <<'PY' || bad=1
           import json, sys
           r = json.load(open("shared/out/setups-result.json", encoding="utf-8-sig"))
-          scripts = ("autostart", "win10_setups", "drive", "marks", "stream", "scene", "visible", "frames", "rust")
+          scripts = ("autostart", "win10_setups", "drive", "marks", "stream", "viewers", "scene", "visible", "frames", "rust")
           bad = [f"{name}: {r.get(name, 'did not run')}" for name in scripts if r.get(name) != "exit 0"]
           bad += [f"setups.ps1 stopped early: {r['error']}"] if "error" in r else []
           for words in bad:
@@ -265,7 +266,7 @@ jobs:
           PY
           # What viewers see (the captures of 直播画面), the export pictures and the desktop looks (the screen the moment the
           # game turns see-through), as base64 in the log, for sessions that can read the log but not the artifact.
-          for png in shared/out/stream/*-stream.png shared/out/drive/settings-help-export-data*.png shared/out/stream/desktop-*-bare.png; do
+          for png in shared/out/stream/*-stream.png shared/out/viewers/*.png shared/out/drive/settings-help-export-data*.png shared/out/stream/desktop-*-bare.png; do
             [ -f "$png" ] || continue
             echo "=== PNG-BASE64 $(basename "$png")"; base64 -w 0 "$png"; echo; echo "=== PNG-END"
           done

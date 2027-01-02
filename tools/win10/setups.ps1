@@ -185,7 +185,7 @@ try {
   $setup = Start-Process "$env:TEMP\python-installer.exe" -PassThru -ArgumentList '/quiet', 'InstallAllUsers=0', 'TargetDir=C:\i5py',
     'Include_launcher=0', 'Include_test=0', 'Include_doc=0', 'Shortcuts=0', 'PrependPath=0'
   if (-not $setup.WaitForExit(600000)) { $setup | Stop-Process -Force; throw 'the Python installer did not finish in 10 minutes' }
-  & $py -m pip install -q --no-index --find-links (Join-Path $share 'py\wheels') uiautomation==2.0.20 pillow pefile 2>&1 | Out-File (Join-Path $out 'pip.txt')
+  & $py -m pip install -q --no-index --find-links (Join-Path $share 'py\wheels') uiautomation==2.0.20 pillow pefile websocket-client 2>&1 | Out-File (Join-Path $out 'pip.txt')
   $r.python = (& $py --version 2>&1) -join ' '
   Copy-Item (Join-Path $share 'repo') 'C:\i5repo' -Recurse -Force
   New-Item -ItemType Directory -Force 'C:\i5a11y' | Out-Null
@@ -235,6 +235,8 @@ try {
   Copy-Item 'C:\i5repo\blacklist_detect\assets' (Join-Path $flat 'assets') -Recurse
   $r.marks = Run 'marks' $py @('-I', "$tests\marks.py", $flat, 'blacklist-detect', "`"$home150\marks`"", "`"$out\marks`"") 20
   $r.stream = Run 'stream' $py @('-I', "$tests\stream.py", $flat, 'blacklist-detect', "`"$home150\stream`"", "`"$out\stream`"") 15
+  # What viewers get, from a real OBS (portable, no account).
+  $r.viewers = Run 'viewers' $py @('-I', "$tests\stream_obs.py", $flat, 'blacklist-detect', (Join-Path $share 'obs.zip'), 'C:\i5obs', "`"$out\viewers`"") 15
   $r.scene = Run 'scene' $py @('-I', "$tests\scene_visible.py", $flat, 'blacklist-detect', "`"$home150\scene`"", "`"$out\scene`"") 15
   # No internet here: the older ONNX Runtime comes as a wheel from the host.
   Copy-Item (Join-Path $share 'py\old-ort') 'C:\i5old-ort' -Recurse -Force

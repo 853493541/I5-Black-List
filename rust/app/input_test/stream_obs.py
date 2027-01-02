@@ -207,6 +207,8 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         answer = app.wait(r"Check 1 shown: [^\n]*", 180, root, start_at)
         record(f"{case}: check 1 shown", answer is not None, answer.group(0) if answer else tail(app, start_at)[-300:])
         if guest:
+            playing = app.wait(r"Scene lace: playing [^\n]*", 40, root, start_at)
+            print(f"  {playing.group(0) if playing else 'no scene line: ' + tail(app, start_at)[-600:]}")
             after = settled(obs, scene, root, lambda p: differs(before, p) > 0.02, 15)
             after.save(report / f"obs-{case}-2-marks.png")
             root.pump(0.7)
@@ -244,6 +246,7 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         label.configure(image=lobby.photo)
     finally:
         if app is not None:
+            (report / f"app-{case}.log").write_text(app.text(), encoding="utf-8")
             app.stop()
         obs.ask("RemoveScene", check=False, sceneName=scene)
         if windowed:
@@ -266,7 +269,8 @@ def streaming_guest(exe: Path, home: Path):  # noqa: ANN201
 
     subprocess.Popen = popen_streaming
     try:
-        return start(exe, home, ["心动小鹿"])
+        # One scene that starts at once: 随机 may pick one a runner without a graphics card needs half a minute to make.
+        return start(exe, home, ["心动小鹿"], "lace")
     finally:
         subprocess.Popen = original
 

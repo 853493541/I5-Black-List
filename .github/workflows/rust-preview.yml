@@ -396,6 +396,62 @@ jobs:
           path: ${{ runner.temp }}/visible-report
           retention-days: 14
 
+  # What viewers get (rust/app/input_test/stream_obs.py): a real OBS, which 直播姬 is built on, with the game and 直播画面
+  # as a streamer sets them up. windows-2022 captures windows as Windows 10 does, windows-2025 as Windows 11 24H2.
+  viewers:
+    needs: preview
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      APP_NAME: ${{ needs.preview.outputs.app_name }}
+      PYTHONIOENCODING: utf-8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}
+          path: ${{ runner.temp }}/preview
+      - name: Screen 1920x1080
+        shell: pwsh
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Viewers
+        run: |
+          python -m pip install -q pillow websocket-client uiautomation==2.0.20
+          bash tools/win10/get_obs.sh "$RUNNER_TEMP/obs.zip"
+          python -I rust/app/input_test/stream_obs.py "$RUNNER_TEMP/preview/$APP_NAME" "$APP_NAME" "$RUNNER_TEMP/obs.zip" \
+            "$RUNNER_TEMP/obs-work" "$RUNNER_TEMP/obs-report"
+      # The pictures (made-up names only) as base64 in the log, for sessions that can read the log but not the artifact.
+      - name: Pictures into the log
+        if: always()
+        run: |
+          python - "$RUNNER_TEMP/obs-report" <<'EOF'
+          import base64, io, pathlib, sys
+          from PIL import Image
+          for path in sorted(pathlib.Path(sys.argv[1]).glob("*.png")):
+              picture, data = Image.open(path).convert("RGB"), io.BytesIO()
+              picture.thumbnail((960, 960))
+              picture.save(data, "JPEG", quality=70)
+              print(f"=== PNG-BASE64 {path.name}\n{base64.b64encode(data.getvalue()).decode()}\n=== PNG-END")
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: viewers-report ${{ matrix.os }}
+          path: ${{ runner.temp }}/obs-report
+          retention-days: 14
+
   # The windows' frames (rust/app/input_test/frames.py), on this run's preview: 使用声明, 显示说明, 添加嘉宾 and 场景管理
   # are frameless, lie over the main window's client area and keep their buttons in view, as v1.0.1's ui_kit.Modal;
   # each window is saved as a PNG.
