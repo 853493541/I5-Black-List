@@ -1,0 +1,50 @@
+# Checking 直播模式: what viewers see
+
+直播模式 shows its marks in a window of its own, 直播画面 (title 模仿者小工具·直播画面), which the streamer adds to 直播姬 as a
+窗口捕获 over the game. 直播姬 is built on OBS, and both ask Windows for the picture (Windows Graphics Capture, WGC).
+
+## What runs by itself
+
+| Check | Where | What it proves |
+|---|---|---|
+| `rust/app/input_test/stream.py` | rust-input (windows-2022), win10-check `setups` (Windows 10 22H2) | WGC gets 直播画面 with the marks, and the streamer never sees it on the desktop |
+| `rust/app/input_test/stream_obs.py` | rust-preview's `viewers` (windows-2022, windows-2025), win10-check `setups` | A real OBS 33.1.0 with the game and 直播画面: clear before a check, marks where the streamer sees them, the 嘉宾 scene moving, clear again after the lobby closes, and back after 直播画面 was minimised |
+
+windows-2022 (build 20348) captures as Windows 10 does, windows-2025 (build 26100) as Windows 11 24H2.
+
+## What Windows wants of 直播画面 (measured 2027-01-02)
+
+- Windows 11 from build 26100 (24H2) refuses to capture a window that never takes the focus (`WS_EX_NOACTIVATE`), as Windows 10
+  does: 0x80070057 wherever it sits, so OBS has no picture at all (stream-probe 53238405630). With the style off it gets every
+  mark, also with the window off the screen (53239010059). Taking the taskbar button away needs that style, so there
+  直播画面 keeps its button. **The released v1.0.1 sets the style on every Windows 11, so on 24H2 its viewers see no marks.**
+- On build 20348 OBS gets the marks with 直播画面 on the screen or at its edge.
+- A minimised window gives no picture on any Windows; the app brings 直播画面 back when a check has something to show.
+
+## The real 直播姬
+
+stream-probe 53240034536 (windows-2022): bilibili's own 8.21.0 (373 MB, signature valid) downloads, installs silently
+(`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`, 55 s) and opens, then stops at its login window. Nothing of it can be used
+without a bilibili account, and a player's account has no place on a public test machine. So the last step is on the
+user's PC, where 直播姬 is logged in already.
+
+## On the user's PC
+
+What only it can show: 直播姬 itself, MuMu with the real game, a real graphics card, sound, two screens.
+
+The user does three things once:
+1. Opens 直播姬 and MuMu as for a stream. No need to go live.
+2. In the Claude desktop app: Settings, Claude Code, Remote Control, on, with a folder for the test.
+3. Says so in the chat, and allows the connection when asked.
+
+Then the agent, over that connection, in a data folder of its own (`--data`), never in the player's list, settings or v1.0.1:
+1. Unpacks the newest test copy and starts it with 直播模式 on and a made-up list.
+2. Looks at 直播姬's scene file (the app's 直播画面 lines in `app.log`) and, if 直播画面 is not among its sources, adds it or asks
+   the user to add it as they did for v1.0.1.
+3. Shows the sample lobby, presses the hotkey, and takes 直播姬's own window before, during and after
+   (`--wgc-grab <window> <file>`): marks on the game, the 嘉宾 scene moving, clear again.
+4. Does the same on a real lobby when the user has one open, full-screen and windowed.
+5. Closes the test copy, deletes its folder, and reports with the pictures. Those pictures can show the account's name, so they stay
+   on the PC and in the chat, never in the repository.
+
+Without Remote Control the same steps can be one file to double-click, which leaves a folder of pictures to send.
