@@ -7,6 +7,7 @@ the log but not the run's artifacts.
 """
 
 import base64
+import ctypes
 import io
 import json
 import os
@@ -20,6 +21,7 @@ from pathlib import Path
 from PIL import Image, ImageGrab
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # -I leaves PYTHONIOENCODING out
+ctypes.windll.shcore.SetProcessDpiAwareness(2)
 AGENT = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 
@@ -54,14 +56,22 @@ def livehime(work: Path) -> None:
     setup = work / "livehime-setup.exe"
     setup.write_bytes(get(url))
     print(f"{url}: {setup.stat().st_size / 1e6:.0f} MB")
-    print(powershell(f"Get-AuthenticodeSignature '{setup}' | Format-List Status,StatusMessage,SignerCertificate | Out-String"))
+    print(powershell(f"$env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'); Get-AuthenticodeSignature '{setup}' | Format-List Status,StatusMessage,SignerCertificate | Out-String"))
     started = time.time()
-    process = subprocess.Popen([str(setup), "/S"])
+    # An Inno Setup installer with a window of its own: asked to be silent, and where it still waits, its 立即安装 clicked.
+    process = subprocess.Popen([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
     try:
-        print(f"installer with /S: exit {process.wait(240)} after {time.time() - started:.0f} s")
+        print(f"installer, silent: exit {process.wait(60)} after {time.time() - started:.0f} s")
     except subprocess.TimeoutExpired:
-        print("the installer is still up after 240 s")
-        show("installer", ImageGrab.grab())
+        show("installer-asks", ImageGrab.grab(), 800)
+        ctypes.windll.user32.SetCursorPos(957, 610)
+        for flag in (2, 4):  # left down, left up
+            ctypes.windll.user32.mouse_event(flag, 0, 0, 0, 0)
+        try:
+            print(f"installer, clicked: exit {process.wait(150)} after {time.time() - started:.0f} s")
+        except subprocess.TimeoutExpired:
+            print("the installer is still up")
+            show("installer-after", ImageGrab.grab(), 800)
     roots = [Path(os.environ[k]) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "APPDATA")]
     found = [exe for root in roots for exe in root.glob("**/livehime*.exe")]
     print("installed:", [str(f) for f in found])
