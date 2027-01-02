@@ -137,6 +137,11 @@ def reports_version(exe: Path, version: str) -> bool:
     return version.encode("utf-8") in exe.read_bytes()
 
 
+def trusts_release_key(exe: Path) -> bool:
+    """The exe's updater trusts the release key: an exe made to read a private test feed (tools/self_update_check.py) does not."""
+    return updater.PUBLIC_KEY.encode("ascii") in exe.read_bytes()
+
+
 def lay_out(stage: Path, args: argparse.Namespace) -> list[str]:
     """Copy the release into stage/BlackListDetect; returns the folder-relative files, sorted."""
     top = stage / FOLDER
@@ -304,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.allow_non_pe or args.any_version) and not reports_version(args.app_exe, args.version):
         raise SystemExit(f"{args.app_exe} does not report {args.version}: it would offer itself as an update. Build it from the "
                          f"commit whose blacklist_detect/__init__.py says {args.version}.")
+    if args.public_key == updater.PUBLIC_KEY and not (args.allow_non_pe or args.any_version) and not trusts_release_key(args.app_exe):
+        raise SystemExit(f"{args.app_exe} does not trust the release key: it is a test build, which could never update itself again.")
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         files = lay_out(Path(temp), args)
