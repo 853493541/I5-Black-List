@@ -11,6 +11,8 @@ const SCALE: f32 = 1.5;
 /// What WCAG asks of small words.
 const READABLE: f64 = 4.5;
 type Px = [u8; 3];
+/// A box on a picture: (x0, y0, x1, y1).
+type Area = (u32, u32, u32, u32);
 
 fn px(color: slint::Color) -> Px {
     [color.red(), color.green(), color.blue()]
@@ -43,7 +45,7 @@ impl Picture {
 
     /// Where two pictures of the same size differ: (x0, y0, x1, y1), and the best contrast with `on` a changed pixel
     /// of this one has.
-    fn changed(&self, other: &Picture, on: Px) -> ((u32, u32, u32, u32), f64) {
+    fn changed(&self, other: &Picture, on: Px) -> (Area, f64) {
         assert_eq!((self.width, self.height), (other.width, other.height));
         let band = shots::changed_band(&self.rgb, &other.rgb, self.width, self.height).expect("something changed");
         let mut best = 1.0f64;
@@ -58,7 +60,7 @@ impl Picture {
     }
 
     /// The tallest block filled with `fill` (a main button): its box, and the best contrast of what is written in it.
-    fn button(&self, fill: Px) -> ((u32, u32, u32, u32), f64) {
+    fn button(&self, fill: Px) -> (Area, f64) {
         let run = |y: u32| {
             let (mut best, mut from) = ((0, 0), None);
             for x in 0..=self.width {
@@ -72,7 +74,7 @@ impl Picture {
             }
             (best.1 - best.0 >= 12).then_some(best)
         };
-        let (mut best, mut now): ((u32, u32, u32, u32), Option<(u32, u32, u32, u32)>) = ((0, 0, 0, 0), None);
+        let (mut best, mut now): (Area, Option<Area>) = ((0, 0, 0, 0), None);
         for y in 0..self.height {
             now = run(y).map(|(x0, x1)| match now {
                 Some((a, top, b, _)) => (a.min(x0), top, b.max(x1), y + 1),
@@ -94,7 +96,7 @@ impl Picture {
     }
 
     /// The box of what is not `ground` between these corners.
-    fn drawn(&self, (x0, y0, x1, y1): (u32, u32, u32, u32), ground: Px) -> (u32, u32, u32, u32) {
+    fn drawn(&self, (x0, y0, x1, y1): Area, ground: Px) -> Area {
         let mut found = (u32::MAX, u32::MAX, 0, 0);
         for y in y0..y1 {
             for x in x0..x1 {
