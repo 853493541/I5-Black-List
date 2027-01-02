@@ -240,6 +240,33 @@ fn an_edit_that_moves_a_guest_over_lands_on_the_right_person() {
     assert!(!main_held());
 }
 
+/// An ⓘ on the card over the game is clicked past the main window: what is typed in the open dialog stays, and no second
+/// 编辑 comes between a question and its answer.
+#[test]
+fn the_cards_info_button_leaves_an_open_dialog_alone() {
+    use crate::dialogs::DialogAction as D;
+    let (ui, store) = ui_with_store();
+    ui.window.set_page(1);
+    let (other, guest) = (store.borrow().entries[0].name.clone(), store.borrow().likes[0].name.clone());
+    let save = |name: &str| UiEvent::Dialog(D::SaveName { name: name.into(), tags: Vec::new(), detail: "改过".into() });
+    step(&ui, UiEvent::List(ListAction::Edit(1)));
+    assert!(!ui.open_reason(&other));
+    ui.pump();
+    assert_eq!(ui.about(), Some(About::Name(Some(1))), "the 编辑 open stays");
+    step(&ui, save(&guest));
+    assert!(!ui.open_reason(&other));
+    ui.pump();
+    step(&ui, save(&other));
+    asked::<ConfirmDialog>(&ui).invoke_answered(true);
+    ui.pump();
+    assert_eq!(store.borrow().entries[0].name, other, "not saved over");
+    assert_eq!(store.borrow().entries[1].name, guest);
+    // None open: it opens.
+    assert!(ui.open_reason(&other));
+    ui.pump();
+    assert_eq!(ui.about(), Some(About::Name(Some(0))));
+}
+
 #[test]
 fn an_edited_guest_or_combo_never_lands_on_another() {
     use crate::guestedit::{ComboAction as C, GuestAction as E, Scenes};

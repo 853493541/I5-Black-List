@@ -114,9 +114,12 @@ fn a_long_sound_is_cut_in_the_trim_dialog_before_it_is_kept() {
     upload(&ui, "ice", &long);
     assert!(ui.sound.trim.borrow().is_some(), "选择片段 opens on a sound longer than 5 s");
     assert!(store.borrow().scene_songs("ice").is_empty(), "nothing kept yet");
-    // × keeps nothing and leaves no folder behind.
+    // Alt+F4, as ×, keeps nothing and leaves no folder behind.
     let folder = ui.sound.trim.borrow().as_ref().unwrap().trim.folder().to_path_buf();
-    step(&ui, UiEvent::Scenes(S::Trim(T::Close)));
+    let window = ui.sound.trim.borrow().as_ref().unwrap().ui.clone_strong();
+    window.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    ui.pump();
+    assert!(!window.window().is_visible() && crate::ui_dialogs::main_held(), "场景管理 is still over the main window");
     assert!(ui.sound.trim.borrow().is_none() && !folder.exists());
     assert!(store.borrow().scene_songs("ice").is_empty());
     assert_eq!(ui.about(), Some(About::Scenes), "场景管理 stays");

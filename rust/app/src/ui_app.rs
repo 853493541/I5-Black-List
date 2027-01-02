@@ -429,8 +429,12 @@ impl MainUi {
     }
 
     /// A click on an ⓘ on the 黑名单 card over the game: 黑名单 in front and that player's 编辑 open on its 原因, as a
-    /// click on its row does. False when the name is no longer on the 黑名单.
+    /// click on its row does. False when the name is no longer on the 黑名单, or while a dialog is open: that one stays,
+    /// with what is typed in it.
     pub fn open_reason(&self, name: &str) -> bool {
+        if ui_dialogs::dialog_open() {
+            return false;
+        }
         let wanted = common::text::fold(name);
         let index = self.store.borrow().entries.iter().position(|entry| common::text::fold(&entry.name) == wanted);
         let Some(index) = index else { return false };
