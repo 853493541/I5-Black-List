@@ -8,6 +8,7 @@ import { Palette, Light, Dark, Tones, GuestTones, GuestSceneItem, SceneRow, Scen
     from "parts.slint";
 import { SoundWave } from "../dialogs/sound.slint";
 import { HotkeyBox } from "../shell/parts.slint";
+import { LineIcon } from "../kit/icons.slint";
 
 // One 配乐 to choose: 默认 (the scene's own, or 默认（无声）) or one of the player's songs, its name and length. playing:
 // its ▶ started it and it plays (⏸, its wave moving); paused: it waits, ▶ goes on.
@@ -320,7 +321,8 @@ export component SceneManagerDialog inherits Window {
                                     accessible-role: button;
                                     accessible-label: "删掉这首";
                                     accessible-action-default => { root.remove-song(index); }
-                                    Text { text: "✕"; font-size: 12px; color: gone.has-hover ? p.red : p.muted; }
+                                    // Drawn, not a letter: a font without ✕ leaves nothing to click on.
+                                    LineIcon { name: "close"; size: 14px; tone: gone.has-hover ? p.red : p.muted; x: 2px; y: 2px; }
                                     gone := TouchArea { clicked => { root.remove-song(index); } }
                                 }
                                 if index == 0: DialogButton {

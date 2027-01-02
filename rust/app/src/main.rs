@@ -561,8 +561,9 @@ fn run(started: Started, options: &Options) -> Result<(), Box<dyn std::error::Er
             if let Some(window) = shown.upgrade() {
                 let _ = window.show();
                 let back = bring_back(&window);
+                let open = ui_dialogs::dialog_open();
                 let found = pages.open_reason(&name);
-                pumped.borrow().log.info(&format!("ⓘ on the card: 原因 opened {found} ({back})."));
+                pumped.borrow().log.info(&format!("ⓘ on the card: 原因 opened {found} ({back}, a dialog open before {open})."));
                 pumped.borrow_mut().window_returned();
             }
         }

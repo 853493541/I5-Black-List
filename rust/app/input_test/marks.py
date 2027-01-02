@@ -189,6 +189,11 @@ def reason(exe: Path, work: Path, report: Path, root: Lobby, notepad) -> None:
     def popen_after_list(*args, **kwargs):  # noqa: ANN002, ANN003
         entries = {"entries": [{"name": "示例坏人", "reason": "测试原因：抢麦", "tags": ["炸房"]}]}
         (home / FOLDER / "blacklist.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+        # 环境测试 done already: a dialog that is open stays, and the ⓘ opens nothing over it.
+        init = (Path(__file__).parents[3] / "blacklist_detect/__init__.py").read_text(encoding="utf-8")
+        settings = json.loads((home / FOLDER / "settings.json").read_text(encoding="utf-8"))
+        settings["env_checked"] = re.search(r'^__version__ = "(.+)"', init, re.M).group(1)
+        (home / FOLDER / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
         return original(*args, **kwargs)
 
     root.tk.deiconify()

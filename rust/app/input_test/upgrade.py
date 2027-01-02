@@ -176,6 +176,7 @@ def run_once(exe: str, appdata: Path, report: Path, label: str) -> None:
             return
         time.sleep(3)
         # A folder whose settings started over asks 使用声明 again: agreed, as the player would.
+        agreed = False
         for hwnd in own_windows(app.proc.pid):
             if hwnd != app.hwnd:
                 try:
@@ -186,7 +187,13 @@ def run_once(exe: str, appdata: Path, report: Path, label: str) -> None:
                 if asks:
                     user32.SetForegroundWindow(hwnd)
                     click(*center(button))
+                    agreed = True
                     time.sleep(1.5)
+        # The main window takes no clicks while a dialog is open: then 环境测试's card and 欢迎使用 are answered too.
+        if agreed:
+            drive.first_start(app)
+        else:
+            app.wait_card(20)
         # Only the app's own dialogs (Slint's "Window Class"): a WM_CLOSE to winit's hidden event window stops the
         # event loop's timers, so the tray's 退出 was never acted on.
         app.close_extra({hwnd for hwnd in own_windows(app.proc.pid) if window_class(hwnd) != "Window Class"})
