@@ -31,7 +31,7 @@ export component DisclaimerDialog inherits Stage {
         DialogBody {
             for point[number] in points: HorizontalLayout {
                 spacing: 8px;
-                Text { text: "\{number + 1}."; font-size: 14px; color: root.p.muted; vertical-alignment: top; }
+                Text { width: 16px; text: "\{number + 1}."; font-size: 14px; color: root.p.muted; vertical-alignment: top; }
                 Text { text: point; font-size: 14px; color: root.p.text; wrap: word-wrap; horizontal-stretch: 1; }
             }
         }
