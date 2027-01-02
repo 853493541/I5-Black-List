@@ -217,24 +217,33 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         answer = app.wait(r"Check 1 shown: [^\n]*", 180, root, start_at)
         record(f"{case}: check 1 shown", answer is not None, answer.group(0) if answer else tail(app, start_at)[-300:])
         if guest:
-            playing = app.wait(r"Scene lace: playing [^\n]*", 40, root, start_at)
-            print(f"  {playing.group(0) if playing else 'no scene line: ' + tail(app, start_at)[-600:]}")
             # The output again and again while the scene plays (5 s), then once it is over: the scene is what only the
-            # first ones have. 玫瑰花边 is a border, under 2 % of the picture.
-            seen, end = [], time.time() + 9
-            while time.time() < end:
-                seen.append(obs.picture(scene, imageWidth=960, imageHeight=540))
-                root.pump(0.05)
-            over = seen.pop()
-            shares = [differs(over, picture) for picture in seen]
-            most = shares.index(max(shares))
-            seen[most].save(report / f"obs-{case}-2-marks.png")
-            over.save(report / f"obs-{case}-3-later.png")
-            frames = sum(share > 0.002 and differs(a, b) > 0.0005 for a, b, share in zip([over, *seen], seen, shares, strict=False))
-            print("  " + "\n  ".join(re.findall(r"(?:Scene|直播画面)[^\n]*", app.text()[start_at:])))
+            # first ones have. 玫瑰花边 is a border, under 2 % of the picture. Without a graphics card the app draws about
+            # one frame a second and OBS gives a picture every 0.7 s, so one play can show a single frame: then the scene
+            # is played again, up to four times in all.
+            frames = play = 0
+            told = []
+            while frames < 2 and play < 4:
+                play += 1
+                if play > 1:
+                    start_at = press(app, lobby, notepad)
+                playing = app.wait(r"Scene lace: playing [^\n]*", 40, root, start_at)
+                print(f"  {playing.group(0) if playing else 'no scene line: ' + tail(app, start_at)[-600:]}")
+                seen, end = [], time.time() + 9
+                while time.time() < end:
+                    seen.append(obs.picture(scene, imageWidth=960, imageHeight=540))
+                    root.pump(0.05)
+                over = seen.pop()
+                shares = [differs(over, picture) for picture in seen]
+                most = shares.index(max(shares))
+                seen[most].save(report / f"obs-{case}-2-marks.png")
+                over.save(report / f"obs-{case}-3-later.png")
+                frames += sum(share > 0.002 and differs(a, b) > 0.0005
+                              for a, b, share in zip([over, *seen], seen, shares, strict=False))
+                print("  " + "\n  ".join(re.findall(r"(?:Scene|直播画面)[^\n]*", app.text()[start_at:])))
+                told.append(" ".join(f"{share:.2%}" for share in shares))
             record(f"{case}: viewers see the 嘉宾's scene, and it moves", frames > 1,
-                   f"{frames} different frames of it in {len(seen)} pictures; more than once it is over: "
-                   f"{[f'{share:.2%}' for share in shares]}")
+                   f"{frames} different frames of it in {play} play(s); more than once it is over: {told}")
         else:
             # The streamer's own marks, from the screen onto the canvas as the game's window is. Looked at together with the
             # output until they agree: the glow fades in and breathes, and the two pictures are never of one moment.
