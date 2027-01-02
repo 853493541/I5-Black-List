@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the pill says.
 pub const SAID: &str = "出了点问题，重新打开试试";
+/// Its tip: what to do when that does not help.
+pub const TIP: &str = "出了点问题，重新打开试试；还不行就导出日志";
 
 static SEEN: AtomicBool = AtomicBool::new(false);
 
@@ -36,7 +38,7 @@ pub fn take() -> bool {
 
 /// The pill's problem for it.
 pub fn problem() -> super::flow::Problem {
-    super::flow::Problem { label: SAID.into(), tip: SAID.into(), raw: SAID.into() }
+    super::flow::Problem { label: SAID.into(), tip: TIP.into(), raw: SAID.into() }
 }
 
 #[cfg(test)]
@@ -57,5 +59,6 @@ mod tests {
         assert!(take(), "uncaught: 出了点问题");
         assert!(!take(), "said once");
         assert_eq!(problem().label, "出了点问题，重新打开试试");
+        assert_eq!(problem().tip, "出了点问题，重新打开试试；还不行就导出日志");
     }
 }

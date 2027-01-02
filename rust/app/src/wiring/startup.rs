@@ -260,7 +260,13 @@ pub fn start_with(
 /// the player learns the list is empty for now, or that changes are not saved.
 pub fn load_problem(store: &Store) -> Option<crate::wiring::flow::Problem> {
     let warning = store.load_warning.trim();
-    (!warning.is_empty()).then(|| crate::wiring::flow::Problem { label: warning.to_string(), tip: warning.to_string(), raw: warning.to_string() })
+    // A file another program held is read again at the next start: the tip says so.
+    let next = if warning.contains("不会保存") { "，重新打开试试" } else { "" };
+    (!warning.is_empty()).then(|| crate::wiring::flow::Problem {
+        label: warning.to_string(),
+        tip: format!("{warning}{next}"),
+        raw: warning.to_string(),
+    })
 }
 
 /// The end of a run: the marker that says the app closed by itself goes.
@@ -360,10 +366,15 @@ mod tests {
         let root = dir.path().to_path_buf();
         // Held by another program at start: here a folder where the file should be, which no read can open.
         std::fs::create_dir_all(root.join("blacklist.json")).unwrap();
-        let store = Store::open(Some(root.clone()), data::store::Clock::default());
+        let mut store = Store::open(Some(root.clone()), data::store::Clock::default());
         let problem = load_problem(&store).expect("the pill says it");
         assert_eq!(problem.label, store.load_warning);
         assert!(problem.label.contains("黑名单"), "{}", problem.label);
+        assert_eq!(problem.tip, problem.label, "set aside: opening again changes nothing");
+        // Still held when the app tried to set it aside (Windows only, so its words are put in here).
+        store.load_warning = "黑名单读不了，改动不会保存".into();
+        let held = load_problem(&store).unwrap();
+        assert_eq!((held.label.as_str(), held.tip.as_str()), ("黑名单读不了，改动不会保存", "黑名单读不了，改动不会保存，重新打开试试"));
         let fine = Store::open(Some(dir.path().join("fresh")), data::store::Clock::default());
         assert!(load_problem(&fine).is_none());
     }

@@ -132,7 +132,7 @@ fn update_dialog_buttons() {
     d.failed("x");
     assert_eq!(d.title, "更新失败");
     assert_eq!(d.act(None), Effect::StartDownload, "重试");
-    assert_eq!(d.title, "正在更新到 v0.0.1", "on its way again");
+    assert_eq!(d.title, "正在更新到 v9.9.9", "on its way again");
     d.failed("x");
     assert_eq!(d.skip(), Effect::Close, "跳过");
     let mut full = UpdateDialog::new(&release(1, "v99.0.0", &notes), "v1.0.1", false);

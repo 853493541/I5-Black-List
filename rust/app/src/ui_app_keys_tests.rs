@@ -432,9 +432,10 @@ fn the_dialogs_text_boxes_have_a_right_click_menu() {
 
     let ui = crate::BatchAddDialog::new().unwrap();
     show(&ui);
-    let found = boxes(&ui, 300.0);
+    let found = boxes(&ui, 200.0);
     assert!(!found.is_empty(), "批量导入");
-    works_by_its_menu(&ui, "批量导入", (300.0, found[0] + 10.0), &|| ui.get_text().into());
+    // Well inside the box: with words in it, it is narrower and starts lower.
+    works_by_its_menu(&ui, "批量导入", (200.0, found[0] + 80.0), &|| ui.get_text().into());
 
     let ui = crate::GuestDialog::new().unwrap();
     show(&ui);

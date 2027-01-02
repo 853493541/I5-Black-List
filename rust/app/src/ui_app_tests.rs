@@ -161,7 +161,7 @@ fn a_dialog_opens_with_the_keys_in_its_first_box_and_enter_cancels_a_confirm() {
     let _ = std::fs::remove_dir_all(&store.borrow().root);
 }
 
-/// Ctrl+N and Ctrl+I work from any page, and v1.0.1's one toast over the window said 已添加 with
+/// Ctrl+N and Ctrl+I work from any page, and v1.0.1's one toast over the window says it with
 /// 撤销 wherever it was: 记录, 嘉宾 and 设置 show it on their own toast, and its 撤销 takes the name back off.
 #[test]
 fn an_add_from_another_page_says_so_there_with_undo() {
@@ -206,7 +206,7 @@ fn an_add_from_another_page_says_so_there_with_undo() {
     let records: Vec<data::import::Record> = ["导入的甲", "导入的乙"].iter().map(|n| (n.to_string(), Vec::new(), String::new(), -1)).collect();
     step(&ui, UiEvent::Dialog(D::ImportChecked(records)));
     let (said, offered) = notice(3);
-    assert!(said.starts_with("已添加") && offered, "{said}");
+    assert!(said.starts_with("新增") && offered, "{said}");
     undo(3);
     assert!(store.borrow().entry_index("导入的甲").is_none());
     let _ = std::fs::remove_dir_all(&store.borrow().root);

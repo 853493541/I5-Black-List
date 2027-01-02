@@ -216,10 +216,10 @@ fn the_button_says_whether_a_tag_step_follows() {
     };
     edit(ui, "路过的猫\n摸鱼大师");
     assert_eq!(said(ui), (false, false), "no 原因: imported at once");
-    edit(ui, "路过的猫（骂人）\n摸鱼大师");
-    assert_eq!(said(ui), (true, true), "骂人 can be a 标签");
+    edit(ui, "路过的猫（骂人）\n摸鱼大师（骂人）");
+    assert_eq!(said(ui), (true, true), "骂人, the 原因 of two, can be a 标签");
     ui.invoke_toggled(0);
-    assert_eq!(said(ui), (false, false), "the one with a 原因 unticked");
+    assert_eq!(said(ui), (false, false), "one of the two unticked");
     ui.invoke_toggled_all();
     assert_eq!(said(ui), (true, true));
     // Back from 确认导入: the ticks put back, and the button with them.
