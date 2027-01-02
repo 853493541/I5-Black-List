@@ -25,7 +25,8 @@ windows-2022 (build 20348) captures as Windows 10 does, windows-2025 (build 2610
 
 stream-probe 53240034536 (windows-2022): bilibili's own 8.21.0 (373 MB, signature valid) downloads, installs silently
 (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`, 55 s) and opens, then stops at its login window. Nothing of it can be used
-without a bilibili account, and a player's account has no place on a public test machine. So the last step is on the
+without a bilibili account, and a player's account has no place on a public test machine. It captures windows with OBS's own
+parts (`plugins\win-capture.dll`, `libobs-winrt.dll`, run 53240970837), so what OBS gets there is what it should get. So the last step is on the
 user's PC, where 直播姬 is logged in already.
 
 ## On the user's PC
@@ -48,3 +49,6 @@ Then the agent, over that connection, in a data folder of its own (`--data`), ne
    on the PC and in the chat, never in the repository.
 
 Without Remote Control the same steps can be one file to double-click, which leaves a folder of pictures to send.
+
+The probe behind these numbers (`tools/win10/stream_probe.py`, `stream_where.py`, stream-probe.yml) was temporary: it is in the
+history at c6b6ab6.
