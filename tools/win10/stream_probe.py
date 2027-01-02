@@ -79,6 +79,13 @@ def livehime(work: Path) -> None:
         show("no-exe", ImageGrab.grab())
         return
     exe = min(found, key=lambda f: len(f.parts))
+    # What it captures windows with: OBS's own parts, by file name, version and what they hold.
+    for part in sorted(exe.parent.glob("**/*.dll")):
+        if any(word in part.name.lower() for word in ("obs", "capture", "winrt", "wgc", "d3d11")):
+            held = part.read_bytes()
+            says = [word for word in (b"GraphicsCaptureItem", b"IsBorderRequired", b"PrintWindow", b"BitBlt", b"WS_EX_NOACTIVATE",
+                                      b"obs-studio", b"window_capture", b"winrt_capture") if word in held or word.decode().encode("utf-16-le") in held]
+            print("part:", part.relative_to(exe.parent), f"{len(held) / 1024:.0f} KB", says)
     if not any(b"livehime" in line for line in subprocess.check_output("tasklist").splitlines()):
         subprocess.Popen([str(exe)], cwd=str(exe.parent))
     for seconds in (15, 45):
