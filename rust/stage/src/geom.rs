@@ -15,6 +15,8 @@ pub struct Stage {
     pub height: f64,
     /// The bottom area round the button and its marks, which stays bare.
     pub gap: Rect,
+    /// 准备案件还原 itself, for a scene that goes on round it.
+    pub button: Rect,
     /// The 嘉宾 heart beside the button.
     pub badge: Option<Pt>,
     /// The twelve players' names, where the check read them, when it did.
@@ -27,6 +29,7 @@ impl Stage {
             width,
             height,
             gap,
+            button: [gap[0] + 28.0, gap[1] + 30.0, (gap[2] - 56.0).max(0.0), (gap[3] - 30.0).clamp(0.0, 94.0)],
             badge: None,
             seats: Vec::new(),
         }
@@ -79,7 +82,7 @@ impl Placement {
     /// above it, and down to the bottom of the game.
     pub fn stage(&self) -> Stage {
         let [ax, ay, aw, ah] = self.area;
-        let [kx, ky, kw, _] = self.keep_clear;
+        let [kx, ky, kw, kh] = self.keep_clear;
         let (left, top) = (f64::from(kx - ax), f64::from(ky - ay));
         let gap = [
             left - 28.0,
@@ -92,6 +95,7 @@ impl Placement {
             width: f64::from(aw),
             height: f64::from(ah),
             gap,
+            button: [left, top, f64::from(kw), f64::from(kh)],
             badge: self
                 .badge
                 .map(|[x, y]| [f64::from(x) - ox, f64::from(y) - oy]),
@@ -118,6 +122,7 @@ pub fn sample_stage(width: f64, height: f64) -> Stage {
         width,
         height,
         gap,
+        button: scenes::button::sample(s),
         badge: Some([1052.0 * s, 796.0 * s]),
         seats: Vec::new(),
     }

@@ -53,6 +53,8 @@ pub struct Equation {
     pub width: f64,
     pub height: f64,
     pub gap: Rect,
+    /// 准备案件还原 itself.
+    pub button: Rect,
     u: f64,
     pub atlas: Atlas,
     grain: Tile,
@@ -73,10 +75,10 @@ impl Equation {
         let s = width / DESIGN[0];
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
         let gap = [keep[0] - 28.0 * s, keep[1] - 30.0 * s, keep[2] + 56.0 * s, height - keep[1] + 30.0 * s];
-        Self::new(width, height, gap, fonts)
+        Self::new(width, height, gap, crate::button::sample(s), fonts)
     }
 
-    pub fn new(width: f64, height: f64, gap: Rect, fonts: &Fonts) -> Self {
+    pub fn new(width: f64, height: f64, gap: Rect, button: Rect, fonts: &Fonts) -> Self {
         let u = (width / DESIGN[0]).min(height / DESIGN[1]);
         let mut atlas = Atlas::new(2048);
         let grain = board::grain(&mut atlas);
@@ -151,7 +153,7 @@ impl Equation {
         boxes.push([origin[0] - 130.0 * u, 0.0, 260.0 * u, origin[1] + 100.0 * u]);
         boxes.push([polar_at[0] - 104.0 * u, 0.0, 208.0 * u, polar_at[1] + 104.0 * u]);
         boxes.push(grow(golden, 10.0 * u));
-        Self { width, height, gap, u, atlas, grain, formulas, readout, heart, polar, spiral, symbols, boxes }
+        Self { width, height, gap, button, u, atlas, grain, formulas, readout, heart, polar, spiral, symbols, boxes }
     }
 
     fn globals(&self, t: f64, seed: u32) -> Globals {

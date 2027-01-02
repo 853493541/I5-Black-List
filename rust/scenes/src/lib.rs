@@ -7,6 +7,7 @@
 
 pub mod cyber;
 pub mod angel;
+pub mod button;
 pub mod draw;
 pub mod equation;
 pub mod fluffy;

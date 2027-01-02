@@ -7,11 +7,14 @@ use super::stubs::{CheckResult, Look, Rect, Stage, Target};
 /// How long the marks stay up once the scene is over.
 pub const QUICK_HOLD_S: f64 = 1.2;
 
-/// 准备案件还原 on a 16:9 game screen (the button, at 1920 x 1080).
+/// 准备案件还原 on a 16:9 game screen, in fractions of it: left, top, right, bottom (the sample lobby's).
+const BUTTON: [f64; 4] = [0.430, 0.776, 0.572, 0.846];
+
+/// 准备案件还原 where the lobby puts it on a 16:9 game screen.
 pub fn button_on(game: Rect) -> Rect {
-    let (sx, sy) = (f64::from(game.w) / 1920.0, f64::from(game.h) / 1080.0);
-    let at = |v: f64, s: f64| (v * s).round() as i32;
-    Rect { x: game.x + at(549.0, sx), y: game.y + at(749.0, sy), w: at(556.0, sx), h: at(94.0, sy) }
+    let at = |start: i32, size: i32, part: f64| (f64::from(start) + part * f64::from(size)).round() as i32;
+    let (left, top) = (at(game.x, game.w, BUTTON[0]), at(game.y, game.h, BUTTON[1]));
+    Rect { x: left, y: top, w: at(game.x, game.w, BUTTON[2]) - left, h: at(game.y, game.h, BUTTON[3]) - top }
 }
 
 impl Flow {
@@ -99,7 +102,7 @@ mod tests {
 
     #[test]
     fn the_button_sits_where_the_lobby_puts_it_on_a_16_by_9_game() {
-        assert_eq!(button_on(Rect { x: 0, y: 0, w: 1920, h: 1080 }), Rect { x: 549, y: 749, w: 556, h: 94 });
-        assert_eq!(button_on(Rect { x: -2560, y: 0, w: 2560, h: 1440 }), Rect { x: -1828, y: 999, w: 741, h: 125 });
+        assert_eq!(button_on(Rect { x: 0, y: 0, w: 1920, h: 1080 }), Rect { x: 826, y: 838, w: 272, h: 76 });
+        assert_eq!(button_on(Rect { x: -2560, y: 0, w: 2560, h: 1440 }), Rect { x: -1459, y: 1117, w: 363, h: 101 });
     }
 }

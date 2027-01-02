@@ -103,11 +103,13 @@ pub struct Geo {
     pub u: f64,
     /// left, top, width, height.
     pub gap: [f64; 4],
+    /// 准备案件还原 itself, the same way.
+    pub button: [f64; 4],
 }
 
 impl Geo {
-    pub fn new(width: f64, height: f64, gap: [f64; 4]) -> Self {
-        Self { width, height, u: (width / DESIGN.0).min(height / DESIGN.1), gap }
+    pub fn new(width: f64, height: f64, gap: [f64; 4], button: [f64; 4]) -> Self {
+        Self { width, height, u: (width / DESIGN.0).min(height / DESIGN.1), gap, button }
     }
 
     /// The sample lobby's button and the gap round it.
@@ -115,7 +117,7 @@ impl Geo {
         let s = width / DESIGN.0;
         let keep = [549.0 * s, 749.0 * s, 556.0 * s, 94.0 * s];
         let gap = [keep[0] - 28.0 * s, keep[1] - 30.0 * s, keep[2] + 56.0 * s, height - keep[1] + 30.0 * s];
-        Self::new(width, height, gap)
+        Self::new(width, height, gap, crate::button::sample(s))
     }
 
     /// A design point on this stage, kept to its corner, or (side) at its share of the edge's height.

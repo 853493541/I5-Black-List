@@ -147,7 +147,7 @@ fn build(key: &str, stage: &Stage, lobby: Option<&[u8]>, chip: Chip, shared: boo
         }
         "equation" => {
             use scenes::equation::{text::Fonts, Equation};
-            let scene = Equation::new(w, h, gap, &Fonts::load()?);
+            let scene = Equation::new(w, h, gap, stage.button, &Fonts::load()?);
             let gpu = scenes::equation::gpu::Renderer::on(&chip, pw, ph, clear, &scene.atlas)?;
             gpu.set_paper(&scene.paper());
             Box::new(move |t, out| {
@@ -187,7 +187,7 @@ fn build(key: &str, stage: &Stage, lobby: Option<&[u8]>, chip: Chip, shared: boo
         }
         "lyre" => {
             use scenes::lyre::{art::Art, Geo};
-            let art = Art::new(Geo::new(w, h, gap), 1.0)?;
+            let art = Art::new(Geo::new(w, h, gap, stage.button), 1.0)?;
             let gpu = scenes::lyre::gpu::Renderer::on(&chip, pw, ph, clear, &art)?;
             Box::new(move |t, out| {
                 gpu.render(&scenes::lyre::paint::paint(&art, t, turn.at(t, opened.elapsed().as_secs_f64())));
