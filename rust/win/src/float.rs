@@ -347,9 +347,17 @@ mod tests {
         CreateWindowExW, DestroyWindow, IsIconic, ShowWindow, SW_MINIMIZE, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
     };
 
+    /// The tests with a window on the screen take turns: one that closes the window in front hands the front to another
+    /// test's window, which then looks as if it had taken it (rust run 53251354574).
+    fn desktop() -> std::sync::MutexGuard<'static, ()> {
+        static DESKTOP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        DESKTOP.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// The tray's 显示 on a window the player minimised to go back to the game: it comes back, not left minimised.
     #[test]
     fn a_minimised_window_is_brought_back() {
+        let _turn = desktop();
         // SAFETY: a plain window of the system's STATIC class, made, minimised and destroyed here.
         let hwnd = unsafe {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("bring back"), WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None)
@@ -370,6 +378,7 @@ mod tests {
     #[test]
     fn a_minimised_window_comes_back_behind_the_others() {
         use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SW_SHOWNOACTIVATE};
+        let _turn = desktop();
         // SAFETY: a plain window of the system's STATIC class, made, shown and minimised here, destroyed below.
         let hwnd = unsafe {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("behind"), WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None)
@@ -388,6 +397,7 @@ mod tests {
     #[test]
     fn a_taskbar_button_goes_and_comes_back() {
         use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_SHOWNOACTIVATE};
+        let _turn = desktop();
         // SAFETY: a plain window of the system's STATIC class, made and shown here, destroyed below.
         let hwnd = unsafe {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("button"), WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None)
@@ -408,6 +418,7 @@ mod tests {
     #[test]
     fn a_window_is_turned_off_and_on_again() {
         use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+        let _turn = desktop();
         // SAFETY: a plain window of the system's STATIC class, made here and destroyed below.
         let hwnd = unsafe {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("main"), WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None)
@@ -425,6 +436,7 @@ mod tests {
     #[test]
     fn an_owned_dialog_never_takes_the_front_from_another_app() {
         use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindow, GW_OWNER, SW_SHOWNOACTIVATE};
+        let _turn = desktop();
         let make = |title| {
             // SAFETY: a plain window of the system's STATIC class, made here and destroyed below.
             unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), title, WS_OVERLAPPEDWINDOW, 100, 100, 320, 200, None, None, None, None) }
