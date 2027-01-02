@@ -250,6 +250,7 @@ jobs:
       - name: Test programs for Windows 10
         run: |
           cargo test --no-run -p win -p stage -p overlay -p data --message-format=json > "$RUNNER_TEMP/tests-built.json"
+          cargo build -p scenes --example scene_look
           python ../tools/win10/pack_tests.py "$RUNNER_TEMP/tests-built.json" "$RUNNER_TEMP/windows-tests"
       - uses: actions/upload-artifact@v4
         with:

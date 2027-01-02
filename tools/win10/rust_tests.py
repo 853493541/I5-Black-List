@@ -8,7 +8,7 @@ its CD there, so the letter is given to a folder on C: for this sign-in only (De
 sign-in's own letters come before the machine's).
 Each program has a time limit. In the report folder: its whole output (<crate>-<name>.txt) and failures.txt, one FAIL
 line per test that failed, program that ended without a result, and test that left part of itself out without a reason
-listed here.
+listed here. In looks/: the two lettered 嘉宾 scenes as this Windows draws them, for a person to look at.
 """
 
 import ctypes
@@ -32,6 +32,9 @@ CANNOT_RUN: dict[str, str] = {}
 # What a test says when it leaves part of itself out, and why that is right on every Windows.
 LEFT_OUT = re.compile(r"skipped|no adapter", re.I)
 LEFT_OUT_RIGHTLY = {"parity skipped": "the pictures it compares with were painted with Linux's fonts"}
+
+# The 嘉宾 scenes drawn for a person to look at, and when: the formulas being written, all of them, the end.
+LOOKS = {"equation": ("1.3", "3.2", "3.45", "3.9", "4.7"), "lyre": ("3",)}
 
 
 def put_back(packed: Path, checkout: str) -> Path:
@@ -122,6 +125,22 @@ def run(program: dict, checkout: Path, env: dict[str, str]) -> tuple[int | None,
         return None, (late.stdout or b"").decode("utf-8", "replace").replace("\r\n", "\n")
 
 
+def looks(program: Path, report: Path, env: dict[str, str]) -> list[str]:
+    """The scenes drawn with this Windows' own fonts into <report>/looks; what went wrong."""
+    failures = []
+    for scene, times in LOOKS.items():
+        folder = report / "looks" / scene
+        try:
+            done = subprocess.run([str(program), scene, str(folder), "screen", "width=1769", *times], env=env, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300, check=False)
+            words = done.stdout.decode("utf-8", "replace").strip()[-300:]
+        except (OSError, subprocess.TimeoutExpired) as error:
+            words = str(error)
+        if missing := [at for at in times if not (folder / f"t{at}.png").is_file()]:
+            failures.append(f"the look of {scene}: no picture at {missing} s: {words}")
+    return failures
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     packed, report = Path(sys.argv[1]), Path(sys.argv[2])
@@ -152,6 +171,9 @@ def main() -> int:
             # Which adapter and screen the scenes were drawn on, and how much of each reached the desktop.
             for line in [*bad, *notes, *again(program, checkout, env, output), *re.findall(r"^(?:SCENES?|STAGE) .*", output, re.M)]:
                 print(f"    {line}", flush=True)
+        for bad in (unseen := looks(checkout / told["look"], report, env)):
+            print(f"FAIL  {bad}", flush=True)
+        failures += unseen
     except OSError as error:
         failures.append(f"the packed tests: {error}")
         print(f"FAIL  {failures[-1]}", flush=True)

@@ -54,3 +54,19 @@ def test_only_test_programs_are_packed():
 
     assert pack.programs(["   Compiling win", built("wgc_windows", True), built("an_example", False)]) == [
         {"crate": "win", "name": "wgc_windows", "file": "rust/target/debug/wgc_windows", "cwd": "rust/win"}]
+
+
+def test_a_scene_that_leaves_no_picture_to_look_at_fails(tmp_path, monkeypatch):
+    tests = load("rust_tests")
+    monkeypatch.setattr(tests, "LOOKS", {"equation": ("3.9",)})
+
+    def draws(command, **_):
+        picture = Path(command[2]) / "t3.9.png"
+        picture.parent.mkdir(parents=True)
+        picture.write_bytes(b"png")
+        return tests.subprocess.CompletedProcess(command, 0, b"")
+
+    monkeypatch.setattr(tests.subprocess, "run", draws)
+    assert tests.looks(Path("scene_look.exe"), tmp_path / "drawn", {}) == []
+    monkeypatch.setattr(tests.subprocess, "run", lambda command, **_: tests.subprocess.CompletedProcess(command, 1, b"no adapter"))
+    assert tests.looks(Path("scene_look.exe"), tmp_path / "none", {}) == ["the look of equation: no picture at ['3.9'] s: no adapter"]

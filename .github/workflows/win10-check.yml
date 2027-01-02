@@ -314,10 +314,11 @@ jobs:
           sys.exit(1 if bad else 0)
           PY
           # What viewers see (the captures of 直播画面), the export pictures and the desktop looks (the screen the moment the
-          # game turns see-through), as base64 in the log, for sessions that can read the log but not the artifact.
-          for png in shared/out/stream/*-stream.png shared/out/viewers/*.png shared/out/livehime/*.png shared/out/drive/settings-help-export-data*.png shared/out/stream/desktop-*-bare.png; do
+          # game turns see-through) and the lettered scenes in Windows' own fonts, as base64 in the log, for sessions that can read the log but not the artifact.
+          for png in shared/out/stream/*-stream.png shared/out/viewers/*.png shared/out/livehime/*.png shared/out/drive/settings-help-export-data*.png shared/out/stream/desktop-*-bare.png shared/out/rust/looks/*/*.png; do
             [ -f "$png" ] || continue
-            echo "=== PNG-BASE64 $(basename "$png")"; base64 -w 0 "$png"; echo; echo "=== PNG-END"
+            case $png in */looks/*) name=look-$(basename "$(dirname "$png")")-$(basename "$png");; *) name=$(basename "$png");; esac
+            echo "=== PNG-BASE64 $name"; base64 -w 0 "$png"; echo; echo "=== PNG-END"
           done
           exit $bad
       - uses: actions/upload-artifact@v4
