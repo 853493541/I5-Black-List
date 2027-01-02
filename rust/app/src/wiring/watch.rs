@@ -53,6 +53,11 @@ impl LobbyWatch {
         self.gone_at = None;
     }
 
+    /// Whether the lobby checked last counts as still there: it was seen, or is not gone for a full second yet.
+    pub fn held(&self) -> bool {
+        self.held
+    }
+
     /// The check never started. Try once the cooldown has passed.
     pub fn retry_after(&mut self, now: f64) {
         self.held = false;

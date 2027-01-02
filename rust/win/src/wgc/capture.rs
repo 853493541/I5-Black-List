@@ -147,7 +147,9 @@ pub fn watch(hwnd: isize, seconds: f64, every: Duration, mut line: impl FnMut(St
     let started = Instant::now();
     let (mut frames, mut last, mut next) = (0usize, None::<RgbaFrame>, started + every);
     while started.elapsed().as_secs_f64() < seconds {
-        while let Ok(frame) = pool.TryGetNextFrame() {
+        // Until the next line is due: on a slow PC frames come as fast as they are read, and would leave no time for it.
+        while Instant::now() < next {
+            let Ok(frame) = pool.TryGetNextFrame() else { break };
             frames += 1;
             let read = frame.Surface().and_then(|surface| surface.cast::<IDirect3DDxgiInterfaceAccess>());
             // SAFETY: the surface is a live D3D11 texture of the frame held here.
@@ -159,7 +161,7 @@ pub fn watch(hwnd: isize, seconds: f64, every: Duration, mut line: impl FnMut(St
             let _ = frame.Close();
         }
         if Instant::now() >= next {
-            next += every;
+            next = Instant::now() + every;
             let (size, red) = last.as_ref().map_or(((0, 0), super::Red::default()), |f| ((f.width, f.height), super::red_in(&f.rgba, f.width)));
             line(super::watch_line(started.elapsed().as_secs_f64(), frames, size, red));
         }

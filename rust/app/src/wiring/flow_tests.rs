@@ -307,7 +307,7 @@ fn a_guests_scene_from_a_hotkey_check_is_not_cut_short_by_the_glance() {
     assert!(rig.calls().is_empty(), "nothing taken down mid-scene");
     // The scene ends on its own: the glance watches the lobby again.
     rig.playing.set(false);
-    assert_eq!(rig.flow.tick(6.0), Some(Job::Glance));
+    assert_eq!(rig.flow.tick(6.0), Some(Job::GlanceOn(GAME)));
 }
 
 #[test]
@@ -426,24 +426,75 @@ fn no_check_before_the_disclaimer_nor_while_one_runs() {
 fn auto_checks_once_per_appearance_of_the_lobby() {
     let mode = Mode { auto: true, ..full() };
     let mut rig = Rig::new(mode, vec![Ok(lobby(&["示例坏人"], &[0])), Ok(lobby(&["心动星星"], &[]))]);
-    let glance = |rig: &mut Rig, seen: bool, now: f64| {
-        assert_eq!(rig.flow.tick(now), Some(Job::Glance));
+    // Every screen for a new lobby; the checked one's own screen until it is gone for good.
+    let glance = |rig: &mut Rig, on: Job, seen: bool, now: f64| {
+        assert_eq!(rig.flow.tick(now), Some(on), "at {now} s");
         let job = rig.flow.done(Done::Glanced(Ok(seen)), now);
         rig.drive(job, now);
     };
-    glance(&mut rig, true, 0.4);
+    glance(&mut rig, Job::Glance, true, 0.4);
     assert_eq!(rig.flow.check_number, 1);
     assert!(rig.flow.log.iter().any(|line| line == "Check 1 (auto): 1 seats read, 1 黑名单."));
-    glance(&mut rig, true, 0.8);
+    glance(&mut rig, Job::GlanceOn(GAME), true, 0.8);
     rig.calls();
-    glance(&mut rig, false, 1.2);
+    glance(&mut rig, Job::GlanceOn(GAME), false, 1.2);
     assert_eq!(rig.calls(), ["overlay hide"], "the title went: the marks come down at once");
-    glance(&mut rig, true, 1.6);
+    glance(&mut rig, Job::GlanceOn(GAME), true, 1.6);
     assert_eq!(rig.flow.check_number, 1, "a blink is the same lobby: not checked again");
-    glance(&mut rig, false, 2.0);
-    glance(&mut rig, false, 3.0);
-    glance(&mut rig, true, 3.4);
+    glance(&mut rig, Job::GlanceOn(GAME), false, 2.0);
+    glance(&mut rig, Job::GlanceOn(GAME), false, 3.0);
+    glance(&mut rig, Job::Glance, true, 3.4);
     assert_eq!(rig.flow.check_number, 2, "a new lobby is checked");
+}
+
+/// 推演成功 on some of two screens, one above the other: what each glance finds there.
+fn glance_at(rig: &mut Rig, lobbies: &[Rect], now: f64) -> Option<Job> {
+    let job = rig.flow.tick(now).expect("the lobby is watched");
+    let seen = match job {
+        Job::GlanceOn(game) => lobbies.contains(&game),
+        _ => !lobbies.is_empty(),
+    };
+    let next = rig.flow.done(Done::Glanced(Ok(seen)), now);
+    rig.drive(next, now);
+    next
+}
+
+#[test]
+fn auto_finds_the_lobby_of_a_game_on_another_screen_later() {
+    let other = Rect { y: 1080, ..GAME };
+    let there = || Ok(CheckResult { button_box: Some(Rect { x: 100, y: 1180, w: 800, h: 450 }), game_box: Some(other), ..lobby(&["示例坏人"], &[0]) });
+    let here = || Ok(lobby(&["示例坏人"], &[0]));
+    // The game opened again on the other screen, its lobby up the moment the first one's is gone; and a second game,
+    // whose lobby was up there all along.
+    for before in [vec![GAME], vec![GAME, other]] {
+        let mut rig = Rig::new(Mode { auto: true, ..full() }, vec![here(), there()]);
+        assert_eq!(glance_at(&mut rig, &[GAME], 0.0), Some(Job::Check));
+        assert_eq!(glance_at(&mut rig, &before, 0.4), None);
+        assert!(rig.flow.marks_shown());
+        rig.calls();
+        assert_eq!(glance_at(&mut rig, &[other], 0.8), None);
+        assert_eq!(rig.calls(), ["overlay hide"], "not kept up by the lobby on the other screen");
+        let found = (3..=6).map(|tick| f64::from(tick) * 0.4).find(|&now| glance_at(&mut rig, &[other], now).is_some());
+        assert!(found.is_some(), "the lobby on the other screen was never checked");
+        assert_eq!(rig.flow.last_game.map(|(game, _)| game), Some(other));
+        assert!(rig.flow.marks_shown());
+        assert_eq!(rig.flow.tick(4.0), Some(Job::GlanceOn(other)), "and its own screen is watched from then on");
+    }
+}
+
+/// A screen of another size makes the game's window another size too: it is checked again there.
+#[test]
+fn auto_checks_again_when_the_game_goes_to_a_screen_of_another_size() {
+    let other = Rect { x: 1920, y: 0, w: 2560, h: 1440 };
+    let there = CheckResult { game_box: Some(other), ..lobby(&["示例坏人"], &[0]) };
+    let mut rig = Rig::new(Mode { auto: true, ..full() }, vec![Ok(lobby(&["示例坏人"], &[0])), Ok(there)]);
+    assert_eq!(glance_at(&mut rig, &[GAME], 0.0), Some(Job::Check));
+    rig.heard.went.set(Some(Followed::Resized));
+    assert_eq!(glance_at(&mut rig, &[other], 0.4), None);
+    assert!(!rig.flow.marks_shown());
+    let found = (2..=5).map(|tick| f64::from(tick) * 0.4).find(|&now| glance_at(&mut rig, &[other], now).is_some());
+    assert!(found.is_some(), "never checked on its new screen");
+    assert_eq!(rig.flow.last_game.map(|(game, _)| game), Some(other));
 }
 
 #[test]
@@ -998,7 +1049,7 @@ fn auto_says_a_black_picture_once_per_start_of_the_game() {
     glance(&mut rig, Done::GlancedBlack, 9.0);
     assert!(rig.calls().is_empty(), "a loading screen is black for a moment too");
     glance(&mut rig, Done::GlancedBlack, 10.0);
-    assert_eq!(rig.calls(), [said.clone()]);
+    assert_eq!(rig.calls(), [said.as_str()]);
     glance(&mut rig, Done::GlancedBlack, 60.0);
     assert!(rig.calls().is_empty(), "once");
     rig.flow.front_program = || 8;
