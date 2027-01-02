@@ -136,7 +136,7 @@ fn big_pastes_timed() {
     let began = std::time::Instant::now();
     let done = store.import_rows(&rows).unwrap();
     println!("TIMED 50,000 names: import {:?} {done:?}", began.elapsed());
-    for (what, line) in [("same character", "好".repeat(350_000)), ("brackets", "好（（坏）".repeat(70_000))] {
+    for (what, line) in [("same character", "好".repeat(350_000)), ("brackets", "好（（坏）".repeat(70_000)), ("dots, then a name", ".".repeat(350_000) + "好")] {
         let began = std::time::Instant::now();
         let rows = plan(&store, &line).len();
         println!("TIMED 350,000-character line, {what}: read {:?}, {rows} rows", began.elapsed());
