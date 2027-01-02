@@ -2,6 +2,7 @@
 
 use common::limits::MAX_TAG;
 use common::text::head;
+pub use crate::import::tags::merge_reason;
 pub use common::limits::{MAX_NAME, MAX_NOTE, SCENE_KEYS, TAGS};
 pub use common::text::{clean_stored_name, fold, normalize_text as normalize, split_ellipsis, strip_noise, MIN_PREFIX_CHARS};
 
@@ -61,18 +62,6 @@ pub fn kept_name(raw: &str) -> String {
 /// A written reason as the lists keep it.
 pub fn kept_note(raw: &str) -> String {
     head(raw.trim(), MAX_NOTE).into()
-}
-
-/// Two reasons as one: the one that says it all, or both.
-pub fn merge_reason(old: &str, new: &str) -> String {
-    let (old, new) = (old.trim(), new.trim());
-    if new.is_empty() || old.contains(new) {
-        return old.to_string();
-    }
-    if old.is_empty() || new.contains(old) {
-        return kept_note(new);
-    }
-    kept_note(&format!("{old}；{new}"))
 }
 
 /// Known tags pulled out of an explanation; the rest stays the reason.
