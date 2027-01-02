@@ -1,6 +1,7 @@
 """Real input on the built app (Windows only): starts the exe in a data folder of its own, then clicks the main
 window's buttons with SendInput at the screen positions UIAutomation gives, changes 显示 and 方式, opens and closes one
-dialog, and presses the 检查 hotkey. Each step is asserted through settings.json, the app's log, its windows or a
+dialog, adds, imports and uploads in the other dialogs to the end, presses the 检查 hotkey, and in a data folder of its own
+empties everything with 清空数据. Each step is asserted through settings.json, the app's log, its windows or a
 picture of the window; the evidence (windows under each click, styles, z-order, whether the UI thread answers) goes
 to a report. Silent: BLACKLIST_DETECT_SILENT=1.
 
@@ -13,11 +14,14 @@ whether the hotkey starts a check (the log line, or a corner card opening).
 
 import ctypes
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 import time
+import wave
+from array import array
 from ctypes import wintypes
 from pathlib import Path
 
@@ -28,6 +32,12 @@ import uiautomation as auto  # noqa: E402
 from PIL import ImageChops, ImageGrab  # noqa: E402
 
 user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+# 64-bit handles and pointers: ctypes would cut them to an int.
+kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+kernel32.GlobalAlloc.restype = ctypes.c_void_p
+user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+user32.SetClipboardData.restype = ctypes.c_void_p
 user32.WindowFromPoint.argtypes = [wintypes.POINT]
 user32.WindowFromPoint.restype = wintypes.HWND
 user32.GetAncestor.restype = wintypes.HWND
@@ -54,9 +64,7 @@ WS_EX = {0x8: "TOPMOST", 0x20: "TRANSPARENT", 0x80: "TOOLWINDOW", 0x80000: "LAYE
 
 # Features the Rust app does not have yet (docs/dev/handoff-2026-11-25, its open list): their step still runs and
 # shows in the report as a known gap, but does not fail the run. One that passes is said so, to be taken off here.
-KNOWN_GAPS = {
-    "场景管理: button '上传'": "上传 has no handler yet (场景管理's 配乐 wiring is open)",
-}
+KNOWN_GAPS: dict[str, str] = {}
 
 results: list[tuple[str, bool, str]] = []
 notes: list[str] = []
@@ -133,6 +141,35 @@ def clipboard() -> str:
             kernel32.GlobalUnlock(ctypes.c_void_p(handle))
     finally:
         user32.CloseClipboard()
+
+
+def set_clipboard(text: str) -> bool:
+    """`text` on the clipboard, as another program's 复制 leaves it; whether it is there. Another program may hold the
+    clipboard for a moment."""
+    data = (text + "\0").encode("utf-16-le")
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    end = time.time() + 5
+    while time.time() < end and clipboard() != text:
+        if user32.OpenClipboard(None):
+            try:
+                user32.EmptyClipboard()
+                handle = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+                pointer = kernel32.GlobalLock(ctypes.c_void_p(handle))
+                ctypes.memmove(ctypes.c_void_p(pointer), data, len(data))
+                kernel32.GlobalUnlock(ctypes.c_void_p(handle))
+                user32.SetClipboardData(13, handle)  # CF_UNICODETEXT; the clipboard owns the memory now
+            finally:
+                user32.CloseClipboard()
+        time.sleep(0.2)
+    return clipboard() == text
+
+
+def chord(*vks: int) -> None:
+    """Keys held down in order and let go in reverse (Ctrl, then V), with their scan codes as a keyboard sends them."""
+    keys = [(vk, user32.MapVirtualKeyW(vk, 0)) for vk in vks]
+    down = [INPUT(1, _U(ki=KEYBDINPUT(vk, scan, 0, 0, 0))) for vk, scan in keys]
+    send(*down, *[INPUT(1, _U(ki=KEYBDINPUT(vk, scan, 2, 0, 0))) for vk, scan in reversed(keys)])
+    time.sleep(0.3)
 
 
 def window_info(hwnd: int) -> str:
@@ -1071,6 +1108,371 @@ def preview_plays(app: App) -> None:
     time.sleep(0.8)
 
 
+# --- What a player does in the dialogs, to the end: typed, saved, in the file and on the page. ---
+
+
+def new_window(app: App, before: set[int], budget: float = 6, wanted=lambda hwnd: True) -> int:
+    """The window that came since `before` (0 when none did), once it had a moment to draw."""
+    end = time.time() + budget
+    while time.time() < end:
+        hwnd = next((h for h in own_windows(app.proc.pid) if h not in before and h != app.hwnd and wanted(h)), 0)
+        if hwnd:
+            time.sleep(1)
+            return hwnd
+        time.sleep(0.3)
+    return 0
+
+
+def gone(hwnd: int, budget: float = 5) -> bool:
+    end = time.time() + budget
+    while time.time() < end and user32.IsWindowVisible(hwnd):
+        time.sleep(0.2)
+    return not user32.IsWindowVisible(hwnd)
+
+
+def until(check, budget: float = 5):
+    """`check()` once it is true, or as it is when the time is up."""
+    end = time.time() + budget
+    while not (value := check()) and time.time() < end:
+        time.sleep(0.2)
+    return value
+
+
+def page_dialog(app: App, name: str, tab: str, opener: str) -> int:
+    """A page's button clicked; its dialog, or 0 and `name` failed."""
+    if not (open_tab(app, tab) or open_tab(app, tab)):
+        record(name, False, f"tab {tab} not reachable; {lying_over(app)}")
+        return 0
+    button = app.main.ButtonControl(Name=opener, searchDepth=30)
+    if not button.Exists(3, 0.3):
+        record(name, False, f"UIAutomation does not see {opener}")
+        return 0
+    before = set(own_windows(app.proc.pid))
+    click(*center(button))
+    dialog = new_window(app, before)
+    if not dialog:
+        record(name, False, f"{opener} opened no window; {lying_over(app)}")
+    return dialog
+
+
+def press_in(dialog: int, starts: tuple[str, ...]) -> str:
+    """Clicks the dialog's button whose name starts with one of `starts`; the name, or "" when it has none."""
+    for control, _ in auto.WalkControl(auto.ControlFromHandle(dialog), maxDepth=30):
+        if control.ControlTypeName == "ButtonControl" and control.Name.startswith(starts):
+            name = control.Name
+            click(*center(control))
+            return name
+    return ""
+
+
+def boxes(dialog: int) -> list:
+    return [c for c, _ in auto.WalkControl(auto.ControlFromHandle(dialog), maxDepth=30) if c.ControlTypeName == "EditControl"]
+
+
+def value_of(box) -> str:
+    try:
+        return box.GetValuePattern().Value
+    except Exception as error:  # noqa: BLE001 - reported, not raised
+        return f"<no value: {error!r}>"
+
+
+def paste_into(box, text: str) -> str:
+    """A click in the box, what it held selected, and `text` pasted over it with Ctrl+V; what the box holds then."""
+    if not set_clipboard(text):
+        return f"<the clipboard does not take {text!r}>"
+    click(*center(box))
+    time.sleep(0.4)
+    chord(0x11, 0x41)  # Ctrl+A
+    chord(0x11, 0x56)  # Ctrl+V
+    time.sleep(0.4)
+    return value_of(box)
+
+
+def said_in(dialog: int) -> list[str]:
+    """The words a dialog shows: what it says when it refuses."""
+    return [c.Name for c, _ in auto.WalkControl(auto.ControlFromHandle(dialog), maxDepth=30)
+            if c.ControlTypeName == "TextControl" and c.Name]
+
+
+def rows_of(text: str, key: str) -> list[dict]:
+    try:
+        return json.loads(text or "{}").get(key) or []
+    except ValueError:  # read while it was written
+        return []
+
+
+def entries(app: App) -> list[dict]:
+    return rows_of(app.list_file(), "entries")
+
+
+def row_shown(app: App, name: str, budget: float = 3) -> bool:
+    return bool(app.main.ListItemControl(Name=name, searchDepth=30).Exists(budget, 0.3))
+
+
+def finish_add(app: App) -> None:
+    """黑名单 › 添加: a name and a 原因, saved and on the page; the same name again is refused (已经在黑名单里了)."""
+    step, name, why = "黑名单 › 添加 saves the name and its 原因", "示例新人", "反复占位"
+    held = [e.get("name") for e in entries(app)]
+    shown_before = open_tab(app, "黑名单") and row_shown(app, name, 1)
+    for again in (False, True):
+        if again:
+            step = "黑名单 › 添加 refuses a name already there"
+        dialog = page_dialog(app, step, "黑名单", "添加")
+        if not dialog:
+            return
+        found = boxes(dialog)  # 名字, then 原因
+        if len(found) < 2:
+            record(step, False, f"UIAutomation sees {len(found)} text boxes in 添加, not 名字 and 原因")
+            user32.PostMessageW(dialog, 0x0010, 0, 0)
+            return
+        typed = paste_into(found[0], name), paste_into(found[1], why)
+        pressed = press_in(dialog, ("添加",))
+        if not again:
+            closed = gone(dialog)
+            saved = until(lambda: [e for e in entries(app) if e.get("name") == name])
+            shown = row_shown(app, name)
+            ok = (closed and not shown_before and name not in held and shown and len(saved) == 1
+                  and why in str(saved[0].get("reason")))
+            record(step, ok, f"typed {typed}, pressed {pressed!r}, dialog closed {closed}; blacklist.json has {saved}; "
+                             f"row shown {shown} (before: {shown_before})" + ("" if closed else f"; it says {said_in(dialog)}"))
+            if not closed:
+                user32.PostMessageW(dialog, 0x0010, 0, 0)
+                time.sleep(1)
+            if not ok:
+                return
+        else:
+            time.sleep(1)
+            stays = bool(user32.IsWindowVisible(dialog))
+            words = said_in(dialog) if stays else []
+            count = [e.get("name") for e in entries(app)].count(name)
+            record(step, stays and "已经在黑名单里了" in words and count == 1,
+                   f"typed {typed}, pressed {pressed!r}; dialog still open {stays}, it says {words}; {count} of it in blacklist.json")
+            user32.PostMessageW(dialog, 0x0010, 0, 0)
+            gone(dialog)
+
+
+def finish_import(app: App) -> None:
+    """黑名单 › 批量导入: a list from the clipboard, 导入, the rows on the page and in the file; 撤销 takes them out."""
+    step = "批量导入 › 导入 puts the rows in the list"
+    want = {"示例导入甲": ("反复占位", []), "示例导入乙": ("", ["挂机"])}
+    before = entries(app)
+    undo = app.main.TextControl(Name="撤销", searchDepth=30)
+    until(lambda: not undo.Exists(0.2, 0.1), 12)  # 添加's own 撤销 goes after eight seconds
+    dialog = page_dialog(app, step, "黑名单", "批量导入")
+    if not dialog:
+        return
+    copied = set_clipboard("示例导入甲（反复占位）\r\n示例导入乙（挂机）")
+    pasted = press_in(dialog, ("从剪贴板粘贴",))
+    time.sleep(1)
+    windows = set(own_windows(app.proc.pid))
+    pressed = press_in(dialog, ("导入 ", "下一步")) or f"nothing: it says {said_in(dialog)}"
+    if pressed.startswith("下一步"):  # 确认导入: the 标签 to choose first
+        confirm = new_window(app, windows)
+        pressed += " › " + (press_in(confirm, ("导入",)) if confirm else "no 确认导入")
+    # 撤销 is there for eight seconds: found first, then everything else looked at.
+    offered = undo.Exists(5, 0.2)
+    place = center(undo) if offered else (0, 0)
+    after = until(lambda: [e for e in entries(app) if e.get("name") in want], 2)
+    got = {e.get("name"): (e.get("reason"), e.get("tags")) for e in after}
+    shown = [name for name in want if row_shown(app, name, 1)]
+    if offered:
+        where = app.under(*place)
+        click(*place)
+    record(step, got == want and len(shown) == 2 and not any(e.get("name") in want for e in before),
+           f"clipboard set {copied}, pressed {pasted!r} then {pressed!r}; blacklist.json has {got}; rows shown {shown}; {lying_over(app)}")
+    step = "批量导入 › 撤销 takes the rows out again"
+    if not offered or not got:
+        record(step, False, f"撤销 offered {offered}, imported {list(got)}; log: {app.log_text().strip()[-200:]!r}")
+    else:
+        back = until(lambda: entries(app) == before)
+        left = [name for name in want if row_shown(app, name, 0.6)]
+        record(step, back and not left, f"under the click: {where}; the list as before {back}; rows still shown {left}")
+    app.close_extra(set())
+
+
+def finish_guest(app: App) -> None:
+    """嘉宾 › 添加嘉宾: a name, 冰蓝极光 ticked, saved in likes.json and on the page."""
+    step, name = "添加嘉宾 saves the 嘉宾 with the 场景", "示例嘉宾"
+    held = name in likes_file(app)
+    dialog = page_dialog(app, step, "嘉宾", "添加嘉宾")
+    if not dialog:
+        return
+    found = boxes(dialog)
+    typed = paste_into(found[0], name) if found else "UIAutomation sees no text box"
+    scene = auto.ControlFromHandle(dialog).TextControl(Name="冰蓝极光", searchDepth=30)
+    seen = scene.Exists(2, 0.3)
+    if seen:
+        # The row's box has no name of its own: 136 px right of where the name begins (guestedit/parts.slint SceneRow,
+        # 200 px wide: the name at 40, the 16 px box 32 from the right).
+        r = scene.BoundingRectangle
+        scale = (user32.GetDpiForWindow(dialog) or 96) / 96
+        click(r.left + round(136 * scale), (r.top + r.bottom) // 2)
+        time.sleep(0.5)
+        try:
+            grab(dialog).save(app.out / "add-guest.png")
+        except OSError as error:
+            notes.append(f"screenshot add-guest: {error}")
+    pressed = press_in(dialog, ("添加",))
+    closed = gone(dialog)
+    words = [] if closed else said_in(dialog)
+    saved = until(lambda: [g for g in rows_of(likes_file(app), "likes") if g.get("name") == name])
+    shown = row_shown(app, name)
+    ok = (not held and closed and shown and len(saved) == 1 and saved[0].get("scenes") == ["ice"]
+          and saved[0].get("random") is False)
+    record(step, ok, f"typed {typed!r}, 冰蓝极光 seen {seen}, pressed {pressed!r}, dialog closed {closed} {words}; "
+                     f"likes.json has {saved}; row shown {shown}")
+    app.close_extra(set())
+
+
+def songs_kept(app: App) -> list[tuple[str, str]]:
+    """Every uploaded song settings.json lists: its file in custom_sounds, and the name it came with."""
+    sounds = app.settings().get("scene_sounds") or {}
+    return [(song.get("file", ""), song.get("name", "")) for sound in sounds.values() for song in sound.get("songs") or []]
+
+
+def song_rows(dialog: int) -> list[str]:
+    return [c.Name for c, _ in auto.WalkControl(auto.ControlFromHandle(dialog), maxDepth=30)
+            if c.ControlTypeName == "RadioButtonControl" and c.Name.startswith("示例配乐")]
+
+
+def choose_file(app: App, before: set[int], path: Path) -> str:
+    """Windows' own open-file window: the path pasted into 文件名, Enter (or 打开). "" once it is gone, else what is wrong."""
+    def native(hwnd: int) -> bool:
+        klass = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, klass, 64)
+        return klass.value == "#32770"
+
+    picker = new_window(app, before, 20, native)
+    if not picker:
+        return f"no file window within 20 s; {lying_over(app)}"
+    name = auto.ControlFromHandle(picker).EditControl(AutomationId="1148", searchDepth=12)  # 文件名's box (cmb13)
+    if not name.Exists(5, 0.3):
+        return f"no 文件名 box in {window_info(picker)}"
+    held = paste_into(name, str(path))
+    chord(0x0D)  # Enter
+    if not gone(picker, 4):
+        button = auto.ControlFromHandle(picker).ButtonControl(AutomationId="1", searchDepth=12)  # IDOK: 打开
+        if button.Exists(2, 0.3):
+            click(*center(button))
+    if gone(picker, 6):
+        return ""
+    return f"the file window stays; 文件名 held {held!r}; {lying_over(app)}"
+
+
+def upload_song(app: App) -> None:
+    """场景管理 › 上传: a 7 s wav picked in Windows' file window, 选择片段's 确定, the song listed and its file kept; its ✕
+    takes both away."""
+    step = "场景管理 › 上传 keeps the song"
+    song = app.home / "示例配乐.wav"
+    tone = array("h", (round(9000 * math.sin(2 * math.pi * 440 * i / 44100)) for i in range(7 * 44100)))
+    with wave.open(str(song), "wb") as out:
+        out.setparams((1, 2, 44100, 0, "NONE", ""))
+        out.writeframes(tone.tobytes())
+    folder = app.data / "custom_sounds"
+    before = songs_kept(app)
+    dialog = page_dialog(app, step, "嘉宾", "场景管理")
+    if not dialog:
+        return
+    windows = set(own_windows(app.proc.pid))
+    pressed = press_in(dialog, ("上传配乐",))
+    wrong = choose_file(app, windows, song) if pressed else f"no 上传配乐 button; {lying_over(app)}"
+    if wrong:
+        record(step, False, wrong)
+        app.close_extra({dialog})
+        app.close_extra(set())
+        return
+    # Longer than the 5 s a 场景 plays (sound/src/level.rs CLIP_S): 选择片段 opens on it.
+    trim = new_window(app, windows, 20, lambda hwnd: window_title(hwnd) == "选择片段")
+    cut = press_in(trim, ("确定",)) if trim else ""
+    closed = bool(trim) and gone(trim)
+    kept = until(lambda: [s for s in songs_kept(app) if s not in before], 10)
+    rows = until(lambda: song_rows(dialog))
+    there = [(folder / file).is_file() for file, _ in kept]
+    record(step, bool(cut) and closed and len(kept) == 1 and there == [True] and len(rows) == 1,
+           f"选择片段 opened {bool(trim)}, pressed {cut!r}, closed {closed}; settings.json has {kept}, files there {there}; rows {rows}; "
+           f"{said_in(dialog)[-3:]}" + ("" if closed or not trim else f"; 选择片段 says {said_in(trim)}"))
+    step = "场景管理 › ✕ deletes the song and its file"
+    if not (kept and rows):
+        record(step, False, "no song to delete")
+    else:
+        pressed = press_in(dialog, ("删掉这首",))
+        cleared = until(lambda: not any(s in songs_kept(app) for s in kept) and not (folder / kept[0][0]).exists())
+        left = song_rows(dialog)
+        record(step, bool(pressed) and cleared and not left and song.is_file(),
+               f"pressed {pressed!r}; off settings.json and its file gone {cleared}; rows left {left}; the player's own file kept {song.is_file()}")
+    app.close_extra({dialog})
+    app.close_extra(set())
+
+
+def backup_files(app: App) -> dict[str, bytes]:
+    folder = app.data / "backups"
+    return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def clear_confirmed(app: App, exe: str) -> None:
+    """设置 › 关于 › 清空数据, the question answered 清空, in an app and data folder of its own: the lists, the records and
+    the yes to 使用声明 are gone, on the page too, and backups/ still holds the old names."""
+    step = "清空数据 › 清空 empties the lists"
+    app.proc.wait(10)  # one copy of the app at a time
+    out = app.out / "reset"
+    out.mkdir(parents=True, exist_ok=True)
+    fresh = App(exe, app.home / "reset", out)
+    try:
+        if not fresh.find_main():
+            record(step, False, "the second app's main window not found within 60 s")
+            return
+        time.sleep(3)
+        print("清空数据's own app: first start", flush=True)
+        agree(fresh)
+        first_start(fresh)
+        names = [e.get("name") for e in entries(fresh)]
+        guests = [g.get("name") for g in rows_of(likes_file(fresh), "likes")]
+        shown = open_tab(fresh, "黑名单") and row_shown(fresh, "示例坏人")
+        older = backup_files(fresh)
+        if not (open_settings(fresh, "关于") or open_settings(fresh, "关于")):
+            record(step, False, f"设置 › 关于 not reachable; {lying_over(fresh)}")
+            return
+        windows, start = set(own_windows(fresh.proc.pid)), len(fresh.log_text())
+        if not press_in(fresh.hwnd, ("清空",)):
+            record(step, False, "UIAutomation does not see 清空")
+            return
+        asked = new_window(fresh, windows)
+        pressed = press_in(asked, ("清空",)) if asked else ""
+        said = fresh.wait_log("清空数据: data reset.", start, 15)
+
+        def emptied() -> bool:
+            try:
+                found = [json.loads((fresh.data / f"{name}.json").read_text(encoding="utf-8"))
+                         for name in ("blacklist", "likes", "history")]
+            except (OSError, ValueError):  # being written
+                return False
+            return not any(found[at].get(key) for at, key in ((0, "entries"), (1, "likes"), (1, "combos"), (2, "scans")))
+
+        empty, agreed = until(emptied), fresh.settings().get("disclaimer_accepted")
+        record(step, "示例坏人" in names and "心动小鹿" in guests and shown and bool(pressed) and said and empty and not agreed,
+               f"before: {names}, {guests}, row shown {shown}; question opened {bool(asked)}, pressed {pressed!r}, log line {said}; "
+               f"files empty {empty}, 使用声明 agreed {agreed!r}; blacklist.json {fresh.list_file()[:120]!r}")
+        kept = backup_files(fresh)
+        lost = [name for name, held in older.items() if kept.get(name) != held]
+        old_list = [name for name, held in kept.items() if "blacklist" in name and "示例坏人".encode() in held]
+        old_guests = [name for name, held in kept.items() if "likes" in name and "心动小鹿".encode() in held]
+        record("清空数据 keeps the old data in backups", bool(old_list and old_guests) and not lost,
+               f"示例坏人 in {old_list}, 心动小鹿 in {old_guests}; copies changed or gone: {lost}; all: {sorted(kept)}")
+        # A new app again: 使用声明, 环境测试's card and 欢迎使用 come as on a new PC, then the page shows nobody.
+        time.sleep(1.5)
+        print("清空数据's own app: after 清空", flush=True)
+        agree(fresh)
+        first_start(fresh)
+        reached = open_tab(fresh, "黑名单")
+        left = [name for name in names if row_shown(fresh, name, 1)]
+        record("清空数据: 黑名单's page shows nobody after", reached and not left, f"page reached {reached}; rows still shown {left}")
+        fresh.snapshot("after-reset")
+    finally:
+        if fresh.proc.poll() is None:
+            fresh.proc.kill()
+        notes.extend(["--- 清空数据's own app.log", fresh.log_text()])
+
+
 def settings_sections(app: App) -> None:
     """Every section of 设置 and every button in it (清空数据 left out; 导出 has its own check)."""
     for section in ("常规", "帮助", "关于"):
@@ -1187,12 +1589,16 @@ def main() -> int:
         guarded(dialog_buttons, app, "嘉宾", "添加嘉宾", set(PLAY))
         guarded(dialog_buttons, app, "嘉宾", "添加组合", set(PLAY))
         guarded(dialog_buttons, app, "黑名单", "添加", set())
-        # 从剪贴板粘贴 puts in whatever 复制名字 left on the clipboard, so 导入 is left alone after it.
+        # 从剪贴板粘贴 puts in whatever 复制名字 left on the clipboard, so 导入 is left to finish_import.
         guarded(dialog_buttons, app, "黑名单", "批量导入", {"导入"})
+        guarded(finish_add, app)
+        guarded(finish_import, app)
         guarded(row_menus, app)
         guarded(guest_menus, app)
+        guarded(finish_guest, app)
         guarded(dialog_buttons, app, "嘉宾", "场景管理", set(PLAY))
         guarded(preview_plays, app)
+        guarded(upload_song, app)
         app.front()
         guarded(press_hotkey, app)
         guarded(capture_hotkey, app)
@@ -1203,6 +1609,8 @@ def main() -> int:
     finally:
         if app.proc.poll() is None:
             app.proc.kill()
+    # Last, in a data folder of its own: it takes everything away.
+    guarded(clear_confirmed, app, exe)
     return finish(app)
 
 
