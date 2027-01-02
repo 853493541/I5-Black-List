@@ -2,7 +2,7 @@
 //! something else (the file was edited by hand), reads as None and its reader falls back to the default: one odd value
 //! never costs the player the file.
 
-use serde::de::{Deserialize, DeserializeOwned};
+use serde::de::{Deserialize, DeserializeOwned, Error as _};
 use serde_json::{Map, Value};
 
 /// A file, or one row of a list in it.
@@ -32,6 +32,15 @@ impl Fields {
     /// A list of texts, without what is none.
     pub fn texts(&self, key: &str) -> Option<Vec<String>> {
         Some(self.0.get(key)?.as_array()?.iter().filter_map(text).collect())
+    }
+
+    /// The rows of the list a file is for. A file that holds something, but not that list (its key misspelt or damaged), is
+    /// broken: read as empty, the next change would save the emptiness over it.
+    pub fn main_rows(&self, key: &'static str) -> serde_json::Result<Vec<Fields>> {
+        if !self.0.is_empty() && !self.0.contains_key(key) {
+            return Err(serde_json::Error::missing_field(key));
+        }
+        self.rows(key)
     }
 
     /// The rows of a list, none when the file has no such list. One that is not a list of rows is an error: the file

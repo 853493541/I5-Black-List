@@ -107,6 +107,21 @@ fn an_update_that_went_in_says_so_and_logs_the_launcher() {
     assert!(confirm_update(install, "2.0.0").is_empty(), "nothing on the next start");
 }
 
+/// update.check could not be deleted after three seconds and was left there: the next start undid a good update.
+#[test]
+fn an_update_that_cannot_be_confirmed_yet_is_said_once_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let pending = dir.path().join(data::update::stage::PENDING);
+    std::fs::create_dir_all(pending.join("held")).unwrap();
+    assert!(confirm_update(dir.path(), "2.0.0").is_empty());
+    assert!(data::update::stage::unconfirmed(dir.path()), "main.rs tries again");
+    std::fs::remove_dir(pending.join("held")).unwrap();
+    std::fs::remove_dir(&pending).unwrap();
+    std::fs::write(&pending, "").unwrap();
+    assert_eq!(confirm_update(dir.path(), "2.0.0"), vec![Confirmed::Say("已更新到 2.0.0".into())]);
+    assert!(!data::update::stage::unconfirmed(dir.path()));
+}
+
 #[test]
 fn a_launcher_that_failed_is_a_warning() {
     let dir = tempfile::tempdir().unwrap();

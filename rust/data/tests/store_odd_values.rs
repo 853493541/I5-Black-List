@@ -88,3 +88,25 @@ fn a_file_that_is_no_list_is_set_aside_whole() {
         assert_eq!(std::fs::read(work.path().join(kept.unwrap())).unwrap(), serde_json::to_vec(&saved).unwrap());
     }
 }
+
+/// A misspelt top key (edited by hand, or one damaged byte) opened as an empty list with no word, and the next change saved
+/// the emptiness over it.
+#[test]
+fn a_list_file_without_its_list_is_set_aside_and_said() {
+    for (file, saved, says) in [
+        ("blacklist.json", json!({"entris": [{"name": "示例坏人"}]}), "黑名单文件坏了，已备份"),
+        ("likes.json", json!({"likez": [{"name": "心动小鹿"}], "combos": [], "me": {}}), "嘉宾文件坏了，已备份"),
+        ("history.json", json!({"scan": [{"at": "", "names": []}]}), "记录文件坏了，已备份"),
+    ] {
+        let work = tempfile::tempdir().unwrap();
+        let mut store = open(work.path(), file, &saved);
+        assert_eq!(store.load_warning, says, "{file}");
+        store.add("新来的路人", "", &[]).unwrap();
+        store.add_like("心动星星", "", "", &Scenes::default()).unwrap();
+        let aside = std::fs::read_dir(work.path()).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains(".unreadable-"));
+        assert_eq!(std::fs::read(aside.expect(file).path()).unwrap(), serde_json::to_vec(&saved).unwrap(), "{file}");
+        // A file with nothing in it at all holds nothing to lose.
+        let work = tempfile::tempdir().unwrap();
+        assert_eq!(open(work.path(), file, &json!({})).load_warning, "", "{file}");
+    }
+}

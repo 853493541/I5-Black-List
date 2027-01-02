@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           git fetch origin tag v1.0.1 --no-tags --depth=1
-          git diff --exit-code v1.0.1 HEAD -- build/launcher/Launcher.cs blacklist_detect/updater.py blacklist_detect/names.py
+          git diff --exit-code v1.0.1 HEAD -- blacklist_detect/updater.py blacklist_detect/names.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -57,13 +57,17 @@ jobs:
           RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
         run: cargo build -p data --example switchover_probe
       - name: Release script tests
-        run: python -m pytest -q -p no:cacheprovider tests/test_rust_switchover.py -k "not end_to_end"
+        run: python -m pytest -q -p no:cacheprovider tests/test_rust_switchover.py tests/test_launcher.py -k "not end_to_end"
       - name: Switch-over (Launcher.cs port)
         if: matrix.os == 'ubuntu-latest'
         run: python tools/rust_golden_switchover.py --probe rust/target/debug/examples/switchover_probe
       - name: Build the real launcher
         if: matrix.os == 'windows-latest'
-        run: python build/build_launcher.py
+        shell: bash
+        # v1.0.1's own, the one players have: an update never replaces it.
+        run: |
+          git show v1.0.1:build/launcher/Launcher.cs > build/launcher/Launcher.cs
+          python build/build_launcher.py
       - name: Switch-over (real launcher exe)
         if: matrix.os == 'windows-latest'
         run: python tools/rust_golden_switchover.py --probe rust/target/debug/examples/switchover_probe.exe --launcher dist/exe/模仿者小工具.exe

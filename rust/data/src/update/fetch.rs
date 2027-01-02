@@ -36,12 +36,20 @@ fn checked(response: Result<Response, HttpError>) -> Result<Response, HttpError>
     Ok(response)
 }
 
-/// The newest release when it is newer than current and properly signed; None when there is none.
+/// The newest release when it is newer than current and properly signed; None when there is none. An answer that is not
+/// newer is checked with one more address: a proxy can keep an old version.json for days.
 /// `key` None is the release key; `folder` holds mirrors.json.
 pub fn fetch_release(http: &mut dyn Http, current: &str, folder: &Path, key: Option<&str>) -> Result<Option<Release>, UpdateError> {
     let (mut missing, mut forged) = (0, 0);
     let tried = mirrors(folder);
+    let mut up_to_date = false;
     for prefix in &tried {
+        if up_to_date {
+            // Whatever goes wrong with the second answer, the first stands.
+            return Ok(ask(http, prefix, key).filter(|release| parse_version(&release.version) > parse_version(current)).inspect(|release| {
+                remember(folder, prefix, &release.mirrors);
+            }));
+        }
         let manifest = match http.get(&format!("{prefix}{MANIFEST_URL}")) {
             Ok(response) if response.status == 404 => {
                 missing += 1;
@@ -60,7 +68,13 @@ pub fn fetch_release(http: &mut dyn Http, current: &str, folder: &Path, key: Opt
         }
         let release = Release { mirror: prefix.clone(), ..read_manifest(&manifest)? };
         remember(folder, prefix, &release.mirrors);
-        return Ok((parse_version(&release.version) > parse_version(current)).then_some(release));
+        if parse_version(&release.version) > parse_version(current) {
+            return Ok(Some(release));
+        }
+        up_to_date = true;
+    }
+    if up_to_date {
+        return Ok(None);
     }
     if forged > 0 {
         return Err(UpdateError::Unreadable);
@@ -69,6 +83,16 @@ pub fn fetch_release(http: &mut dyn Http, current: &str, folder: &Path, key: Opt
         return Ok(None);
     }
     Err(UpdateError::NoConnection)
+}
+
+/// The signed release one address names, if it answers with one.
+fn ask(http: &mut dyn Http, prefix: &str, key: Option<&str>) -> Option<Release> {
+    let manifest = checked(http.get(&format!("{prefix}{MANIFEST_URL}"))).ok()?.body;
+    let signature = checked(http.get(&format!("{prefix}{MANIFEST_URL}.sig"))).ok()?.body;
+    if !verify(&manifest, &String::from_utf8_lossy(&signature), key) {
+        return None;
+    }
+    Some(Release { mirror: prefix.to_string(), ..read_manifest(&manifest).ok()? })
 }
 
 /// Where download() puts the zip in folder.

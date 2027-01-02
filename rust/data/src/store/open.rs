@@ -81,7 +81,7 @@ impl Store {
     }
 
     fn open_entries(&mut self) {
-        let parse = |saved: &Fields| Ok(saved.rows("entries")?.iter().filter_map(Entry::read).collect());
+        let parse = |saved: &Fields| Ok(saved.main_rows("entries")?.iter().filter_map(Entry::read).collect());
         let path = self.blacklist_path();
         if let Opened::Read(entries) = self.read(&path, parse, "黑名单文件坏了，已备份", "黑名单读不了，改动不会保存") {
             self.entries = entries;
@@ -91,7 +91,7 @@ impl Store {
     fn open_likes(&mut self) {
         let parse = |saved: &Fields| {
             let mut likes: Vec<Like> = Vec::new();
-            for like in saved.rows("likes")?.iter().filter_map(Like::read) {
+            for like in saved.main_rows("likes")?.iter().filter_map(Like::read) {
                 if !likes.iter().any(|kept| fold(&kept.name) == fold(&like.name)) {
                     likes.push(like);
                 }

@@ -335,3 +335,193 @@ fn a_full_disk_while_unpacking_is_not_called_a_broken_update() {
     let _ = std::process::Command::new("umount").arg(&root).status();
     assert!(matches!(staged, Err(UpdateError::Io(_))), "{staged:?}");
 }
+
+/// version.json for `version` at `prefix`, signed with a throwaway key.
+fn publishes(pages: common::Pages, prefix: &str, version: &str) -> common::Pages {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use ed25519_dalek::Signer as _;
+    let url = format!("{}{version}/x.zip", update::DOWNLOADS);
+    let manifest = serde_json::json!({
+        "version": version, "base": "v1.0.1", "update": { "url": url, "sha256": "a".repeat(64), "size": 3 }
+    })
+    .to_string()
+    .into_bytes();
+    let signature = STANDARD.encode(ed25519_dalek::SigningKey::from_bytes(&[7; 32]).sign(&manifest).to_bytes());
+    let at = format!("{prefix}{}", update::MANIFEST_URL);
+    pages.with(&format!("{at}.sig"), Some((200, signature.into_bytes()))).with(&at, Some((200, manifest)))
+}
+
+/// The proxy that worked last is asked first; one that kept an old version.json hid every update behind it.
+#[test]
+fn an_address_that_is_behind_does_not_hide_an_update() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let key = STANDARD.encode(ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
+    let found = |folder: &Path, pages: &mut common::Pages| {
+        fetch::fetch_release(pages, "v2.0.0", folder, Some(&key)).map(|found| found.map(|release| release.version))
+    };
+    let folder = tempfile::tempdir().unwrap();
+    mirrors::remember(folder.path(), MIRRORS[2], &[]);
+    let mut pages = publishes(publishes(common::Pages::default(), MIRRORS[2], "v2.0.0"), "", "v2.0.1");
+    assert_eq!(found(folder.path(), &mut pages), Ok(Some("v2.0.1".into())));
+    assert_eq!(mirrors::mirrors(folder.path())[0], "", "the address that has it is asked first from now on");
+    // Up to date: one more address is asked and no third, whatever it says; the first that answered stays first.
+    for other in [Some((404, Vec::new())), Some((200, b"<html>".to_vec())), None] {
+        mirrors::remember(folder.path(), MIRRORS[2], &[]);
+        let mut pages = publishes(common::Pages::default(), MIRRORS[2], "v2.0.0").with(update::MANIFEST_URL, other);
+        pages = publishes(pages, MIRRORS[1], "v2.0.1");
+        assert_eq!(found(folder.path(), &mut pages), Ok(None));
+        assert!(!pages.asked.iter().any(|url| url.starts_with(MIRRORS[1])), "{:?}", pages.asked);
+        assert_eq!(mirrors::mirrors(folder.path())[0], MIRRORS[2]);
+    }
+}
+
+/// What the launcher of v1.0.1 does as it is clicked (its Updates.Run; an update never replaces it, so this is the one
+/// every friend has): true when it put the old version back.
+fn v101_launcher(root: &Path) -> bool {
+    fn under(top: &Path, dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            if entry.path().is_dir() {
+                under(top, &entry.path(), out);
+            } else {
+                out.push(entry.path().strip_prefix(top).unwrap().to_path_buf());
+            }
+        }
+    }
+    let files = |dir: &Path| {
+        let mut out = Vec::new();
+        under(dir, dir, &mut out);
+        out
+    };
+    let (staged, backup, pending) = (root.join(stage::STAGED), root.join(stage::BACKUP), root.join(stage::PENDING));
+    let lay = |from: &Path, to: &Path| {
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::rename(from, to).unwrap();
+    };
+    if staged.is_dir() {
+        let _ = std::fs::remove_dir_all(&backup);
+        std::fs::create_dir(&backup).unwrap();
+        std::fs::rename(staged.join(stage::VERSION_FILE), &pending).unwrap();
+        let mut added = String::new();
+        for rel in files(&staged) {
+            if root.join(&rel).exists() {
+                lay(&root.join(&rel), &backup.join(&rel));
+            } else {
+                added += &format!("{}\n", rel.display());
+            }
+            lay(&staged.join(&rel), &root.join(&rel));
+        }
+        std::fs::write(backup.join(".added"), added).unwrap();
+        std::fs::remove_dir_all(&staged).unwrap();
+        return false;
+    }
+    if !pending.exists() {
+        return false;
+    }
+    if backup.is_dir() {
+        for rel in std::fs::read_to_string(backup.join(".added")).unwrap().lines() {
+            std::fs::remove_file(root.join(rel)).unwrap();
+        }
+        std::fs::remove_file(backup.join(".added")).unwrap();
+        files(&backup).iter().for_each(|rel| lay(&backup.join(rel), &root.join(rel)));
+        std::fs::remove_dir_all(&backup).unwrap();
+    }
+    std::fs::remove_file(&pending).unwrap();
+    true
+}
+
+/// A v1.0.1 folder with 2.0 waiting in update.new.
+fn about_to_switch() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("app");
+    std::fs::create_dir_all(root.join("runtime")).unwrap();
+    std::fs::create_dir_all(root.join("blacklist_detect")).unwrap();
+    std::fs::write(root.join("runtime/模仿者小工具.exe"), "python").unwrap();
+    std::fs::write(root.join("runtime/python311.dll"), "python").unwrap();
+    std::fs::write(root.join("blacklist_detect/__init__.py"), "v1.0.1").unwrap();
+    let list = "runtime/模仿者小工具.exe\nblacklist_detect/__init__.py\nblacklist_detect/files.txt\nblacklist_detect/new_part.py\n";
+    let zipped = folder.path().join("u.zip");
+    update_zip(&zipped, &[("BlackListDetect/runtime/模仿者小工具.exe", b"rust"), ("BlackListDetect/blacklist_detect/files.txt", list.as_bytes())]);
+    stage::stage(&zipped, &root, "v9.0.0").unwrap();
+    folder
+}
+
+/// Each way the first start after an update can go, with the launcher friends have: a good update stays, a bad one goes.
+#[test]
+fn every_first_start_after_an_update_ends_on_a_version_that_works() {
+    use data::update::switchover::after_good_start;
+    let app = |root: &Path| std::fs::read_to_string(root.join("runtime/模仿者小工具.exe")).unwrap();
+    let marks = |root: &Path| [stage::PENDING, stage::STARTING].map(|name| root.join(name).exists());
+
+    // Normal: it opens, names are read, and the old version goes.
+    let folder = about_to_switch();
+    let root = &folder.path().join("app");
+    assert!(!v101_launcher(root) && !stage::begin_start(root));
+    assert!(stage::confirm_started(Some(root), "v9.0.0"));
+    after_good_start(root, "v9.0.0");
+    assert!(!v101_launcher(root) && !stage::begin_start(root), "the next start finds nothing to do");
+    assert_eq!((app(root).as_str(), marks(root)), ("rust", [false, false]));
+    assert!(!root.join(stage::BACKUP).exists() && !root.join("runtime/python311.dll").exists());
+
+    // The icon clicked again while it opens: the second launcher leaves it, and it is confirmed.
+    let folder = about_to_switch();
+    let root = &folder.path().join("app");
+    assert!(!v101_launcher(root) && !stage::begin_start(root));
+    assert!(!v101_launcher(root), "a good update is not undone");
+    assert!(stage::confirm_started(Some(root), "v9.0.0"));
+    assert_eq!(app(root), "rust");
+
+    // The power goes while it opens: the next start goes on with it.
+    let folder = about_to_switch();
+    let root = &folder.path().join("app");
+    assert!(!v101_launcher(root) && !stage::begin_start(root));
+    assert!(!v101_launcher(root) && !stage::begin_start(root));
+    assert!(stage::confirm_started(Some(root), "v9.0.0"));
+    assert_eq!(app(root), "rust");
+
+    // It opens but cannot read names (models missing): it is kept, and so is every file of the old version.
+    let folder = about_to_switch();
+    let root = &folder.path().join("app");
+    assert!(!v101_launcher(root) && !stage::begin_start(root));
+    assert!(stage::confirm_started(Some(root), "v9.0.0"));
+    assert!(!v101_launcher(root));
+    assert_eq!(std::fs::read_to_string(root.join(stage::BACKUP).join("runtime/模仿者小工具.exe")).unwrap(), "python");
+    assert!(root.join("runtime/python311.dll").exists());
+
+    // It crashes before it can count its starts (an exe that does not run): back at the next click.
+    let folder = about_to_switch();
+    let root = &folder.path().join("app");
+    assert!(!v101_launcher(root) && v101_launcher(root));
+    assert_eq!((app(root).as_str(), marks(root)), ("python", [false, false]));
+
+    // It crashes at every start, later than that: two tries, and the third hands it back to the launcher.
+    let folder = about_to_switch();
+    let root = &folder.path().join("app");
+    for hands_back in [false, false, true] {
+        assert!(!v101_launcher(root));
+        assert_eq!(stage::begin_start(root), hands_back);
+    }
+    assert!(v101_launcher(root));
+    assert_eq!((app(root).as_str(), marks(root)), ("python", [false, false]));
+    assert!(!root.join("blacklist_detect/new_part.py").exists());
+}
+
+/// update.check held for a moment as 2.0 starts (an antivirus looks at it): the launcher of v1.0.1 would undo the update.
+#[test]
+fn a_mark_held_for_a_moment_is_let_go_while_the_app_starts() {
+    let folder = tempfile::tempdir().unwrap();
+    let pending = folder.path().join(stage::PENDING);
+    std::fs::create_dir_all(pending.join("held")).unwrap();
+    std::fs::create_dir(folder.path().join(stage::BACKUP)).unwrap();
+    let held = pending.clone();
+    let lets_go = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::fs::remove_dir(held.join("held")).unwrap();
+        std::fs::remove_dir(&held).unwrap();
+        std::fs::write(&held, "v2.0.0").unwrap();
+    });
+    assert!(!stage::begin_start(folder.path()));
+    lets_go.join().unwrap();
+    assert!(!pending.exists());
+    assert!(stage::unconfirmed(folder.path()) && stage::confirm_started(Some(folder.path()), "v2.0.0"));
+    assert!(!stage::unconfirmed(folder.path()));
+}
