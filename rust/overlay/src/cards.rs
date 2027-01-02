@@ -64,8 +64,8 @@ impl Layout {
         let spacing = py_round(4.0 * scale).max(2);
         let name_px = px(point);
         // A QLabel's height: the line and one pixel (QLabel.sizeHint).
-        let label_h = face.height(name_px) + 1;
-        let name_w = people.iter().map(|p| face.advance(&p.name, name_px)).max().unwrap_or(0);
+        let label_h = face.bold().height(name_px) + 1;
+        let name_w = people.iter().map(|p| face.bold().advance(&p.name, name_px)).max().unwrap_or(0);
         let pill_h = face.height(px(SMALL_PT)) + 7;
         let rows: Vec<Row> = people
             .iter()
@@ -111,7 +111,8 @@ struct Dress<'a> {
 
 fn paint_rows(canvas: &mut Canvas, face: &Face, layout: &Layout, people: &[Person], dress: &Dress, at: (i32, i32), room: i32) {
     let name_px = px(layout.point);
-    let (ascent, label_h) = (face.ascent(name_px), face.height(name_px) + 1);
+    let bold = face.bold();
+    let (ascent, label_h) = (bold.ascent(name_px), bold.height(name_px) + 1);
     let (small, small_h) = (px(SMALL_PT), face.height(px(SMALL_PT)));
     let mut y = at.1;
     for (index, (row, person)) in layout.rows.iter().zip(people).enumerate() {
@@ -126,7 +127,7 @@ fn paint_rows(canvas: &mut Canvas, face: &Face, layout: &Layout, people: &[Perso
             x += row.lead + 6;
         }
         let label_y = y + (row.height - label_h) / 2;
-        face.draw(canvas, &person.name, x as f32, (label_y + ascent) as f32, name_px, dress.ink);
+        bold.draw(canvas, &person.name, x as f32, (label_y + ascent) as f32, name_px, dress.ink);
         x += layout.name_w + 8;
         for (tag, w) in &row.pills {
             x += 6;

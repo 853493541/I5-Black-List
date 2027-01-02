@@ -281,3 +281,27 @@ fn every_shown_row_of_the_hit_card_has_an_info_spot_inside_the_picture() {
     let clear = render(&result(vec![seat("心动小鹿", SeatKind::Guest)], BUTTON), Extras::default(), [0, 0, 2880, 1560], &style).unwrap();
     assert!(clear.spots.is_empty());
 }
+
+/// The names on the cards and the words on the button are bold, as v1.0.1 had them; the tags are not.
+#[test]
+fn names_and_the_buttons_words_are_bold() {
+    let Some(face) = face() else { return };
+    if std::ptr::eq(face.bold(), &face) {
+        return; // No bold face on this PC.
+    }
+    let ink = |face: &Face| {
+        let mut canvas = Canvas::new(200, 40, 2.0);
+        face.draw(&mut canvas, "心动小鹿", 4.0, 28.0, 24.0, tiny_skia::Color::WHITE);
+        canvas.pixmap.pixels().iter().map(|p| u32::from(p.alpha())).sum::<u32>()
+    };
+    assert!(ink(face.bold()) * 10 > ink(&face) * 12, "{} against {}", ink(face.bold()), ink(&face));
+    // The 黑名单 card's light names against the same card with the regular face alone.
+    let (path, index) = overlay::text::SYSTEM_FACES.iter().find(|(path, _)| std::path::Path::new(path).is_file()).unwrap();
+    let plain = Face::from_bytes(std::fs::read(path).unwrap(), *index).unwrap();
+    let people = [Person { name: "心动小鹿".into(), tags: vec![] }];
+    let light = |face: &Face| {
+        let card = overlay::cards::hit_card(face, &people, 74, 2.0);
+        card.pixmap.pixels().iter().filter(|p| p.red() > 200 && p.green() > 200 && p.blue() > 200).count()
+    };
+    assert!(light(&face) * 10 > light(&plain) * 12, "{} bright pixels against {}", light(&face), light(&plain));
+}

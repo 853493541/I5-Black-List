@@ -132,7 +132,7 @@ fn brass(canvas: &mut Canvas, cover: RectF, radius: f32, text: &str, face: Optio
         }
     }
     // The words, dead center on the cover.
-    if let (Some(face), false) = (face, text.is_empty()) {
+    if let (Some(face), false) = (face.map(Face::bold), text.is_empty()) {
         let px = py_round(cover.h * 0.36).clamp(12, 30) as f32;
         let (x0, y0, x1, y1) = face.ink(text, px);
         let (cx, cy) = cover.center();

@@ -13,9 +13,12 @@ The user's words; a status each. Done means proven, with the evidence named. Old
 | C6 | "look into ooutdated CI tests" | Merged (77645b7); rust-switchover and tests green |
 | C7 | "about the stream part, come up with a plan, possiblity of downlading that on win 10 of your mahicnes and test? if not, a plan to check on my pc?" | Done in part: 直播姬 installs on GitHub's Windows but needs a login, so OBS, which it is built on, stands in; two bugs found and fixed; the plan for the user's PC is in `docs/dev/stream-check.md` |
 | C8 | "Come up with a thing about running the stream thing on your PC ... my Windows is actually Windows 11 ... It doesn't really match" | Done with a real OBS on Windows 10; 直播姬's own parts pass on Windows Server only, its installer is refused now |
-| C9 | "You can connect to my PC. You can test it right now." | Done: full-screen, windowed, minimised and a 嘉宾 scene pass in the real 直播姬, with a picture of a lobby (stream-check.md) |
+| C9 | "You can connect to my PC. You can test it right now." | Done: windowed, minimised and a 嘉宾 scene pass in the real 直播姬, with a picture of a lobby; full-screen in a scene made for a small window misplaces the marks, which the user does not want fixed (stream-check.md) |
 | C10 | "save the picture that you used to my desktop so I can manually check" | Done: `lobby-test-picture.png` on the user's desktop; their own look is open |
 | C11 | "can we release one version that does both ... The first step is something backup ... come up with a release plan?" | Written: `docs/dev/release-plan-2.0.md`; waits for the user's yes |
+| C12 | 竖琴清风 and 数学公式: "we still haven't fixed the problem where the bottom button related part is uncovered ... we need a better new version ... two Opus extra high agent ... I want it to be good" | Building: branches `claude-tmp/scene-lyre` and `claude-tmp/scene-equation` (local) |
+| C13 | The first new versions: "a little bit too shiny"; "the green border is too strong ... the birds being a little more animated ... moving correctly"; "the pink heart is taking too big of size ... the scene is towards blue ... it focuses on the big thing rather than improving the smaller things" | In C12 |
+| C14 | "The goal of this is improving general quality ... not one big enhancement or making into another scene. It still feels exactly like before, but everything is better quality." | The rule for C12: v1.0.1's scene, place for place, every part better made, and the bottom closed |
 
 ## The ranking (C3)
 

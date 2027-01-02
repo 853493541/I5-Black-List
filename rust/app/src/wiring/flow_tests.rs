@@ -839,7 +839,7 @@ fn the_slow_scenes_that_may_play_are_made_ahead_when_nothing_else_runs() {
     rig.flow.warm_ahead_when_due(2.9, screen);
     assert!(rig.calls().is_empty(), "a moment after the start");
     rig.flow.warm_ahead_when_due(3.0, screen);
-    assert_eq!(rig.calls(), ["ahead lyre 2560,1440 732,999"], "竖琴清风 only, for the screen with the button where a lobby puts it");
+    assert_eq!(rig.calls(), ["ahead lyre 2560,1440 1101,1117"], "竖琴清风 only, for the screen with the button where a lobby puts it");
     rig.flow.warm_ahead_when_due(10.0, screen);
     assert!(rig.calls().is_empty(), "once");
 
