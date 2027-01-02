@@ -11,6 +11,7 @@ on:
     branches: ["1.x", "claude/kind-galileo-08dymi"]
     paths:
       - "rust/**"
+      - "!rust/app/input_test/**"
       - "blacklist_detect/**"
       - "build/make_rust_release.py"
       - "build/build_launcher.py"
@@ -22,6 +23,7 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      - "!rust/app/input_test/**"
       - "blacklist_detect/**"
       - "build/make_rust_release.py"
       - "build/build_launcher.py"

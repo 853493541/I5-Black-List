@@ -30,12 +30,26 @@ import websocket
 from PIL import Image, ImageChops, ImageGrab, ImageTk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_visible import Lobby, press, record, results, tail, user32, windows_of  # noqa: E402
+from check_visible import ROOT, Lobby, press, record, results, tail, user32, windows_of  # noqa: E402
 from marks import Windowed, start  # noqa: E402
 from stream import TITLE, build, client_on_screen, consoles, streaming_app  # noqa: E402
 
 CANVAS = (1920, 1080)
 PORT = 4466
+
+
+# Where the sample lobby, a crop, lies in a whole 1920x1080 frame: the app finds the game's frame from the lobby's own
+# marks, and with the crop just centred (check_visible's Lobby) that frame was bigger than the window OBS captures.
+WHOLE = (22, 28, 1755, 910)
+
+
+def whole_frame(width: int, height: int) -> Image.Image:
+    """The sample lobby where a real 16:9 game has it."""
+    left, top, wide, high = (round(v * width / 1920) for v in WHOLE)
+    frame = Image.new("RGB", (width, height))
+    crop = Image.open(ROOT / "blacklist_detect" / "assets" / "sample-lobby.jpg").convert("RGB")
+    frame.paste(crop.resize((wide, high), Image.LANCZOS), (left, top))
+    return frame
 
 
 class Obs:
@@ -148,6 +162,8 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
     else:
         lobby = root
         lobby.tk.title("MuMu 模拟器 (full-screen lobby)")
+    lobby.photo = ImageTk.PhotoImage(whole_frame(lobby.photo.width(), lobby.photo.height()))
+    next(iter(lobby.tk.winfo_children())).configure(image=lobby.photo)
     root.pump(0.5)
     game = user32.GetAncestor(lobby.tk.winfo_id(), 2)  # GA_ROOT
     # Tk makes a window without a frame a tool window, which OBS does not list; MuMu's full-screen window is an ordinary one.
