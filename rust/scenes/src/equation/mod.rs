@@ -1,10 +1,9 @@
-//! 数学公式: the blueprint night with the heart's equations writing themselves in chalk, its Fourier
-//! circles tracing it, a cardioid in gold, a golden spiral, drifting symbols, and the chalk crumbling
-//! to dust at the end.
+//! 数学公式: the blueprint night with the heart's equations writing themselves in chalk, its Fourier circles tracing it,
+//! a cardioid in gold, a golden spiral, drifting symbols, and the chalk crumbling to dust at the end.
 //!
-//! The still parts (letters and their glow, the big drawings, the heart's glass, the board's grain) are
-//! worked out per pixel once on the CPU and kept in one atlas; the shader draws them in chalk as far as
-//! they have got, lit by the heart. Letters come from the font files named in `text`.
+//! The still parts (letters and their glow, the big drawings, the heart's glass, the board's grain) are worked out per
+//! pixel once on the CPU and kept in one atlas; the shader draws them in chalk as far as they have got. Letters come from
+//! the font files named in `text`, the order a hand writes them in from `letters`.
 
 mod air;
 pub mod atlas;
@@ -13,6 +12,7 @@ pub mod formula;
 pub mod gpu;
 pub mod heart;
 pub mod hook;
+mod letters;
 pub mod light;
 mod plate;
 mod play_times;
@@ -26,8 +26,8 @@ use atlas::{Atlas, Tile};
 use formula::{brace, formula, it, lit, Formula, Item, Style};
 use heart::{Heart, Readout};
 use play_times::{power, roll, times, NAME};
-use prim::{f4, Frame, Globals, HAZE, LIGHT};
-use sketch::{paint_spiral, spiral, Polar, Sketch};
+use prim::{f4, Frame, Globals};
+use sketch::{Polar, Spiral};
 use text::{Fonts, Shape};
 
 use crate::draw::win;
@@ -63,7 +63,7 @@ pub struct Equation {
     readout: Readout,
     heart: Heart,
     polar: Polar,
-    spiral: Sketch,
+    spiral: Spiral,
     symbols: Vec<Tile>,
     /// Where symbols fade: round every formula and drawing.
     boxes: Vec<Rect>,
@@ -146,13 +146,16 @@ impl Equation {
         let polar = Polar::new(polar_at, 46.0 * u, u, &mut atlas);
         let (gw, gh) = (136.0 * u * (1.0 + 5f64.sqrt()) / 2.0, 136.0 * u);
         let golden = [width - 14.0 * u - gw, height - 10.0 * u - gh, gw, gh];
-        let spiral = spiral(golden, u, fonts, &mut atlas);
+        let spiral = Spiral::new(golden, u, fonts, &mut atlas);
         let symbols = air::symbols(u, fonts, &mut atlas);
         let grow = |r: Rect, d: f64| [r[0] - d, r[1] - d, r[2] + 2.0 * d, r[3] + 2.0 * d];
         let mut boxes: Vec<Rect> = formulas.iter().chain([&readout.name]).map(|f| grow(f.bbox, 14.0 * u)).collect();
         boxes.push([origin[0] - 130.0 * u, 0.0, 260.0 * u, origin[1] + 100.0 * u]);
         boxes.push([polar_at[0] - 104.0 * u, 0.0, 208.0 * u, polar_at[1] + 104.0 * u]);
         boxes.push(grow(golden, 10.0 * u));
+        // The button with the marks beside it, and the players.
+        boxes.push([gap[0], gap[1], gap[2], button[1] + button[3] + 10.0 * u - gap[1]]);
+        boxes.push([0.136 * width, 0.297 * height, 0.8 * width, 0.53 * height]);
         Self { width, height, gap, button, u, atlas, grain, formulas, readout, heart, polar, spiral, symbols, boxes }
     }
 
@@ -162,7 +165,7 @@ impl Equation {
         Globals {
             size: f4(self.width, self.height, self.u, play_times::paper(t)),
             heart: f4(m[0], m[1], power(t), t),
-            gap: f4(self.gap[0], self.gap[1], self.gap[2], self.gap[3]),
+            button: f4(self.button[0], self.button[1], self.button[2], self.button[3]),
             grain: f4(self.grain.x, self.grain.y, shift(60), shift(61)),
         }
     }
@@ -174,22 +177,19 @@ impl Equation {
 
     /// Everything drawn at t seconds over the lobby and the paper.
     pub fn paint(&self, t: f64, play: Play) -> Frame {
-        let (w, h, u) = (self.width, self.height, self.u);
+        let (w, u) = (self.width, self.u);
         let mut f = Frame::new(self.globals(t, play.seed));
         if t >= DURATION {
             return f;
         }
         f.opacity = win(t, 0.0, 0.3);
         if play.level == Level::Full {
-            let there = 0.2 * play_times::paper(t);
-            f.air(HAZE, [0.0, 0.0, 0.137 * w, h], 0.137 * w, "#a9cdec", there);
-            f.air(HAZE, [0.935 * w, 0.0, w, h], 0.137 * w, "#a9cdec", there);
-            let (m, r) = (self.heart.middle, 350.0 * u);
-            f.air(LIGHT, [m[0] - r, 0.0, w, 0.3 * h], r, "#ff7fa6", 0.42 * power(t));
-            f.air(LIGHT, [0.935 * w, 0.3 * h, w, m[1] + r], r, "#ff7fa6", 0.42 * power(t));
+            // At the climax the heart lights the paper close round it a little.
+            let (m, r) = (self.heart.middle, 230.0 * u);
+            f.light([m[0] - r, 0.0, w, m[1] + r], r, "#f0a0ba", 0.13 * power(t));
         }
         air::drift(self, &mut f, t, play);
-        paint_spiral(&self.spiral, &mut f, t, play);
+        self.spiral.paint(&mut f, t, play);
         self.polar.paint(&mut f, t, play);
         let when = times(play.seed);
         for (i, formula) in self.formulas.iter().enumerate() {
@@ -198,7 +198,6 @@ impl Equation {
         self.readout.name.paint(&mut f, t, u, play, NAME, when[NAME]);
         self.readout.paint(&mut f, t, TAU * self.heart.lap(t));
         self.heart.paint(&mut f, t, play);
-        air::dust(self, &mut f, t, play);
         f
     }
 }

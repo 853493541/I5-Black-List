@@ -1,5 +1,5 @@
-//! When things happen. The tune swells to about 1.5 s, dips at 3.0-3.4 s and swells again to about 3.9 s:
-//! everything is written by the dip, the heart closes and lights up into the second swell, then it all crumbles.
+//! When things happen: the circles trace the heart while the formulas are written, it fills and beats, the last formula
+//! is done by 3.6 s, the heart's light swells softly to the music's climax at 3.9 s, then it all crumbles.
 
 use crate::draw::{ease_in, ease_out, win};
 use crate::play::Play;
@@ -7,9 +7,17 @@ use crate::play::Play;
 /// The heart is at its brightest.
 pub const CLIMAX: f64 = 3.9;
 /// The heart's circles start and close its line.
-pub const LAP: (f64, f64) = (0.6, 3.42);
+pub const LAP: (f64, f64) = (0.6, 2.45);
+/// It fills from its middle out.
+pub const FILL: (f64, f64) = (2.45, 3.3);
+/// It beats once, and a line ripples away from it.
+pub const BEAT: (f64, f64) = (3.3, 3.62);
+pub const RIPPLE: (f64, f64) = (3.32, 4.1);
+/// The cardioid and the golden spiral are drawn.
+pub const POLAR: (f64, f64) = (0.95, 2.6);
+pub const SPIRAL: (f64, f64) = (0.9, 3.0);
 /// How long a formula takes to crumble.
-pub const CRUMBLE: f64 = 0.56;
+pub const CRUMBLE: f64 = 0.58;
 pub const FORMULAS: usize = 9;
 /// Places in the list of formulas.
 pub const EULER: usize = 3;
@@ -37,12 +45,12 @@ pub fn hand(k: f64) -> f64 {
     0.45 * k.clamp(0.0, 1.0) + 0.55 * smooth(k)
 }
 
-/// Each formula's first and last stroke, and when it starts to crumble and is gone.
-/// The readout's name goes as its lap ends, before the climax.
+/// Each formula's first and last stroke, and when it starts to crumble and is gone: in turn, the last written last.
+/// The readout's name goes as its lap ends, with the circles it counts for.
 pub fn times(seed: u32) -> [(f64, f64, f64, f64); FORMULAS] {
     // The brace, x(t), y(t), Euler, Gauss, the cardioid's, the golden ratio's, the limit, t =.
     let mut out =
-        [(0.3, 0.5), (0.42, 0.95), (0.82, 1.6), (1.0, 1.55), (1.6, 2.25), (0.85, 1.4), (1.8, 2.35), (2.35, 3.0), (0.45, 0.72)];
+        [(0.3, 0.5), (0.45, 0.95), (0.8, 1.65), (1.1, 1.75), (1.85, 2.6), (1.0, 1.6), (2.05, 2.7), (2.85, 3.6), (0.45, 0.72)];
     // Down the left side any of the three may come first.
     let left = [EULER, GAUSS, LIMIT];
     let slots = left.map(|i| out[i]);
@@ -54,17 +62,17 @@ pub fn times(seed: u32) -> [(f64, f64, f64, f64); FORMULAS] {
     let mut at = 0;
     out.map(|(start, end)| {
         let nudge = (roll(seed, at, 2) - 0.5) * 0.14;
-        let leaves = if at == NAME { LAP.1 - 0.14 } else { 4.12 + 0.25 * roll(seed, at, 3) };
-        let gone = leaves + if at == NAME { 0.42 } else { CRUMBLE };
+        let leaves = if at == NAME { LAP.1 } else { 4.06 + 0.035 * at as f64 + 0.05 * roll(seed, at, 3) };
+        let gone = leaves + if at == NAME { 0.5 } else { CRUMBLE };
         at += 1;
         (start + nudge, end + nudge, leaves, gone)
     })
 }
 
-/// How brightly the heart shines, 0..1.
+/// How brightly the heart shines, 0..1: softly once it is full, and swelling to the climax.
 pub fn power(t: f64) -> f64 {
-    let rise = 0.1 * smooth(win(t, 0.6, 1.4)) + 0.9 * smooth(win(t, LAP.1 - 0.05, CLIMAX));
-    rise * (1.0 - 0.5 * smooth(win(t, CLIMAX + 0.04, 4.35))) * (1.0 - smooth(win(t, 4.3, 4.92)))
+    let rise = 0.35 * smooth(win(t, FILL.0, FILL.1)) + 0.65 * smooth(win(t, FILL.1, CLIMAX));
+    rise * (1.0 - 0.4 * smooth(win(t, CLIMAX + 0.04, 4.35))) * (1.0 - smooth(win(t, 4.25, 4.9)))
 }
 
 /// How much of the paper is there.

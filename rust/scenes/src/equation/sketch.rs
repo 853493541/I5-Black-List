@@ -1,20 +1,22 @@
 //! The two gold drawings: the cardioid on its polar grid, and the golden spiral through its squares.
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 use super::atlas::{Atlas, Tile};
 use super::plate::Plate;
-use super::play_times::{crumbled, hand, roll, smooth, some};
+use super::play_times::{self, crumbled, roll, smooth, some};
 use super::prim::{Frame, Pen, TRACE};
 use super::text::{Fonts, Shape};
-use super::GOLD;
-use crate::draw::{ease_out, win, Pt};
+use super::{CHALK, GOLD};
+use crate::draw::{ease_in_out, ease_out, win, Pt};
 use crate::play::Play;
 
 type Rect = [f64; 4];
-const CREAM: &str = "#fff1c9";
+const CREAM: &str = "#fdf0cf";
+/// Its dust.
+const FLOUR: &str = "#f2e3bd";
 
-pub struct Sketch {
+struct Sketch {
     tile: Tile,
     rect: Rect,
     line: Vec<(Pt, f64)>,
@@ -34,31 +36,32 @@ impl Sketch {
         [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q]
     }
 
-    /// The drawing as far as it has got between `start` and `end`, its nib and the dust it sheds; `lines` as the
-    /// shader's trace has it.
-    fn paint(&self, f: &mut Frame, t: f64, play: Play, (start, end): (f64, f64), lines: f64) {
+    /// The line as far as it has got between `start` and `end`, its nib and the crumbs it sheds; `guides` as the shader's
+    /// trace has them.
+    fn paint(&self, f: &mut Frame, t: f64, play: Play, (start, end): (f64, f64), guides: f64) {
         let index = self.dice;
-        let way = |t: f64| hand(win(t, start, end));
+        let way = |t: f64| ease_in_out(win(t, start, end));
         let front = if t >= end { 1.1 } else { way(t) };
-        f.tile(TRACE, self.tile, self.rect, [front, self.long, crumbled(t), lines], [(GOLD, 1.0), (CREAM, 1.0)]);
+        f.tile(TRACE, self.tile, self.rect, [front, self.long, crumbled(t), guides], [(GOLD, 1.0), (CREAM, 1.0)]);
         let held = smooth(win(t, start, start + 0.1)) * (1.0 - smooth(win(t, end - 0.05, end + 0.2)));
-        f.glow(self.at(way(t)), 17.0 * self.u, GOLD, 0.8 * held);
-        f.glow(self.at(way(t)), 5.0 * self.u, "#ffffff", held);
+        f.nib(self.at(way(t)), self.u, GOLD, held);
         let shed = some(play, 24);
         for j in 0..shed {
             let dice = [roll(play.seed, index + j, 5), roll(play.seed, index + j, 6)];
             let born = start + (end - start) * (j as f64 + dice[0]) / shed as f64;
             if t > born {
-                super::formula::fall(f, self.at(way(born)), t - born, self.u, dice, "#ffe9b8");
+                super::formula::fall(f, self.at(way(born)), t - born, self.u, dice, FLOUR);
             }
         }
         let k = win(t, 4.25, 4.95);
-        for j in (0..some(play, 40)).filter(|_| k > 0.0) {
+        for j in (0..some(play, 72)).filter(|_| k > 0.0) {
             let dice = |ask: u32| roll(play.seed, index + j, ask);
-            let k = ((k - 0.4 * dice(7)) / (1.0 - 0.4 * dice(7))).clamp(0.0, 1.0);
+            let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
             let from = self.at((j as f64 * 0.618_034 + dice(8) * 0.02).fract());
-            let p = [from[0] + (dice(9) - 0.5) * 34.0 * self.u * k, from[1] + (24.0 * dice(10) - 16.0) * self.u * k];
-            f.disc(p, (0.7 + dice(11)) * self.u, 0.4, "#ffe9b8", 0.85 * (PI * k).sin());
+            let a = smooth(k / 0.18) * (1.0 - k).powf(1.3);
+            let side = (4.0 + 16.0 * dice(9)) * k + 2.5 * (TAU * (dice(10) + 0.7 * k)).sin() * k;
+            let p = [from[0] + side * self.u, from[1] + ((14.0 + 28.0 * dice(11)) * k.powf(1.7) - 4.0 * ease_out(k)) * self.u];
+            f.disc(p, (0.5 + 0.7 * dice(12) * dice(12)) * self.u, 0.4, FLOUR, 0.85 * a);
         }
     }
 }
@@ -74,7 +77,7 @@ impl Polar {
         let far = s * 2.3;
         let mut plate = Plate::new([o[0] - far, o[1] - far, far * 2.0, far * 2.0], u);
         for i in 1..5 {
-            plate.ring(o, s * 0.5 * f64::from(i), 0.95 * u, if i % 2 == 0 { 0.34 } else { 0.19 });
+            plate.ring(o, s * 0.5 * f64::from(i), 0.95 * u, if i % 2 == 0 { 0.32 } else { 0.18 });
         }
         for i in 0..12 {
             let a = f64::from(i) * PI / 6.0;
@@ -82,7 +85,7 @@ impl Polar {
                 o,
                 [o[0] + a.cos() * s * 2.15, o[1] - a.sin() * s * 2.15],
                 0.95 * u,
-                if i % 3 == 0 { 0.34 } else { 0.17 },
+                if i % 3 == 0 { 0.32 } else { 0.16 },
                 (0.0, 0.0),
             );
         }
@@ -99,16 +102,17 @@ impl Polar {
     }
 
     pub fn paint(&self, f: &mut Frame, t: f64, play: Play) {
-        let a = ease_out(win(t, 0.35, 0.95));
+        let a = ease_out(win(t, 0.45, 1.0));
         if a <= 0.0 || crumbled(t) >= 1.0 {
             return;
         }
         let (o, s, u) = (self.o, self.s, self.sketch.u);
-        let when = (0.7, 2.5);
-        let turned = 2.0 * PI * hand(win(t, when.0, when.1)) + (t - when.1).max(0.0) * 1.3;
+        // The radius, the point on its end and the line behind it all go by the same turn.
+        let when = play_times::POLAR;
+        let turned = TAU * ease_in_out(win(t, when.0, when.1)) + smooth(win(t, when.1, when.1 + 0.3)) * (t - when.1).max(0.0) * 1.6;
         let theta = turned - PI / 2.0;
-        let there = smooth(win(t, when.0 - 0.1, when.0 + 0.15)) * (1.0 - smooth(win(t, 4.2, 4.6)));
-        let pen = Pen { half: 0.6 * u, color: CREAM, alpha: 0.6 * there, reach: 0.0, glow: GOLD, shine: 0.0 };
+        let there = smooth(win(t, when.0 - 0.1, when.0 + 0.1)) * (1.0 - smooth(win(t, 4.2, 4.6)));
+        let pen = Pen { half: 0.55 * u, color: CREAM, alpha: 0.6 * there, reach: 0.0, glow: GOLD, shine: 0.0 };
         let point = Self::curve(o, s, theta);
         self.sketch.paint(f, t, play, when, a);
         f.dashed(o, point, pen);
@@ -120,46 +124,54 @@ impl Polar {
             .map(|i| sweep * i as f64 / steps as f64)
             .map(|a| [o[0] + 0.3 * s * a.cos(), o[1] - 0.3 * s * a.sin()])
             .collect();
-        f.stroke(&arc, Pen { color: GOLD, alpha: 0.6 * there * whole, ..pen });
-        f.glow(point, 14.0 * u, GOLD, 0.75 * there);
-        f.glow(point, 4.6 * u, "#ffffff", there);
+        f.stroke(&arc, Pen { color: GOLD, alpha: 0.55 * there * whole, ..pen });
+        f.nib(point, u, GOLD, there);
     }
 }
 
-/// The golden spiral in `rect`, from its eye out.
-pub fn spiral(rect: Rect, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Sketch {
-    let squares = squares(rect);
-    let n = squares.len();
-    let mut plate = Plate::new([rect[0] - 14.0 * u, rect[1] - 14.0 * u, rect[2] + 28.0 * u, rect[3] + 28.0 * u], u);
-    let mut line = Vec::new();
-    // The hand takes longer over the larger quarters.
-    let pace = |step: usize| (1.3f64.powi(step as i32) - 1.0) / (1.3f64.powi(n as i32) - 1.0);
-    for (step, &(sq, pivot, angle)) in squares.iter().rev().enumerate() {
-        let (starts, takes) = (pace(step), pace(step + 1) - pace(step));
-        let [x, y, w, h] = sq;
-        let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
-        for (side, c) in corners.windows(2).enumerate() {
-            let at = |i: usize| starts + 0.1 * i as f64 * takes;
-            plate.line(c[0], c[1], 1.05 * u, 0.46, (at(side), at(side + 1)));
-        }
-        let first = usize::from(step > 0);
-        for j in first..=20 {
-            let k = j as f64 / 20.0;
-            let theta = angle - PI / 2.0 * (1.0 - k);
-            line.push(([pivot[0] + w * theta.cos(), pivot[1] + w * theta.sin()], starts + k * takes));
-        }
-    }
-    plate.trace(&line);
-    for (i, text) in ["21", "13", "8"].iter().enumerate() {
-        plate.letters(&centred(fonts, squares[i].0[2] * 0.2, text, squares[i].0), 0.5, pace(n - i) - 0.03);
-    }
-    let (tile, rect) = plate.done(atlas);
-    Sketch { tile, rect, line, long: 1300.0 * u, dice: 1300, u }
+/// The golden spiral from its eye out, and the squares it turns through, each drawn as the line comes to it.
+pub struct Spiral {
+    line: Sketch,
+    squares: (Tile, Rect),
 }
 
-pub fn paint_spiral(sketch: &Sketch, f: &mut Frame, t: f64, play: Play) {
-    if t > 0.6 && crumbled(t) < 1.0 {
-        sketch.paint(f, t, play, (0.6, 2.9), -1.0);
+impl Spiral {
+    pub fn new(rect: Rect, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Self {
+        let squares = squares(rect);
+        let n = squares.len();
+        let round = [rect[0] - 14.0 * u, rect[1] - 14.0 * u, rect[2] + 28.0 * u, rect[3] + 28.0 * u];
+        let (mut plate, mut guides) = (Plate::new(round, u), Plate::new(round, u));
+        let mut line = Vec::new();
+        for (step, &([x, y, w, h], pivot, angle)) in squares.iter().rev().enumerate() {
+            let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
+            for (side, c) in corners.windows(2).enumerate() {
+                let at = |i: usize| (step as f64 + 0.09 * i as f64) / n as f64;
+                guides.line(c[0], c[1], 1.0 * u, 0.42, (at(side), at(side + 1)));
+            }
+            let first = usize::from(step > 0);
+            for j in first..=24 {
+                let k = j as f64 / 24.0;
+                let theta = angle - PI / 2.0 * (1.0 - k);
+                line.push(([pivot[0] + w * theta.cos(), pivot[1] + w * theta.sin()], (step as f64 + k) / n as f64));
+            }
+        }
+        plate.trace(&line);
+        for (i, text) in ["21", "13", "8"].iter().enumerate() {
+            // As the line leaves its square.
+            let when = (n - i) as f64 / n as f64 - 0.04;
+            guides.letters(&centred(fonts, squares[i].0[2] * 0.2, text, squares[i].0), 0.46, when);
+        }
+        let (tile, rect) = plate.done(atlas);
+        Self { line: Sketch { tile, rect, line, long: 1300.0 * u, dice: 1300, u }, squares: guides.done(atlas) }
+    }
+
+    pub fn paint(&self, f: &mut Frame, t: f64, play: Play) {
+        let (start, end) = play_times::SPIRAL;
+        if t > start && crumbled(t) < 1.0 {
+            let way = if t >= end { 1.1 } else { ease_in_out(win(t, start, end)) };
+            f.tile(TRACE, self.squares.0, self.squares.1, [way, 1.0, crumbled(t), -1.0], [(CHALK, 1.0), (CHALK, 0.0)]);
+            self.line.paint(f, t, play, (start, end), 0.0);
+        }
     }
 }
 

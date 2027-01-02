@@ -21,25 +21,39 @@ pub fn round_even(x: f64) -> f64 {
 
 /// Three box blurs along each axis, radius round(sigma * 0.9), edges repeated.
 pub fn blur(a: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
+    if w * h == 0 {
+        return Vec::new();
+    }
     let r = round_even(sigma * 0.9).max(1.0) as i64;
     let n = (2 * r + 1) as f32;
     let mut out = a.to_vec();
+    // Down the columns, whole rows at a time.
+    for _ in 0..3 {
+        let from = std::mem::take(&mut out);
+        let row = |k: i64| &from[k.clamp(0, h as i64 - 1) as usize * w..][..w];
+        let mut sum = vec![0f32; w];
+        for k in -r..=r {
+            sum.iter_mut().zip(row(k)).for_each(|(s, v)| *s += v);
+        }
+        out = Vec::with_capacity(w * h);
+        for j in 0..h as i64 {
+            out.extend(sum.iter().map(|s| s / n));
+            sum.iter_mut().zip(row(j + r + 1).iter().zip(row(j - r))).for_each(|(s, (on, off))| *s += on - off);
+        }
+    }
+    // Along the rows.
     let mut line = Vec::new();
-    for axis in 0..2 {
-        let (len, lines) = if axis == 0 { (h, w) } else { (w, h) };
-        let at = |i: usize, j: usize| if axis == 0 { j * w + i } else { i * w + j };
+    for row in out.chunks_mut(w) {
         for _ in 0..3 {
-            for i in 0..lines {
-                line.clear();
-                line.extend((0..len).map(|j| out[at(i, j)]));
-                // Running sum over the window i - r ..= i + r, clamped at the ends.
-                let get = |k: i64| line[k.clamp(0, len as i64 - 1) as usize];
-                let mut sum: f32 = (-r..=r).map(get).sum();
-                for j in 0..len {
-                    out[at(i, j)] = sum / n;
-                    let j = j as i64;
-                    sum += get(j + r + 1) - get(j - r);
-                }
+            line.clear();
+            line.extend_from_slice(row);
+            // Running sum over the window i - r ..= i + r, clamped at the ends.
+            let get = |k: i64| line[k.clamp(0, w as i64 - 1) as usize];
+            let mut sum: f32 = (-r..=r).map(get).sum();
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = sum / n;
+                let j = j as i64;
+                sum += get(j + r + 1) - get(j - r);
             }
         }
     }

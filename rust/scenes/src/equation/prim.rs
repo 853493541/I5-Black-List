@@ -15,7 +15,6 @@ pub const TRACE: u32 = 5;
 pub const GLASS: u32 = 6;
 pub const SYMBOL: u32 = 7;
 pub const LIGHT: u32 = 8;
-pub const HAZE: u32 = 9;
 
 /// One shape as the shader reads it (std430: 112 bytes).
 #[repr(C)]
@@ -39,8 +38,8 @@ pub struct Globals {
     pub size: [f32; 4],
     /// The heart's middle, how brightly it shines, seconds in.
     pub heart: [f32; 4],
-    /// The button's gap, nothing drawn inside: x, y, w, h.
-    pub gap: [f32; 4],
+    /// The button, its face left alone: x, y, w, h.
+    pub button: [f32; 4],
     /// The board's grain in the atlas (x, y), and where this play's chalk starts on it.
     pub grain: [f32; 4],
 }
@@ -134,6 +133,12 @@ impl Frame {
         self.push(STROKE, [b[0] - o, b[1] - o, b[2] + o, b[3] + o], prim);
     }
 
+    /// The point of light where chalk meets the board: small and soft.
+    pub fn nib(&mut self, at: Pt, u: f64, color: &str, held: f64) {
+        self.glow(at, 11.0 * u, color, 0.42 * held);
+        self.glow(at, 3.8 * u, "#fff6ee", 0.9 * held);
+    }
+
     /// Dashes along a straight line, 4 pen widths long, 3 apart.
     pub fn dashed(&mut self, a: Pt, b: Pt, pen: Pen) {
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -171,11 +176,11 @@ impl Frame {
         self.push(kind, [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]], prim);
     }
 
-    /// Light or haze over the box x0, y0, x1, y1, of `reach` from the heart.
-    pub fn air(&mut self, kind: u32, b: [f64; 4], reach: f64, color: &str, alpha: f64) {
+    /// The heart's light on the paper over the box x0, y0, x1, y1, as far as `reach` from it.
+    pub fn light(&mut self, b: [f64; 4], reach: f64, color: &str, alpha: f64) {
         if alpha * self.opacity > 0.004 {
             let c0 = self.faded(color, alpha);
-            self.push(kind, b, Prim { s0: f4(reach, 0.0, 0.0, 0.0), c0, ..Prim::default() });
+            self.push(LIGHT, b, Prim { s0: f4(reach, 0.0, 0.0, 0.0), c0, ..Prim::default() });
         }
     }
 }

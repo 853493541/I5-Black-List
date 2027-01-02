@@ -19,6 +19,9 @@ pub struct Plate {
     /// Pixels from the traced line.
     off: Vec<f32>,
     guide: Vec<f32>,
+    /// Whether there is a traced line; and without one, 1 where the guides are letters, which are whiter.
+    traced: bool,
+    white: Vec<f32>,
 }
 
 impl Plate {
@@ -36,6 +39,8 @@ impl Plate {
             when: vec![0.0; pw * ph],
             off: vec![reach as f32; pw * ph],
             guide: vec![0.0; pw * ph],
+            traced: false,
+            white: vec![0.0; pw * ph],
         }
     }
 
@@ -56,6 +61,7 @@ impl Plate {
 
     /// The traced line: points and when the nib is at each.
     pub fn trace(&mut self, points: &[(Pt, f64)]) {
+        self.traced = true;
         let (mut off, mut when) = (std::mem::take(&mut self.off), std::mem::take(&mut self.when));
         for s in points.windows(2) {
             let ((a, ta), (b, tb)) = (s[0], s[1]);
@@ -64,7 +70,8 @@ impl Plate {
             self.near(a, b, self.reach, |i, p| {
                 let ap = [p[0] - a[0], p[1] - a[1]];
                 let k = ((ap[0] * ab[0] + ap[1] * ab[1]) / len).clamp(0.0, 1.0);
-                let d = (ap[0] - ab[0] * k).hypot(ap[1] - ab[1] * k) as f32;
+                let (dx, dy) = (ap[0] - ab[0] * k, ap[1] - ab[1] * k);
+                let d = (dx * dx + dy * dy).sqrt() as f32;
                 if d < off[i] {
                     off[i] = d;
                     when[i] = (ta + (tb - ta) * k) as f32;
@@ -86,12 +93,36 @@ impl Plate {
     /// A construction line `wide` across, drawn from `when.0` to `when.1`.
     pub fn line(&mut self, a: Pt, b: Pt, wide: f64, alpha: f64, when: (f64, f64)) {
         let len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+        if a[0] == b[0] || a[1] == b[1] {
+            return self.rule(a, b, wide, alpha, when);
+        }
         let mut hits = Vec::new();
         self.near(a, b, wide + 1.0, |i, p| {
             let cover = thin(seg_dist(p, a, b), wide) * alpha;
             hits.push((i, cover, when.0 + (when.1 - when.0) * ((p[0] - a[0]).hypot(p[1] - a[1]) / len).min(1.0)));
         });
         hits.into_iter().for_each(|(i, cover, when)| self.lay(i, cover, when));
+    }
+
+    /// A line along an axis, on whole pixels: even and sharp wherever it lies.
+    fn rule(&mut self, a: Pt, b: Pt, wide: f64, alpha: f64, when: (f64, f64)) {
+        let solid = wide.round().max(1.0);
+        let across = usize::from(a[1] == b[1]);
+        let along = 1 - across;
+        let edge = (a[across] - self.rect[across] - solid / 2.0).round() as i64;
+        let (lo, hi) = (a[along].min(b[along]) - self.rect[along], a[along].max(b[along]) - self.rect[along]);
+        let size = [self.w as i64, self.h as i64];
+        for i in lo.floor() as i64..hi.ceil() as i64 {
+            let cover = (i as f64 + 1.0).min(hi) - (i as f64).max(lo);
+            let far = (i as f64 + 0.5 - (a[along] - self.rect[along])).abs() / (hi - lo).max(1e-9);
+            for j in edge..edge + solid as i64 {
+                let (x, y) = if across == 0 { (j, i) } else { (i, j) };
+                if (0..size[0]).contains(&x) && (0..size[1]).contains(&y) {
+                    let share = cover * alpha * (wide / solid).min(1.0);
+                    self.lay(y as usize * self.w + x as usize, share, when.0 + (when.1 - when.0) * far.min(1.0));
+                }
+            }
+        }
     }
 
     pub fn ring(&mut self, c: Pt, r: f64, wide: f64, alpha: f64) {
@@ -103,6 +134,9 @@ impl Plate {
     /// Letters set in the drawing, there from `when` on.
     pub fn letters(&mut self, shape: &Shape, alpha: f64, when: f64) {
         for (i, c) in shape.raster(self.rect[0], self.rect[1], self.w, self.h, 1.0).into_iter().enumerate() {
+            if f64::from(c) * alpha > f64::from(self.guide[i]) {
+                self.white[i] = 1.0;
+            }
             self.lay(i, f64::from(c) * alpha, when);
         }
     }
@@ -111,7 +145,7 @@ impl Plate {
         let mut rgba = Vec::with_capacity(self.w * self.h * 4);
         for i in 0..self.w * self.h {
             let when = (self.when[i].clamp(0.0, 1.0) * 65535.0) as u32;
-            let off = self.off[i] / self.reach as f32 * 255.0 + 0.5;
+            let off = if self.traced { self.off[i] / self.reach as f32 } else { self.white[i] } * 255.0 + 0.5;
             rgba.extend([(when >> 8) as u8, (when & 255) as u8, off as u8, (self.guide[i] * 255.0 + 0.5) as u8]);
         }
         (atlas.add(&Image { w: self.w, h: self.h, rgba }), self.rect)

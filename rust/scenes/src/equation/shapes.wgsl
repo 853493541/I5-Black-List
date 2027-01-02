@@ -20,9 +20,10 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
     return Out(vec4(at, 0.0, 1.0), pr.kind.x, pr.s0, pr.s1, pr.s2, pr.c0, pr.c1);
 }
 
-// Chalk of this cover: solid where pressed hard, broken by the board's tooth where not and at its edges.
-fn chalk(cover: f32, tooth: f32, press: f32) -> f32 {
-    return cover * smoothstep(-0.12, 0.42, cover * press - tooth * 0.62);
+// Chalk of this cover: its edge as sharp as it was drawn, and in it the paper's tooth, a little lighter where the chalk
+// did not reach the bottom.
+fn chalk(cover: f32, b: vec4<f32>) -> f32 {
+    return cover * (1.0 - 0.3 * smoothstep(0.55, 1.0, b.x) - 0.2 * (b.w - 0.5));
 }
 
 // What is left of a chalk mark `gone` of the way through its crumbling.
@@ -63,127 +64,110 @@ fn line(d: f32, half: f32, reach: f32, p: vec2<f32>, core: vec4<f32>, glow: vec4
     let b = board(p + g.grain.zw);
     let cover = clamp(half + 0.5 - d, 0.0, 1.0) * min(1.0, half * 2.0);
     let far = clamp(1.0 - d / max(reach, 0.01), 0.0, 1.0);
-    return on(vec4(core.rgb, 1.0) * core.a * chalk(cover, b.x, 0.8 + 0.4 * b.y), shine(glow.rgb * glow.a * far * far));
+    return on(vec4(core.rgb, 1.0) * core.a * chalk(cover, b), shine(glow.rgb * glow.a * far * far));
 }
 
-// s2: how far the hand has got (x), its feather, how far crumbled, whether it is still writing.
+// s2: how far along its way the chalk is, 1 over how long a stroke takes to come up, how far crumbled, whether it is
+// still being written. The atlas: red the letters, blue their glow, green and alpha when the chalk gets there, with the
+// accent's mark as the highest bit.
 fn formula(in: Out, p: vec2<f32>) -> vec4<f32> {
     let m = textureLoad(atlas, vec2<i32>(p - in.s0.xy + in.s1.xy), 0);
     let b = board(p + g.grain.zw);
-    let there = clamp((in.s2.x - p.x) / in.s2.y, 0.0, 1.0);
-    let stay = left_of(in.s2.z, b);
-    let warm = lit(p);
-    let fresh = in.s2.w * exp(-max(in.s2.x - p.x, 0.0) / (34.0 * g.size.z));
-    let letter = max(m.r, m.g);
-    let solid = chalk(letter, b.x, 0.98 + 0.35 * b.y);
-    var ink = mix(mix(INK, in.c1.rgb, m.g / max(letter, 1e-3)), in.c0.rgb, 0.12);
-    ink = mix(ink, vec3(1.0, 0.95, 0.96), clamp(0.5 * warm + 0.6 * fresh, 0.0, 0.8));
-    let gone = 1.0 - in.s2.z;
+    let bits = u32(m.g * 255.0 + 0.5) * 256u + u32(m.a * 255.0 + 0.5);
+    let when = f32(bits & 32767u) / 32767.0;
+    let behind = max((in.s2.x - when) * in.s2.y, 0.0);
+    let there = smoothstep(0.0, 1.0, behind);
+    // What was written first crumbles first.
+    let gone = clamp(1.3 * in.s2.z - 0.3 * when, 0.0, 1.0);
+    let fresh = in.s2.w * exp(-0.22 * behind);
+    // Light strokes on a dark sheet look thinner than they are: their edges are laid on a little stronger.
+    let letter = chalk(1.0 - pow(1.0 - m.r, 1.45), b);
+    let ink = mix(mix(INK, in.c0.rgb, 0.07), in.c1.rgb, f32(bits >> 15u));
     // The glow is gone by the picture's own edge.
     let rim = clamp(min(min(p.x - in.s0.x, in.s0.x + in.s0.z - p.x), min(p.y - in.s0.y, in.s0.y + in.s0.w - p.y))
         / (7.0 * g.size.z), 0.0, 1.0);
-    let glow = in.c0.rgb * rim * m.b * (0.72 + 0.5 * fresh + 0.55 * warm) * gone * in.c1.a;
-    let smear = INK * m.a * (0.1 + 0.16 * b.w) * gone * (0.4 + 0.7 * b.y) * smoothstep(0.0, 40.0 * g.size.z, in.s0.x
-        + in.s0.z - p.x);
-    let dust = smoothstep(0.5, 0.95, b.x) * smoothstep(0.1, 0.8, m.b) * 0.42;
-    return on(vec4(ink, 1.0) * max(solid * 0.97, dust) * stay, shine(glow + smear)) * there * in.c0.a;
+    let glow = in.c0.rgb * rim * m.b * (0.42 + 0.3 * fresh) * (1.0 - gone);
+    // A breath of powder close round the strokes.
+    let powder = 0.14 * smoothstep(0.72, 1.0, b.x) * smoothstep(0.25, 0.8, m.b);
+    return on(vec4(ink, 1.0) * max(letter * 0.97, powder) * left_of(gone, b), shine(glow)) * there * in.c0.a;
+}
+
+fn far16(m: vec4<f32>) -> f32 {
+    return (m.r * 65280.0 + m.g * 255.0) / 65535.0;
 }
 
 // s2: how far the nib has got (0..1), the line's length, how far crumbled, the construction lines: their
-// strength, or, below 0, drawn as the nib passes. c1: the line's own color, 0 alpha when there is no line.
+// strength, or, below 0, drawn as the nib passes. c0: the line's color, or the lines' strength; c1: the line's
+// bright middle, 0 alpha when there is no line.
 fn trace(in: Out, p: vec2<f32>) -> vec4<f32> {
     let u = g.size.z;
     let src = (p - in.s0.xy) * in.s1.zw / in.s0.zw;
     let m = texel(in.s1, floor(src));
+    let when = far16(m);
+    let b = board(p + g.grain.zw);
+    let stay = left_of(in.s2.z, b);
+    let seen = select(in.s2.w, smoothstep(0.0, 0.03, in.s2.x - when), in.s2.w < 0.0);
+    let guide = m.a * seen * (1.0 - 0.14 * smoothstep(0.55, 1.0, b.x));
+    if in.c1.a <= 0.0 {
+        return vec4(mix(CHALK, INK, 0.85 * m.b), 1.0) * guide * stay * in.c0.a;
+    }
+    var c = vec4(CHALK, 1.0) * guide * stay;
     var off = m.b;
     if in.s0.z != in.s1.z {
         off = smoothed(in.s1, src).b;
     }
-    let when = (m.r * 65280.0 + m.g * 255.0) / 65535.0;
-    let b = board(p + g.grain.zw);
     let behind = (in.s2.x - when) * in.s2.y;
     let there = clamp(behind / (2.0 * u) + 0.5, 0.0, 1.0);
-    let stay = left_of(in.s2.z, b);
-    let warm = lit(p);
-    let seen = select(in.s2.w, smoothstep(0.0, 0.03, in.s2.x - when), in.s2.w < 0.0);
-    let guide = m.a * seen * (0.6 + 0.6 * b.w) * smoothstep(-0.2, 0.5, 1.0 - b.x);
-    var c = vec4(mix(CHALK, INK, 0.35 * warm), 1.0) * min(guide * (1.0 + 0.5 * warm), 1.0) * stay;
-    if in.c1.a > 0.0 {
-        let along = board(vec2(when * in.s2.y * 0.6, off * 30.0 + 90.0) + g.grain.zw);
-        let d = abs(off * 14.0 * u) + (along.w - 0.5) * 0.3 * u;
-        let far = clamp(1.0 - d / (13.0 * u), 0.0, 1.0);
-        let ember = exp(-max(behind, 0.0) / (70.0 * u)) * step(in.s2.x, 0.9999);
-        let shining = far * far * far * (0.3 + 0.65 * ember + 0.6 * warm) * in.c1.a + far * far * 0.14;
-        c = on(c, shine(in.c0.rgb * shining * there * (1.0 - in.s2.z)));
-        let press = 0.72 + 0.5 * along.y + 0.4 * ember;
-        let solid = chalk(clamp(1.5 * u + 0.5 - d, 0.0, 1.0), 0.6 * b.x + 0.6 * along.w, press);
-        let dust = smoothstep(0.42, 0.95, b.x) * smoothstep(4.6 * u, 1.0 * u, d) * 0.55;
-        c = on(vec4(mix(in.c1.rgb, vec3(1.0), clamp(ember + 0.5 * warm, 0.0, 1.0) * 0.6), 1.0) * max(solid, dust)
-        * there * stay, c);
-    }
-    return c * in.c0.a;
+    let d = off * 14.0 * u;
+    let ember = exp(-max(behind, 0.0) / (46.0 * u)) * step(in.s2.x, 0.9999);
+    let soft = clamp(1.0 - d / (9.0 * u), 0.0, 1.0);
+    c = on(c, shine(in.c0.rgb * soft * soft * (0.2 + 0.18 * ember) * there * (1.0 - in.s2.z)));
+    // Pressed hardest along its middle, where it is nearly white; its own color at both sides.
+    let hard = smoothstep(1.7 * u, 0.25 * u, d);
+    let along = board(vec2(when * in.s2.y * 0.7, 90.0) + g.grain.zw);
+    let body = clamp(1.5 * u + 0.5 - d, 0.0, 1.0) * (0.8 + 0.2 * hard) * (0.93 + 0.14 * (along.y - 0.5));
+    let powder = 0.16 * smoothstep(0.74, 1.0, b.x) * smoothstep(3.6 * u, 1.2 * u, d);
+    let color = mix(in.c0.rgb, in.c1.rgb, hard * (0.82 + 0.18 * ember));
+    return on(vec4(color, 1.0) * max(chalk(body, b), powder) * there * stay, c) * in.c0.a;
 }
 
-// The heart's glass. The atlas has its slope, its height and how far out a pixel is (1 on the line).
-// s2: how far it has filled, how far crumbled, the ripple's place and strength.
+fn out_at(in: Out, p: vec2<f32>) -> f32 {
+    return far16(smoothed(in.s1, (p - in.s0.xy) * in.s1.zw / in.s0.zw)) * 1.6;
+}
+
+// The heart's thin rose glass: clear in its middle, where the graph lines show through, deeper toward its edge, its upper
+// left flank in the light. The atlas: red and green how far out a pixel is (1 on the line), blue how thick the glass is,
+// alpha its light. s2: how far it has grown, how far crumbled, the ripple's place and strength.
 fn glass(in: Out, p: vec2<f32>) -> vec4<f32> {
     let u = g.size.z;
-    let src = (p - in.s0.xy) * in.s1.zw / in.s0.zw;
-    let m = smoothed(in.s1, src);
-    let out = m.a * 1.6;
+    let m = smoothed(in.s1, (p - in.s0.xy) * in.s1.zw / in.s0.zw);
+    let out = far16(m) * 1.6;
+    let slope = max(length(vec2(out_at(in, p + vec2(1.0, 0.0)), out_at(in, p + vec2(0.0, 1.0))) - out), 1e-4);
     let b = board(p + g.grain.zw);
     let power = g.heart.z;
-    let edge = clamp((1.0 - out) * 88.0 * u + 0.5, 0.0, 1.0);
-    let full = edge * smoothstep(out - 0.03, out + 0.05, in.s2.x) * left_of(in.s2.y, b);
-    let n = vec3((m.rg - 0.5) * 2.0, 0.0);
-    let up = sqrt(max(1.0 - dot(n, n), 0.0));
-    let slope = vec3(n.xy, up);
-    let toward = normalize(vec3(-0.5, -0.62, 0.6));
-    let key = pow(max(dot(slope, normalize(toward + vec3(0.0, 0.0, 1.0))), 0.0), 60.0);
-    let window = pow(max(dot(slope, normalize(vec3(-0.36, -0.5, 0.9))), 0.0), 240.0);
-    let through = pow(max(dot(slope, normalize(vec3(0.5, 0.6, 0.45))), 0.0), 5.0);
-    let rim = pow(1.0 - up, 1.6);
-    let deep = m.b * m.b;
-    var c = ROSE * (0.2 + 0.2 * m.b) + mix(ROSE, PINK, 0.4) * through * (0.3 + 0.5 * power);
-    c += mix(PINK, vec3(1.0, 0.86, 0.84), deep) * power * power * (0.1 + 0.62 * deep * deep);
-    c += vec3(1.0, 0.74, 0.76) * power * power * exp(-out * out * 3.2) * 0.42;
-    c += PINK * rim * (0.35 + 0.45 * power);
-    c += vec3(1.0, 0.95, 0.97) * (0.34 * key + 0.75 * window) * (0.6 + 0.4 * power);
-    c *= 0.93 + 0.14 * b.y;
-    let front = exp(-pow((out - in.s2.x) / 0.05, 2.0)) * edge * step(in.s2.x, 1.05);
-    c += vec3(1.0, 0.82, 0.88) * front * 0.5;
-    let body = clamp(0.4 + 0.3 * rim + 0.56 * power, 0.0, 0.96);
-    var all = vec4(min(c, vec3(1.0)), 1.0);
-    all = vec4(all.rgb, 1.0) * full * max(body, max(all.r, max(all.g, all.b)) * 0.8);
-    // Its glow on what is round it, and one ripple in chalk.
-    let away = max(out - 1.0, 0.0);
-    let soft = room(p);
-    let halo = (exp(-away * 9.0) * 0.5 + exp(-away * 3.2) * 0.22) * (1.0 - edge) * smoothstep(1.58, 1.25, out)
-        * soft * (0.08 + power) * (1.0 - in.s2.y) * smoothstep(0.6, 1.0, in.s2.x);
-    let ring = exp(-pow((out - in.s2.z) / 0.026, 2.0)) * (1.0 - edge) * in.s2.w * (1.0 - 0.6 * b.x) * soft;
-    return on(all, shine(mix(ROSE, PINK, 0.45) * halo + vec3(1.0, 0.85, 0.91) * ring)) * in.c0.a;
+    let edge = clamp((1.0 - out) / slope + 0.5, 0.0, 1.0);
+    let grown = smoothstep(out - 0.04, out + 0.05, in.s2.x) * left_of(in.s2.y, b);
+    let rim = pow(1.0 - m.b, 1.5);
+    var rose = mix(vec3(0.70, 0.30, 0.46), vec3(0.97, 0.60, 0.74), 0.2 + 0.8 * rim);
+    rose = mix(rose, vec3(1.0, 0.84, 0.90), clamp(1.1 * (m.a - 0.4), 0.0, 0.5)) * (1.0 - 0.35 * clamp(0.4 - m.a, 0.0, 0.4) / 0.4);
+    let thick = (0.25 + 0.33 * rim + 0.22 * clamp(m.a - 0.4, 0.0, 0.6) + 0.1 * power) * (0.95 + 0.1 * b.y)
+        * (1.0 - 0.1 * smoothstep(0.55, 1.0, b.x));
+    // Growing, its front is a fine lighter line.
+    let front = 0.4 * exp(-pow((out - in.s2.x) / 0.03, 2.0)) * (1.0 - smoothstep(0.75, 1.0, in.s2.x));
+    let body = vec4(rose, 1.0) * clamp(thick + front, 0.0, 1.0) * edge * grown;
+    let soft = beside(p);
+    let halo = 0.16 * exp(-max(out - 1.0, 0.0) * 8.0) * (1.0 - edge) * (0.4 + 0.6 * power) * (1.0 - in.s2.y)
+        * smoothstep(0.7, 1.0, in.s2.x) * smoothstep(1.55, 1.2, out);
+    let ring = clamp(0.6 * u + 0.5 - abs(out - in.s2.z) / slope, 0.0, 1.0) * (1.0 - edge) * in.s2.w;
+    return on(body, on(vec4(vec3(1.0, 0.86, 0.92), 1.0) * chalk(ring, b), shine(vec3(0.94, 0.45, 0.62) * halo))) * soft * in.c0.a;
 }
 
-// The heart's light on the sheet: it catches the hairs, the ground-in chalk and the graph lines.
+// The heart's light on the sheet: it catches the hairs and the graph lines.
 fn light(in: Out, p: vec2<f32>) -> vec4<f32> {
-    let u = g.size.z;
     let far = clamp(1.0 - distance(p, g.heart.xy) / in.s0.x, 0.0, 1.0);
     let b = board(p);
-    let step = 22.0 * u;
-    let d = abs(p - round(p / step) * step);
-    let rule = clamp(1.0 - min(d.x, d.y), 0.0, 1.0);
-    let sheet = 0.5 + 0.4 * b.y + 0.3 * b.x + 0.2 * b.z + 0.7 * rule;
+    let sheet = 0.6 + 0.4 * b.y + 0.2 * b.z + 2.0 * max(rule(p.x, g.size.z), rule(p.y, g.size.z));
     return shine(in.c0.rgb * in.c0.a * far * far * sheet * room(p));
-}
-
-// Chalk dust hanging near the window's sides, in two sheets that drift past each other.
-fn haze(in: Out, p: vec2<f32>) -> vec4<f32> {
-    let u = g.size.z;
-    let t = g.heart.w;
-    let edge = clamp(1.0 - min(p.x / in.s0.x, (g.size.x - p.x) / (0.48 * in.s0.x)), 0.0, 1.0);
-    let a = board_soft(p * vec2(0.17, 0.24) / u + vec2(t * 5.0, t * -3.0) + g.grain.zw).y;
-    let b = board_soft(p * vec2(0.33, 0.46) / u + vec2(t * -7.0, t * -6.0)).y;
-    return shine(in.c0.rgb * in.c0.a * smoothstep(0.25, 1.1, a + 0.5 * b) * edge * (2.0 - edge) * room(p));
 }
 
 @fragment
@@ -215,15 +199,13 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
         case 5u: { c = trace(in, p); }
         case 6u: { c = glass(in, p); }
         case 7u: {
-            // A symbol: crisp chalk, its glow and itself out of focus; s2.x from one to the other.
+            // A symbol: crisp chalk, its glow and itself a little out of focus; s2.x from one to the other.
             let m = smoothed(in.s1, (p - in.s0.xy) * in.s1.zw / in.s0.zw);
             let b = board(p - in.s0.xy + g.grain.zw);
-            let near = chalk(m.r, b.x, 1.1) * 0.95 + m.g * 0.75;
-            c = shine(in.c0.rgb * in.c0.a * mix(near, m.b * 1.7, in.s2.x) * (1.0 + 0.8 * lit(p)));
+            c = shine(in.c0.rgb * in.c0.a * (mix(chalk(m.r, b), 1.25 * m.b, in.s2.x) + 0.5 * m.g));
         }
         case 8u: { c = light(in, p); }
-        case 9u: { c = haze(in, p); }
         default: {}
     }
-    return c * beside(p) * outside_gap(p);
+    return c * beside(p) * off_button(p);
 }

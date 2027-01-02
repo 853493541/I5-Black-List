@@ -93,6 +93,8 @@ impl Fonts {
 pub struct Shape {
     pub lines: Vec<(Pt, Pt)>,
     pub strokes: Vec<(Vec<Pt>, f64)>,
+    /// The chalk's way over it, stroke by stroke in the order a hand writes them.
+    pub hand: Vec<Vec<Pt>>,
     /// Exact bounds of the curves (not of their control points): x0, y0, x1, y1.
     bounds: Option<[f64; 4]>,
 }
@@ -146,11 +148,17 @@ impl Shape {
     }
 
     pub fn add_rect(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        self.hand.push(vec![[x, y + h / 2.0], [x + w, y + h / 2.0]]);
         let (a, b, c, d) = ([x, y], [x + w, y], [x + w, y + h], [x, y + h]);
         self.line(a, b);
         self.line(b, c);
         self.line(c, d);
         self.line(d, a);
+    }
+
+    /// A closed outline of straight sides.
+    pub fn outline(&mut self, points: &[Pt]) {
+        (0..points.len()).for_each(|i| self.line(points[i], points[(i + 1) % points.len()]));
     }
 
     /// A round-capped, round-joined line half wide either side of its centre line.
@@ -159,6 +167,7 @@ impl Shape {
             grow(&mut self.bounds, [p[0] - half, p[1] - half]);
             grow(&mut self.bounds, [p[0] + half, p[1] + half]);
         }
+        self.hand.push(points.clone());
         self.strokes.push((points, half));
     }
 
@@ -167,6 +176,7 @@ impl Shape {
             self.lines.push((a, b));
         }
         self.strokes.extend(other.strokes.iter().cloned());
+        self.hand.extend(other.hand.iter().cloned());
         if let Some(b) = other.bounds {
             grow(&mut self.bounds, [b[0], b[1]]);
             grow(&mut self.bounds, [b[2], b[3]]);
@@ -180,6 +190,7 @@ impl Shape {
             m(b);
         });
         self.strokes.iter_mut().for_each(|(pts, _)| pts.iter_mut().for_each(m));
+        self.hand.iter_mut().flatten().for_each(m);
         if let Some(b) = self.bounds.as_mut() {
             *b = [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy];
         }
@@ -200,6 +211,7 @@ impl Shape {
             }
             before = Some(id);
             let x = at[0] + pen as f64 / 64.0;
+            let first = self.lines.len();
             let map = |p: ab_glyph::Point| [x + fix(p.x), at[1] - fix(p.y)];
             if let Some(Outline { curves, .. }) = font.outline(id) {
                 for curve in curves {
@@ -216,9 +228,20 @@ impl Shape {
                     }
                 }
             }
+            self.by_hand(ch, first);
             pen += Fonts::step(font, scale, id);
         }
         pen as f64 / 64.0
+    }
+
+    /// The strokes of the letter whose outline is every line from `first` on.
+    fn by_hand(&mut self, ch: char, first: usize) {
+        let mut b = None;
+        self.lines[first..].iter().for_each(|&(a, _)| grow(&mut b, a));
+        if let Some([x0, y0, x1, y1]) = b {
+            let at = |&(x, y): &(f64, f64)| [x0 + (x1 - x0) * x, y0 + (y1 - y0) * y];
+            self.hand.extend(super::letters::strokes(ch).iter().map(|s| s.iter().map(at).collect::<Vec<_>>()));
+        }
     }
 
     /// Coverage 0..1 of each pixel of a w x h image whose pixel (0, 0) starts at (x0, y0), the
@@ -241,10 +264,18 @@ impl Shape {
         for (points, half) in &self.strokes {
             let pts: Vec<Pt> = points.iter().map(|&p| to(p)).collect();
             let half = half * scale;
-            for (i, v) in out.iter_mut().enumerate() {
-                let p = [(i % w) as f64 + 0.5, (i / w) as f64 + 0.5];
-                let d = pts.windows(2).map(|s| seg_dist(p, s[0], s[1])).fold(f64::MAX, f64::min);
-                *v = v.max((half + 0.5 - d).clamp(0.0, 1.0) as f32);
+            for s in pts.windows(2) {
+                let span = |i: usize, most: usize| {
+                    let (lo, hi) = (s[0][i].min(s[1][i]) - half - 1.0, s[0][i].max(s[1][i]) + half + 2.0);
+                    lo.clamp(0.0, most as f64) as usize..hi.clamp(0.0, most as f64) as usize
+                };
+                for y in span(1, h) {
+                    for x in span(0, w) {
+                        let d = seg_dist([x as f64 + 0.5, y as f64 + 0.5], s[0], s[1]);
+                        let v = &mut out[y * w + x];
+                        *v = v.max((half + 0.5 - d).clamp(0.0, 1.0) as f32);
+                    }
+                }
             }
         }
         out.iter_mut().for_each(|v| *v = (*v * 255.0).round() / 255.0);
@@ -255,7 +286,8 @@ impl Shape {
 pub fn seg_dist(p: Pt, a: Pt, b: Pt) -> f64 {
     let ab = [b[0] - a[0], b[1] - a[1]];
     let k = (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-12)).clamp(0.0, 1.0);
-    (p[0] - a[0] - ab[0] * k).hypot(p[1] - a[1] - ab[1] * k)
+    let (dx, dy) = (p[0] - a[0] - ab[0] * k, p[1] - a[1] - ab[1] * k);
+    (dx * dx + dy * dy).sqrt()
 }
 
 /// One edge into a signed-area accumulation buffer (font-rs's method): each pixel's share of the

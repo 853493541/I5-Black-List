@@ -1,17 +1,17 @@
-//! The hero: labelled axes, the heart's Fourier circles tracing it in one lap with a glowing nib, then its
-//! inside filling like lit glass into the climax, one beat and a ripple; beside it t = 0.00 … 6.28 in chalk.
+//! The heart: labelled axes, its Fourier circles tracing it in one lap, then thin rose glass growing in it from its middle
+//! out, one beat and a line rippling away; beside it t = 0.00 … 6.28 in chalk.
 
 use std::f64::consts::{PI, TAU};
 
 use super::atlas::{Atlas, Tile};
-use super::formula::{fall, formula, it, light_up, Formula, Item, Lit, Style};
+use super::formula::{fall, figure, formula, it, Formula, Item, Lit, Style};
 use super::light::{blur, Image};
 use super::plate::Plate;
-use super::play_times::{hand, roll, smooth, some, CLIMAX, LAP};
+use super::play_times::{roll, smooth, some, BEAT, FILL, LAP, RIPPLE};
 use super::prim::{Frame, Pen, GLASS, TRACE, WRITE};
 use super::text::{Fonts, Shape};
 use super::{CHALK, INK, PINK, ROSE};
-use crate::draw::{ease_out, heart_points, win, Pt};
+use crate::draw::{ease_in_out, ease_out, heart_points, win, Pt};
 use crate::play::Play;
 
 type C = (f64, f64);
@@ -94,7 +94,7 @@ impl Heart {
 
     /// How far round the circles have gone, 0..1.
     pub fn lap(&self, t: f64) -> f64 {
-        hand(win(t, LAP.0, LAP.1))
+        ease_in_out(win(t, LAP.0, LAP.1))
     }
 
     fn tip(&self, t: f64) -> Pt {
@@ -103,37 +103,36 @@ impl Heart {
     }
 
     pub fn paint(&self, f: &mut Frame, t: f64, play: Play) {
-        let gone = smooth(win(t, 4.36, 4.93));
+        let gone = smooth(win(t, 4.25, 4.9));
         if gone >= 1.0 {
             return;
         }
-        let axes = ease_out(win(t, 0.3, 0.9)) * (1.0 - 0.6 * smooth(win(t, LAP.1, CLIMAX)));
+        // Strong while the circles turn on them, then faint under the heart.
+        let axes = ease_out(win(t, 0.3, 0.8)) * (1.0 - 0.45 * smooth(win(t, LAP.1 + 0.05, 3.1)));
         let reach = 1.05 * ease_out(win(t, 0.3, 0.95));
         f.tile(TRACE, self.axes.0, self.axes.1, [reach, 1.0, gone, -1.0], [(CHALK, axes), (INK, 0.0)]);
-        // One soft beat on the climax.
-        let beat = 1.0 + 0.055 * (PI * win(t, CLIMAX - 0.16, CLIMAX + 0.26)).sin().powi(2);
+        let beat = 1.0 + 0.06 * (PI * smooth(win(t, BEAT.0, BEAT.1))).sin();
         let m = self.middle;
         let grown = |r: [f64; 4]| [m[0] + (r[0] - m[0]) * beat, m[1] + (r[1] - m[1]) * beat, r[2] * beat, r[3] * beat];
-        let fill = 1.12 * smooth(win(t, LAP.1 - 0.02, CLIMAX - 0.04));
+        let fill = ease_out(win(t, FILL.0, FILL.1));
         if fill > 0.0 {
-            let k = win(t, CLIMAX - 0.02, CLIMAX + 0.62);
+            let k = win(t, RIPPLE.0, RIPPLE.1);
             f.tile(
                 GLASS,
                 self.glass.0,
                 grown(self.glass.1),
-                [fill, gone, 1.0 + 0.46 * ease_out(k), 0.6 * (1.0 - k) * (k * 8.0).min(1.0)],
+                [1.06 * fill, gone, 1.0 + 0.36 * ease_out(k), 0.6 * (1.0 - k) * (k * 10.0).min(1.0)],
                 [(ROSE, 1.0), (PINK, 1.0)],
             );
         }
         let lap = self.lap(t);
         if lap > 0.0 {
-            let lit = 1.0 + 0.5 * smooth(win(t, LAP.1 - 0.1, LAP.1 + 0.15));
             f.tile(
                 TRACE,
                 self.line.0,
                 grown(self.line.1),
                 [if lap >= 1.0 { 1.1 } else { lap }, 480.0 * self.u, gone, 0.0],
-                [(PINK, 1.0), ("#ffd3e2", lit)],
+                [(PINK, 1.0), ("#ffe3ec", 1.0)],
             );
         }
         self.circles(f, t, lap * TAU);
@@ -147,10 +146,10 @@ impl Heart {
             let dice = [roll(play.seed, 900 + j, 5), roll(play.seed, 900 + j, 6)];
             let born = LAP.0 + (LAP.1 - LAP.0) * (j as f64 + dice[0]) / shed as f64;
             if t > born && t < born + 1.0 {
-                fall(f, self.tip(born), t - born, self.u, dice, "#ffdbe7");
+                fall(f, self.tip(born), t - born, self.u, dice, "#f7d9e2");
             }
         }
-        let k = win(t, 4.32, 4.95);
+        let k = win(t, 4.22, 4.95);
         if k <= 0.0 {
             return;
         }
@@ -158,27 +157,31 @@ impl Heart {
             let dice = |ask: u32| roll(play.seed, 1000 + i, ask);
             let k = ((k - 0.35 * dice(7)) / (1.0 - 0.35 * dice(7))).clamp(0.0, 1.0);
             let out = [at[0] - self.middle[0], at[1] - self.middle[1]];
-            let far = 0.03 + 0.4 * dice(8).powi(3) - 0.12 * dice(12);
-            let spread = [far * ease_out(k), (dice(11) - 0.5) * 24.0 * self.u * k, (18.0 * k - 26.0 * dice(9)) * self.u * k];
-            let p = [at[0] + out[0] * spread[0] + spread[1], at[1] + out[1] * spread[0] + spread[2]];
-            f.disc(p, (0.6 + 1.2 * dice(10).powi(2)) * self.u, 0.4, "#ffdbe7", 0.9 * (PI * k).sin());
+            // A little outward, then down and off to the side like the letters' dust.
+            let far = (0.02 + 0.1 * dice(8)) * ease_out(k);
+            let side = (3.0 + 14.0 * dice(11)) * k + 2.5 * (TAU * (dice(9) + 0.7 * k)).sin() * k;
+            let down = (14.0 + 30.0 * dice(12)) * k.powf(1.7) - 4.0 * ease_out(k);
+            let p = [at[0] + out[0] * far + side * self.u, at[1] + out[1] * far + down * self.u];
+            let a = smooth(k / 0.18) * (1.0 - k).powf(1.3);
+            f.disc(p, (0.5 + 0.8 * dice(10).powi(2)) * self.u, 0.4, "#f7d9e2", 0.85 * a);
         }
     }
 
-    /// The circles, quieter than the line they trace.
+    /// The circles, quieter than the line they trace, and straight from their tip to both axes where x(t) and y(t) are.
     fn circles(&self, f: &mut Frame, t: f64, s: f64) {
-        let grow = ease_out(win(t, 0.3, 0.8));
-        let a = grow * (1.0 - smooth(win(t, LAP.1, LAP.1 + 0.4)));
+        let grow = ease_out(win(t, 0.3, 0.75));
+        let a = grow * (1.0 - smooth(win(t, LAP.1, LAP.1 + 0.5)));
         if a <= 0.0 {
             return;
         }
         let (u, k, o) = (self.u, self.k, self.origin);
         let links: Vec<Pt> = chain(&self.terms, s).into_iter().map(|z| [o[0] + z.0 * k * grow, o[1] + z.1 * k * grow]).collect();
         let tip = links[links.len() - 1];
-        let pen = Pen { half: 0.55 * u, color: CHALK, alpha: 0.5 * a, reach: 4.0 * u, glow: CHALK, shine: 0.1 * a };
+        let pen = Pen { half: 0.55 * u, color: CHALK, alpha: 0.58 * a, reach: 3.0 * u, glow: CHALK, shine: 0.07 * a };
         for foot in [[tip[0], o[1]], [o[0], tip[1]]] {
-            f.dashed(tip, foot, Pen { color: PINK, alpha: 0.4 * a, reach: 0.0, shine: 0.0, ..pen });
-            f.glow(foot, 6.0 * u, PINK, 0.8 * a);
+            f.dashed(tip, foot, Pen { half: 0.5 * u, color: PINK, alpha: 0.5 * a, reach: 0.0, shine: 0.0, ..pen });
+            f.glow(foot, 7.0 * u, PINK, 0.4 * a);
+            f.glow(foot, 3.0 * u, "#fff6ee", 0.85 * a);
         }
         for (&(_, c), &centre) in self.terms.iter().zip(&links) {
             let r = c.0.hypot(c.1) * k * grow;
@@ -186,16 +189,15 @@ impl Heart {
                 f.ring(centre, r, pen);
             }
         }
-        f.stroke(&links, Pen { half: 0.75 * u, color: INK, alpha: 0.75 * a, reach: 3.5 * u, glow: CHALK, shine: 0.25 * a });
+        f.stroke(&links, Pen { half: 0.7 * u, color: INK, alpha: 0.9 * a, reach: 3.0 * u, glow: CHALK, shine: 0.1 * a });
         for c in &links[..links.len() - 1] {
-            f.disc(*c, 1.9 * u, 0.1, INK, 0.8 * a);
+            f.disc(*c, 1.9 * u, 0.15, INK, 0.9 * a);
         }
-        f.glow(tip, 26.0 * u, PINK, 0.85 * a);
-        f.glow(tip, 8.0 * u, "#ffffff", a);
+        f.nib(tip, 1.25 * u, PINK, a);
     }
 }
 
-/// The glass worked out once: its slope (red, green), its height, how far out each pixel is, 1 on the line.
+/// The glass worked out once: how far out each pixel is, 1 on the line (red and green), how thick it is there, its light.
 fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
     let ring: Vec<Pt> = outline.iter().chain(&outline[..1]).copied().collect();
     let polar = |p: Pt| ((p[1] - middle[1]).atan2(p[0] - middle[0]), (p[0] - middle[0]).hypot(p[1] - middle[1]));
@@ -215,8 +217,8 @@ fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
             reach[i % TURN] = reach[(i + TURN - 1) % TURN];
         }
     }
-    let (x0, y0) = ((middle[0] - 26.0 * k).floor(), (middle[1] - 25.0 * k).floor());
-    let (w, h) = ((52.0 * k).ceil() as usize, (50.0 * k).ceil() as usize);
+    let (x0, y0) = ((middle[0] - 24.0 * k).floor(), (middle[1] - 23.0 * k).floor());
+    let (w, h) = ((48.0 * k).ceil() as usize, (48.0 * k).ceil() as usize);
     let out: Vec<f64> = (0..w * h)
         .map(|i| {
             let (a, r) = polar([x0 + (i % w) as f64 + 0.5, y0 + (i / w) as f64 + 0.5]);
@@ -226,20 +228,21 @@ fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
         })
         .collect();
     let within: Vec<f32> = out.iter().map(|&v| ((1.0 - v) * 16.0 * k + 0.5).clamp(0.0, 1.0) as f32).collect();
-    let soft = blur(&within, w, h, 4.2 * k);
-    let height: Vec<f64> =
-        soft.iter().zip(&within).map(|(&s, &v)| f64::from((s * 1.35 - 0.42).clamp(0.0, 1.0) * v).sqrt()).collect();
-    let height = blur(&height.iter().map(|&v| v as f32).collect::<Vec<_>>(), w, h, 1.2 * k);
-    let at = |x: usize, y: usize| f64::from(height[y.min(h - 1) * w + x.min(w - 1)]);
+    // How deep inside: 0 at the line, 1 where the glass is thickest.
+    let depth: Vec<f32> = blur(&within, w, h, 3.4 * k).iter().zip(&within).map(|(&s, &v)| ((s - 0.5) * 2.1).clamp(0.0, 1.0) * v).collect();
+    let round = blur(&depth, w, h, 1.6 * k);
+    let at = |x: usize, y: usize| f64::from(round[y.min(h - 1) * w + x.min(w - 1)]);
     let mut rgba = Vec::with_capacity(w * h * 4);
     for (i, &v) in out.iter().enumerate() {
         let (x, y) = (i % w, i / w);
-        let slope = [at(x.saturating_sub(1), y) - at(x + 1, y), at(x, y.saturating_sub(1)) - at(x, y + 1)].map(|d| d * 3.6 * k);
-        let long = (1.0 + slope[0] * slope[0] + slope[1] * slope[1]).sqrt();
-        rgba.extend(
-            [slope[0] / long * 0.5 + 0.5, slope[1] / long * 0.5 + 0.5, at(x, y), v / OUT]
-                .map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8),
-        );
+        // Lit from the upper left: that flank is lighter, the lower right one darker, and a soft light lies on its left lobe.
+        let slope = [at(x + 1, y) - at(x.saturating_sub(1), y), at(x, y + 1) - at(x, y.saturating_sub(1))].map(|d| d * 2.0 * k);
+        let flank = (slope[0] * 0.55 + slope[1] * 0.83).clamp(-1.0, 1.0);
+        let lobe = [(x0 + x as f64 - middle[0]) / k + 7.5, (y0 + y as f64 - middle[1]) / k + 6.5];
+        let soft = (-(lobe[0] * lobe[0] + 1.6 * lobe[1] * lobe[1]) / 34.0).exp();
+        let far = (v / OUT).clamp(0.0, 1.0) * 65535.0;
+        let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        rgba.extend([(far as u32 >> 8) as u8, (far as u32 & 255) as u8, byte(at(x, y)), byte(0.4 + 0.4 * flank + 0.3 * soft)]);
     }
     (atlas.add(&Image { w, h, rgba }), [x0, y0, w as f64, h as f64])
 }
@@ -248,20 +251,22 @@ fn glass(outline: &[Pt], middle: Pt, k: f64, atlas: &mut Atlas) -> Drawn {
 fn axes(o: Pt, k: f64, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Drawn {
     let mut p = Plate::new([o[0] - 25.0 * k, o[1] - 20.0 * k, 50.0 * k, 38.0 * k], u);
     for (way, far) in [([1.0, 0.0], 21.0), ([-1.0, 0.0], 21.0), ([0.0, 1.0], 16.0), ([0.0, -1.0], 16.0)] {
-        p.line(o, [o[0] + way[0] * far * k, o[1] + way[1] * far * k], 1.1 * u, 0.6, (0.0, 0.9));
+        p.line(o, [o[0] + way[0] * far * k, o[1] + way[1] * far * k], 1.0 * u, 0.5, (0.0, 0.9));
     }
     for i in (-5i32..6).filter(|&i| i != 0) {
         let (tick, d) = (if i % 2 == 0 { 4.5 } else { 2.5 } * u, f64::from(i) * 4.0 * k);
         let when = f64::from(i).abs() * 0.18;
-        p.line([o[0] + d, o[1] - tick], [o[0] + d, o[1] + tick], u, 0.6, (when, when));
+        p.line([o[0] + d, o[1] - tick], [o[0] + d, o[1] + tick], u, 0.5, (when, when));
         if i.abs() < 4 {
-            p.line([o[0] - tick, o[1] + d], [o[0] + tick, o[1] + d], u, 0.6, (when, when));
+            p.line([o[0] - tick, o[1] + d], [o[0] + tick, o[1] + d], u, 0.5, (when, when));
         }
     }
     for (tip, back) in [([o[0] + 21.0 * k, o[1]], [-7.0 * u, 0.0]), ([o[0], o[1] - 16.0 * k], [0.0, 7.0 * u])] {
-        for side in [0.42, -0.42] {
-            p.line(tip, [tip[0] + back[0] + back[1] * side, tip[1] + back[1] + back[0] * side], 1.2 * u, 0.75, (0.9, 0.95));
-        }
+        // A slim solid head, hollow at its back.
+        let at = |far: f64, side: f64| [tip[0] + back[0] * far + back[1] * side, tip[1] + back[1] * far + back[0] * side];
+        let mut head = Shape::default();
+        head.outline(&[tip, at(1.1, 0.42), at(0.8, 0.0), at(1.1, -0.42)]);
+        p.letters(&head, 0.66, 0.9);
     }
     let mut names = Shape::default();
     let mut put = |text: &str, px: f64, x: f64, y: f64, align: f64| {
@@ -278,7 +283,7 @@ fn axes(o: Pt, k: f64, u: f64, fonts: &Fonts, atlas: &mut Atlas) -> Drawn {
     }
     put(&it("x"), 17.0 * u, o[0] + 21.0 * k + 2.0 * u, o[1] - 11.0 * u, 0.5);
     put(&it("y"), 17.0 * u, o[0] + 9.0 * u, o[1] - 16.0 * k + 2.0 * u, 0.0);
-    p.letters(&names, 0.75, 0.7);
+    p.letters(&names, 0.66, 0.7);
     p.done(atlas)
 }
 
@@ -305,7 +310,7 @@ impl Readout {
             .map(|ch| {
                 let mut path = Shape::default();
                 path.add_text(fonts, false, px, [0.0, 0.0], &ch.to_string());
-                (ch, light_up(px, &Shape::default(), &path, atlas).0, fonts.advance(false, px, &ch.to_string()))
+                (ch, figure(px, &path, atlas), fonts.advance(false, px, &ch.to_string()))
             })
             .collect();
         let cells = [(left, step), (left + step, dot), (left + step + dot, step), (left + 2.0 * step + dot, step)];
@@ -313,7 +318,7 @@ impl Readout {
     }
 
     pub fn paint(&self, f: &mut Frame, t: f64, value: f64) {
-        let a = ease_out(win(t, 0.55, 0.8)) * (1.0 - smooth(win(t, LAP.1, LAP.1 + 0.3)));
+        let a = ease_out(win(t, 0.55, 0.8)) * (1.0 - smooth(win(t, LAP.1, LAP.1 + 0.5)));
         if a <= 0.0 {
             return;
         }
@@ -321,7 +326,7 @@ impl Readout {
             if let Some((_, lit, advance)) = self.figures.iter().find(|c| c.0 == ch) {
                 let r = lit.rect;
                 let at = [r[0] + (left + (wide - advance) / 2.0).round(), r[1] + self.base, r[2], r[3]];
-                f.tile(WRITE, lit.tile, at, [1e6, 1.0, 0.0, 0.0], [(PINK, a), ("#fff2f7", 0.95)]);
+                f.tile(WRITE, lit.tile, at, [1e6, 1.0, 0.0, 0.0], [(PINK, a), ("#fff2f7", 1.0)]);
             }
         }
     }

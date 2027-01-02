@@ -15,7 +15,7 @@ struct Prim {
 struct Globals {
     size: vec4<f32>,  // width, height, unit, how much of the paper
     heart: vec4<f32>, // x, y, how brightly it shines, seconds
-    gap: vec4<f32>,   // the button's
+    button: vec4<f32>, // its x, y, width, height
     grain: vec4<f32>, // the board's grain in the atlas, this play's shift on it
 };
 
@@ -61,30 +61,30 @@ fn box_dist(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> f32 {
     return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
 }
 
-// 0 over the twelve names and pictures and over the title, 1 a little way from them.
-fn beside(p: vec2<f32>) -> f32 {
+// How far a point is from the twelve names and pictures or from the title, whichever is nearer.
+fn from_names(p: vec2<f32>) -> f32 {
     let d = box_dist(p, vec2(0.136, 0.297) * g.size.xy, vec2(0.9365, 0.82) * g.size.xy);
-    let title = box_dist(p, vec2(0.395, 0.07) * g.size.xy, vec2(0.668, 0.31) * g.size.xy);
-    return smoothstep(0.0, 30.0 * g.size.z, min(d, title));
+    return min(d, box_dist(p, vec2(0.395, 0.07) * g.size.xy, vec2(0.668, 0.31) * g.size.xy));
 }
 
-// The same for what only hangs in the air or on the sheet (light, haze, wear): it fades out so far from the names, the
-// title and the button that no edge shows where it stops.
+// 0 over them, 1 a little way off.
+fn beside(p: vec2<f32>) -> f32 {
+    return smoothstep(0.0, 30.0 * g.size.z, from_names(p));
+}
+
+// The same for what belongs to the paper (its hairs, its wear, light on it): it fades out over so long a way that no
+// edge shows.
 fn room(p: vec2<f32>) -> f32 {
-    let far = 118.0 * g.size.z;
-    let names = box_dist(p, vec2(0.136, 0.297) * g.size.xy, vec2(0.9365, 0.82) * g.size.xy);
-    let title = box_dist(p, vec2(0.395, 0.07) * g.size.xy, vec2(0.668, 0.31) * g.size.xy);
-    let button = box_dist(p, g.gap.xy, g.gap.xy + g.gap.zw);
-    return smoothstep(0.0, far, names) * smoothstep(0.0, far, title) * smoothstep(0.0, far, button);
+    return smoothstep(0.0, 118.0 * g.size.z, from_names(p));
 }
 
-// 0 inside the button's gap.
-fn outside_gap(p: vec2<f32>) -> f32 {
-    return smoothstep(0.0, 14.0 * g.size.z, box_dist(p, g.gap.xy, g.gap.xy + g.gap.zw));
+// 0 on the button's face, 1 right beside it: the sheet lies under the button and runs on round it.
+fn off_button(p: vec2<f32>) -> f32 {
+    return clamp(box_dist(p, g.button.xy, g.button.xy + g.button.zw) + 0.5, 0.0, 1.0);
 }
 
 // How much of the heart's light falls here.
 fn lit(p: vec2<f32>) -> f32 {
-    let d = distance(p, g.heart.xy) / (260.0 * g.size.z);
+    let d = distance(p, g.heart.xy) / (150.0 * g.size.z);
     return g.heart.z / (1.0 + d * d);
 }
