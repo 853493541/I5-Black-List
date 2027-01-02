@@ -169,6 +169,7 @@ fn main_buttons_and_chosen_segments_read_on_every_page() {
 /// 直播姬's state in the 检查 panel: readable in both themes, and never cut.
 #[test]
 fn the_stream_state_reads_and_shows_whole() {
+    shots::init();
     use crate::stream::{row_status, LivehimeState, SceneIssue, Tone};
     for dark in [false, true] {
         for state in [
@@ -231,6 +232,7 @@ fn the_nudge_buttons_have_names() {
 /// 批量导入: the 原因 of a row not ticked is what the player decides by.
 #[test]
 fn an_unticked_rows_reason_reads() {
+    shots::init();
     for dark in [false, true] {
         let shot = |reason: &str| {
             let ui = BatchAddDialog::new().unwrap();
@@ -246,6 +248,7 @@ fn an_unticked_rows_reason_reads() {
 
 #[test]
 fn the_count_of_the_chosen_tag_reads() {
+    shots::init();
     for dark in [false, true] {
         let shot = |count: i32| {
             let ui = ListWindow::new().unwrap();
@@ -397,6 +400,91 @@ fn the_import_previews_header_is_tinted() {
     let ui = TagSuggestDialog::new().unwrap();
     ui.set_people(model(vec![PreviewRow { name: "示例坏人".into(), checked: true, ..Default::default() }]));
     let picture = draw(&ui, (900.0, 560.0));
-    let tinted = (0..picture.height).filter(|&y| picture.at(phys(700.0), y) == px(p.bg)).count() as u32;
+    // Left of the foot's buttons, which would hide its tint.
+    let tinted = (0..picture.height).filter(|&y| picture.at(phys(600.0), y) == px(p.bg)).count() as u32;
     assert!(tinted >= phys(60.0 + 26.0), "only the foot is tinted: {tinted} px");
+}
+
+/// 使用声明: every point's words start at the same place, whatever the width of its number.
+#[test]
+fn the_disclaimers_points_start_level() {
+    shots::init();
+    let shot = |points: [&str; 2]| {
+        let ui = DisclaimerDialog::new().unwrap();
+        ui.set_points(model(points.map(Into::into).to_vec()));
+        draw(&ui, (900.0, 560.0))
+    };
+    let bare = shot(["", ""]);
+    let start = |points| shot(points).changed(&bare, [0xff; 3]).0 .0;
+    assert_eq!(start(["国", ""]), start(["", "国"]));
+}
+
+/// The seats of 记录 with one of the player's own.
+fn history_with_me(name: &str) -> Picture {
+    let p = palette("蓝色", false);
+    let ui = HistoryWindow::new().unwrap();
+    ui.set_p(p);
+    let data = HistoryData::get(&ui);
+    data.set_empty(false);
+    data.set_seats(model(vec![HistorySeat { name: name.into(), tone: "me".into(), ..Default::default() }]));
+    draw(&ui, (900.0, 560.0))
+}
+
+/// 记录: the player's own seat is marked as on the 嘉宾 page, a 我 on a white chip before the name.
+#[test]
+fn the_players_own_mark_is_green_before_the_name() {
+    let p = palette("蓝色", false);
+    let picture = history_with_me("心动小鹿");
+    let (name, _) = picture.changed(&history_with_me("心动星星"), px(p.green_wash));
+    let (x0, x1) = (phys(24.0 + 168.0 + 12.0 + 1.0 + 6.0 + 2.0), phys(24.0 + 168.0 + 12.0 + 1.0 + 6.0 + 12.0 + 20.0));
+    let row = |x: u32| (name.1..name.3).any(|y| picture.at(x, y) == px(p.surface));
+    assert!(x1 < name.0 && (x0..x1).any(row), "no white chip before the name at {}", name.0);
+}
+
+/// 更多: the same three dots on 黑名单, 嘉宾 and 记录.
+#[test]
+fn the_three_pages_share_one_more_sign() {
+    let p = palette("蓝色", false);
+    let dots = |picture: &Picture, middle: (f32, f32), ground: Px| {
+        let (x, y) = middle;
+        let found = picture.drawn((phys(x - 12.0), phys(y - 12.0), phys(x + 12.0), phys(y + 12.0)), ground);
+        (found.2 - found.0, found.3 - found.1)
+    };
+    let list = ListWindow::new().unwrap();
+    ListData::get(&list).set_count(1);
+    let list = dots(&draw(&list, (900.0, 501.0)), (860.0, 28.0), px(p.bg));
+    let guests = GuestsPreview::new().unwrap();
+    guests.set_show_more(true);
+    let guests = dots(&draw(&guests, (900.0, 560.0)), (860.0, 88.0), px(p.bg));
+    let history = dots(&history_with_me("心动小鹿"), (846.0, 98.0), px(p.surface_alt));
+    let near = |a: (u32, u32), b: (u32, u32)| a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1;
+    assert!(near(list, guests) && near(list, history), "黑名单 {list:?}, 嘉宾 {guests:?}, 记录 {history:?}");
+}
+
+/// 黑名单 and 嘉宾: the names start as far into the table, and 最近遇到 is the same grey.
+#[test]
+fn the_two_lists_rows_look_alike() {
+    let p = palette("蓝色", false);
+    let surface = px(p.surface);
+    let start = |picture: &Picture, table: f32, y: f32| {
+        picture.drawn((phys(table + 2.0), phys(y - 12.0), phys(table + 96.0), phys(y + 12.0)), surface).0 - phys(table)
+    };
+    let list = |met: &str| {
+        let ui = ListWindow::new().unwrap();
+        let data = ListData::get(&ui);
+        data.set_count(1);
+        data.set_rows(model(vec![ListRow { name: "示例坏人".into(), met: met.into(), met_known: true, ..Default::default() }]));
+        draw(&ui, (900.0, 501.0))
+    };
+    let guests = |met: &str| {
+        let ui = GuestsPreview::new().unwrap();
+        ui.set_show_table(true);
+        ui.set_rows(model(vec![GuestRow { kind: 2, name: "示例坏人".into(), met: met.into(), ..Default::default() }]));
+        draw(&ui, (900.0, 560.0))
+    };
+    let row = 56.0 + 39.0 + 20.0;
+    let names = (start(&list("今天"), 204.0, row), start(&guests("今天"), 24.0, 60.0 + row));
+    assert!(names.0.abs_diff(names.1) <= 1, "黑名单 and 嘉宾: {names:?}");
+    let met = (list("今天").changed(&list(""), surface).1, guests("今天").changed(&guests(""), surface).1);
+    assert!((met.0 - met.1).abs() < 0.3, "最近遇到: {met:?}");
 }
