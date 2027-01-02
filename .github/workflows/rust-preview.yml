@@ -4,8 +4,6 @@ name: rust-preview
 # unzips and runs beside v1.0.1, uploaded as this run's artifact only. Never a release, tag or update offer: nothing
 # here signs, publishes or touches main / 1.x.
 on:
-  push:
-    branches: ["feature/rust", "feature/rust-preview", "fix/rust-check-visible", "fix/rust-scenes-real"]
   workflow_dispatch:
 
 concurrency:
@@ -24,7 +22,7 @@ jobs:
       PADDLE2ONNX_VERSION: "2.1.0"
       MODEL_URL: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0
     steps:
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Cache OCR models
@@ -83,7 +81,7 @@ jobs:
           echo "APP_NAME=模仿者小工具 Rust 预览 $label" | tee -a "$GITHUB_ENV"
           echo "app_name=模仿者小工具 Rust 预览 $label" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -360,7 +358,7 @@ jobs:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v4
@@ -400,7 +398,7 @@ jobs:
 
   # The windows' frames (rust/app/input_test/frames.py), on this run's preview: 使用声明, 显示说明, 添加嘉宾 and 场景管理
   # are frameless, lie over the main window's client area and keep their buttons in view, as v1.0.1's ui_kit.Modal;
-  # each window is saved as a PNG. The Nov v1 preview (run 44365969758) is recorded beside it for comparison.
+  # each window is saved as a PNG.
   frames:
     needs: preview
     runs-on: windows-2022
@@ -413,7 +411,7 @@ jobs:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v4
@@ -426,20 +424,6 @@ jobs:
         run: |
           python -I rust/app/input_test/frames.py "$RUNNER_TEMP/preview/$APP_NAME/$APP_NAME.exe" \
             "$RUNNER_TEMP/frames-home" "$RUNNER_TEMP/frames-out" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/download-artifact@v4
-        if: always()
-        with:
-          artifact-ids: 14457038965
-          run-id: 44365969758
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/nov-v1
-      - name: Frames of the Nov v1 preview (recorded, not checked)
-        if: always()
-        run: |
-          exe=$(find "$RUNNER_TEMP/nov-v1" -name '*.exe' | head -1)
-          echo "### Nov v1 preview, for comparison" >> "$GITHUB_STEP_SUMMARY"
-          python -I rust/app/input_test/frames.py "$exe" "$RUNNER_TEMP/nov-v1-home" "$RUNNER_TEMP/frames-out/nov-v1" \
-            --record-only | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

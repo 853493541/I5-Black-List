@@ -133,15 +133,13 @@ def agree(app: App, dialog: int) -> None:
 
 def main() -> int:
     exe, home, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-    # --record-only: an older build for comparison; its frames are written down, not checked.
-    record_only = "--record-only" in sys.argv[4:]
     home.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
     app = App(exe, home, out)
     try:
         if not app.find_main():
             check("main window shows", False, "not found within 60 s")
-            return 0 if record_only else len(FAILED)
+            return len(FAILED)
         time.sleep(3)
         record("main window style (v1.0.1's main window has a native frame)", True, window_info(app.hwnd))
         shoot(app.hwnd, out, "main")
@@ -157,7 +155,7 @@ def main() -> int:
             on_screen(others[0], "使用声明")
             if not a11y:
                 record("显示说明, 添加嘉宾, 场景管理", True, "skipped: opening them needs an a11y build (rust-input.yml builds one)")
-                return 0 if record_only else len(FAILED)
+                return len(FAILED)
             buttons_in_view(others[0], "使用声明", ["同意并继续", "不同意"])
             agree(app, others[0])
         user32.SetForegroundWindow(app.hwnd)
@@ -175,7 +173,7 @@ def main() -> int:
         # 设置 is a page of the main window (tab 设置), not a window of its own: nothing to check there.
     finally:
         app.proc.kill()
-    return 0 if record_only else len(FAILED)
+    return len(FAILED)
 
 
 if __name__ == "__main__":

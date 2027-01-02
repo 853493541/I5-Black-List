@@ -5,11 +5,32 @@ name: rust
 # linked statically to OpenCV 4.10 built without Intel IPP (the user's choice, 2026-12-01: about 10 MB less to
 # download, every name in the 85 test lobbies read the same): the golden tests of rust/ocr run there against the
 # Python app's opencv wheel with IPP off, on data that tools/rust_golden_ipp.py makes from made-up names.
+# For pushes that touch the Rust app or what its tests and its release package read from the rest of the repository.
 on:
   push:
-    branches: ["feature/rust*", "fix/rust-scenes-real", "claude/project-thread-693ovr", "claude/project-thread-ljju2k", "claude/bugfix-2.0.0-1204", "claude/project-thread-xnq34n", "claude/project-thread-rlvseu", "claude/project-thread-b3itmp", "claude/project-thread-39x1as", "claude/project-thread-50bhgq", "claude/project-thread-f8nksu", "claude/project-thread-p287qb", "claude/project-thread-h61gsd", "claude/project-thread-4rtvee", "claude/project-thread-3vkfgn", "claude/project-thread-v4od2y", "claude/i5-add-guest-dialog-fix-47tn9j", "claude/clever-goodall-1o8x9b", "claude/kind-galileo-08dymi"]
+    branches: ["1.x", "claude/kind-galileo-08dymi"]
+    paths:
+      - "rust/**"
+      - "blacklist_detect/**"
+      - "build/make_rust_release.py"
+      - "build/build_launcher.py"
+      - "build/launcher/**"
+      - "build/notes/**"
+      - "build/使用说明.txt"
+      - "tools/rust_golden_ipp.py"
+      - ".github/workflows/rust.yml"
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust.yml", "tools/rust_golden_ipp.py"]
+    paths:
+      - "rust/**"
+      - "blacklist_detect/**"
+      - "build/make_rust_release.py"
+      - "build/build_launcher.py"
+      - "build/launcher/**"
+      - "build/notes/**"
+      - "build/使用说明.txt"
+      - "tools/rust_golden_ipp.py"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
 
 # Many branches push at once: a newer push to a branch cancels its older run instead of queueing behind it.
 concurrency:
@@ -40,7 +61,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -211,7 +232,7 @@ jobs:
       PADDLE2ONNX_VERSION: "2.1.0"
       MODEL_URL: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0
     steps:
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Cache OCR models
@@ -261,7 +282,8 @@ jobs:
         with:
           name: ocr-models
           path: ${{ runner.temp }}/models
-          retention-days: 1
+          # upgrade-check takes them from this run, some days later too.
+          retention-days: 7
 
   package:
     needs: [test, models]
@@ -272,7 +294,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v4

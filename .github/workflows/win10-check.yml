@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       upgrade_run:
-        description: "The upgrade-check run whose 2.0 full zip to use"
-        default: "47784108227"
+        description: "The upgrade-check run whose 2.0 full zip to use; empty: the newest green one on this branch"
+        default: ""
       version:
         description: "dockur/windows VERSION (10 = Windows 10 Pro 22H2, 10l = Windows 10 LTSC 2021)"
         default: "10"
@@ -20,11 +20,11 @@ on:
         description: "The Windows account's name (made up; Chinese puts Chinese in the profile and APPDATA paths)"
         default: "Docker"
       setups:
-        description: "Also restart at 150 % on a 1920x1080 screen and run pinyin, the dialogs and the real-input checks (needs input_run)"
+        description: "Also restart at 150 % on a 1920x1080 screen and run pinyin, the dialogs and the real-input checks"
         type: boolean
         default: false
       input_run:
-        description: "The rust-input run whose app-a11y-preview exe the setups use"
+        description: "The rust-input run whose app-a11y-preview exe the setups use; empty: the newest green one on this branch"
         default: ""
       upgrade:
         description: "Also update v1.0.1, installed in a Chinese-named folder, to 2.0 through upgrade_run's private kit"
@@ -34,16 +34,60 @@ on:
         description: "Also run the 1.0.1 -> 2.0 update with upgrade_run's private test kit, with and without the extreme lists"
         type: boolean
         default: false
-  push:
-    branches: ["claude/project-thread-xnq34n"]
-    paths: ["tools/win10/**", ".github/workflows/win10-check.yml"]
 
 permissions:
   contents: read
   actions: read
 
 jobs:
+  # Which runs the builds come from, looked up before a virtual machine starts.
+  runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      upgrade_run: ${{ steps.find.outputs.upgrade_run }}
+      input_run: ${{ steps.find.outputs.input_run }}
+    steps:
+      - name: Which runs
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPGRADE_RUN: ${{ inputs.upgrade_run }}
+          INPUT_RUN: ${{ inputs.input_run }}
+          SETUPS: ${{ inputs.setups }}
+          KIT: ${{ inputs.upgrade || inputs.upgrade_kit }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          # newest <workflow> <input>: the newest green run of a workflow on this branch.
+          newest() {
+            local id
+            id=$(gh api -X GET "$api/workflows/$1.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -f per_page=1 --jq '.workflow_runs[0].id // empty')
+            [ -n "$id" ] || { echo "::error::No green $1 run on $GITHUB_REF_NAME. Start $1 there first and wait until it is green, or give $2 the number of a run to use." >&2; return 1; }
+            echo "$id"
+          }
+          # holds <run> <workflow> <artifact>: the run still has the artifact (GitHub drops them after some days).
+          holds() {
+            local kept
+            kept=$(gh api -X GET "$api/runs/$1/artifacts" -f name="$3" --jq '[.artifacts[] | select(.expired | not)] | length') || kept=0
+            [ "$kept" -gt 0 ] || { echo "::error::Run $1 has no $3 (expired, or that run never made one). Start $2 on $GITHUB_REF_NAME again and wait until it is green."; return 1; }
+          }
+          # said <run> <what>: which build this is, in the log and the summary.
+          said() { gh api "$api/runs/$1" --jq "\"- $2: run \\(.id), \\(.head_branch) at \\(.head_sha[0:7])\"" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          upgrade=${UPGRADE_RUN:-$(newest upgrade-check upgrade_run)}
+          holds "$upgrade" upgrade-check app-full-zip
+          if [ "$KIT" = true ]; then holds "$upgrade" upgrade-check private-upgrade-test-kit; fi
+          said "$upgrade" "2.0 full zip"
+          echo "upgrade_run=$upgrade" >> "$GITHUB_OUTPUT"
+          if [ "$SETUPS" = true ]; then
+            input=${INPUT_RUN:-$(newest rust-input input_run)}
+            holds "$input" rust-input app-a11y-preview
+            said "$input" "setups' exe"
+            echo "input_run=$input" >> "$GITHUB_OUTPUT"
+          fi
+
   win10:
+    needs: runs
     runs-on: ubuntu-latest
     timeout-minutes: 210
     steps:
@@ -61,21 +105,21 @@ jobs:
         with:
           name: app-full-zip
           path: shared
-          run-id: ${{ inputs.upgrade_run || '47784108227' }}
+          run-id: ${{ needs.runs.outputs.upgrade_run }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         if: inputs.setups
         with:
           name: app-a11y-preview
           path: shared/a11y
-          run-id: ${{ inputs.input_run }}
+          run-id: ${{ needs.runs.outputs.input_run }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         if: inputs.upgrade || inputs.upgrade_kit
         with:
           name: private-upgrade-test-kit
           path: shared/kit
-          run-id: ${{ inputs.upgrade_run || '47784108227' }}
+          run-id: ${{ needs.runs.outputs.upgrade_run }}
           github-token: ${{ github.token }}
       # 2.0's own store code as a program (rust/data/examples/store_dump.rs, built by the upgrade-check run): reads the big
       # 嘉宾 list back. An older upgrade-check run has none, and the check then reads it with v1.0.1's code only.
@@ -85,7 +129,7 @@ jobs:
         with:
           name: store-dump
           path: shared/upgrade-repo/tools
-          run-id: ${{ inputs.upgrade_run || '47784108227' }}
+          run-id: ${{ needs.runs.outputs.upgrade_run }}
           github-token: ${{ github.token }}
       # upgrade_kit: Python and psutil for Windows, fetched here, and the check with the lists it pastes, in the repository's layout.
       - name: Upgrade kit's files
