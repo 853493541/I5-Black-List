@@ -34,7 +34,7 @@ pub use self::player::StageScenes;
 mod player {
     use super::super::scene_feed::{Feed, Headless, Pace, SceneShot};
     use super::super::stubs::{ScenePlayer, Stage, Target};
-    use super::super::uncaught::catching;
+    use super::super::uncaught::{catching, let_go};
     use super::super::worker::panic_text;
     use stage::paint::{Adapter, Gpu};
     use stage::scene::{shoot_into, Scene};
@@ -156,8 +156,8 @@ mod player {
         /// The GPU let go of, with everything made on it: what plays, and the scenes made ahead.
         fn drop_gpu(&mut self) {
             self.stop();
-            self.ahead.clear();
-            self.gpu = None;
+            let_go(std::mem::take(&mut self.ahead));
+            let_go(self.gpu.take());
             self.warp = Warp::No;
         }
 
@@ -196,7 +196,7 @@ mod player {
             std::thread::Builder::new()
                 .name("SceneWarm".into())
                 .spawn(move || {
-                    let _ = catching(AssertUnwindSafe(|| sender.send(stage::scene::make_on(&made_key, &inner, &gpu))));
+                    let _ = catching(AssertUnwindSafe(move || sender.send(stage::scene::make_on(&made_key, &inner, &gpu))));
                 })
                 .map_err(|error| error.to_string())?;
             Ok(made)
@@ -420,10 +420,11 @@ mod player {
         }
 
         fn stop(&mut self) {
-            self.warming = None;
-            self.streamed = None;
+            let_go(self.warming.take());
+            let_go(self.streamed.take());
             if let Some(playing) = self.playing.take() {
                 playing.window.hide();
+                let_go(playing);
             }
             self.feed.borrow_mut().clear();
             self.pace = Pace::default();
@@ -480,7 +481,11 @@ mod player {
                             self.note(format!("Scene {key}: not played: {error}"));
                         }
                     }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                    // Still made. A chip lost meanwhile ends the scene now (`safely`): the music waits for no scene.
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        let _ = self.gpu.as_ref().map(Gpu::answers);
+                        return;
+                    }
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         self.note(format!("Scene {key}: not played: its pictures were not made"));
                         self.warming = None;

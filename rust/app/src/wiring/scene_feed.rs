@@ -121,6 +121,27 @@ impl Headless {
     }
 }
 
+/// A scene whose drop panics, as wgpu's queue does when its chip was lost or hangs.
+#[cfg(test)]
+pub struct PanicsDropped;
+
+#[cfg(test)]
+impl Scene for PanicsDropped {
+    fn duration(&self) -> f64 {
+        5.0
+    }
+    fn frame(&mut self, _t: f64) -> scenes::prim::Frame {
+        scenes::prim::Frame::new()
+    }
+}
+
+#[cfg(test)]
+impl Drop for PanicsDropped {
+    fn drop(&mut self) {
+        panic!("timed out while waiting on the last successful submission");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

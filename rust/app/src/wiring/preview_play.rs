@@ -10,7 +10,7 @@ use stage::geom::sample_stage;
 use stage::paint::{Adapter, Gpu, Offscreen, Painter};
 use stage::scene::{make_on, shoot_into, Scene};
 
-use super::uncaught::catching;
+use super::uncaught::{catching, let_go};
 use super::worker::panic_text;
 
 /// The preview's pixels: twice the 448 px the dialogs show it at, less 192 for the GPU's sake, in the shape of the
@@ -97,7 +97,9 @@ impl ScenePreview {
             Err(panic) => panic_text(&*panic),
         };
         self.stop();
-        (self.off, self.gpu, self.lost) = (None, None, key);
+        let_go(self.off.take());
+        let_go(self.gpu.take());
+        self.lost = key;
         Err(format!("the graphics chip failed: {why}"))
     }
 
@@ -116,7 +118,7 @@ impl ScenePreview {
             std::thread::Builder::new()
                 .name("PreviewWarm".into())
                 .spawn(move || {
-                    let _ = catching(AssertUnwindSafe(|| sender.send(make_on(&made_key, &stage, &gpu))));
+                    let _ = catching(AssertUnwindSafe(move || sender.send(make_on(&made_key, &stage, &gpu))));
                 })
                 .map_err(|error| error.to_string())?;
             self.warming = Some(Warming { key: key.into(), made, since: Instant::now() });
@@ -171,8 +173,8 @@ impl ScenePreview {
     }
 
     pub fn stop(&mut self) {
-        self.playing = None;
-        self.warming = None;
+        let_go(self.playing.take());
+        let_go(self.warming.take());
         self.lost = None;
     }
 
@@ -311,6 +313,20 @@ mod tests {
         assert!(preview.start("no-such-scene").is_err());
         assert_eq!(preview.key(), None);
         assert!(preview.restart().is_err());
+    }
+
+    /// wgpu panics as the last thing on a chip that was lost or hangs is dropped.
+    #[test]
+    fn a_panic_as_the_preview_is_let_go_of_never_closes_the_app() {
+        use crate::wiring::scene_feed::PanicsDropped;
+        let Some(mut preview) = preview() else { return };
+        for _ in 0..2 {
+            preview.install("stars", Box::new(PanicsDropped));
+            preview.stop();
+            assert!(preview.key().is_none());
+        }
+        preview.install("stars", Box::new(PanicsDropped));
+        assert!(preview.start("stars").is_ok() && preview.frame().is_some());
     }
 
     /// A driver update or reset: the preview stops where it is, and the next click plays on a GPU opened again.

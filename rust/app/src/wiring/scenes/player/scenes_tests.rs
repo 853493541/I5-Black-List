@@ -128,4 +128,23 @@ mod on_the_stand_in {
         scenes.play("stars", stage(Target::Screen));
         assert!(scenes.running());
     }
+
+    /// wgpu panics as the last thing on a chip that was lost or hangs is dropped.
+    #[test]
+    fn a_panic_as_a_scene_is_let_go_of_never_closes_the_app() {
+        use super::super::super::super::scene_feed::PanicsDropped;
+        let Some(mut scenes) = scenes() else { return };
+        for target in [Target::Screen, Target::Stream] {
+            scenes.install("stars", Box::new(PanicsDropped), stage(target)).expect("it plays");
+            assert!(scenes.running());
+            scenes.stop();
+            assert!(!scenes.running() && SHOWN.get() == 0);
+            scenes.install("stars", Box::new(PanicsDropped), stage(target)).expect("it plays");
+            scenes.play("stars", stage(target));
+            assert!(scenes.running(), "{:?}", scenes.notes);
+        }
+        scenes.ahead.push(Ahead { key: "claw".into(), stage: stage(Target::Screen), state: AheadState::Made(Box::new(PanicsDropped)) });
+        scenes.drop_gpu();
+        assert!(scenes.ahead.is_empty() && scenes.gpu.is_none());
+    }
 }

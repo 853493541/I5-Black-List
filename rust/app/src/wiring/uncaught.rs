@@ -22,6 +22,11 @@ pub fn catching<R>(run: impl FnOnce() -> R + std::panic::UnwindSafe) -> std::thr
     ran
 }
 
+/// Drops what was made on the GPU: wgpu panics there when the chip was lost or hangs (its queue waits for the last frame).
+pub fn let_go<T>(made: T) {
+    let _ = catching(std::panic::AssertUnwindSafe(|| drop(made)));
+}
+
 /// From the panic hook: a panic on this thread, outside [`catching`].
 pub fn note() {
     if CATCHING.with(Cell::get) == 0 {
