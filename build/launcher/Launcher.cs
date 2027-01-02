@@ -21,6 +21,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 static class Launcher
@@ -54,7 +55,18 @@ static class Launcher
             try { Process.GetProcessById(waitPid).WaitForExit(30000); }
             catch (ArgumentException) { }
         }
-        string news = Updates.Run(root);
+        // One launcher at a time, until the app it starts can be seen (RunningHere): with the icon clicked twice, the
+        // second must not lay the same update over again, nor take the first one's app for an update that failed.
+        var turn = new Mutex(false, "BlackListDetectLauncher");
+        bool mine;
+        try { mine = turn.WaitOne(30000); }
+        catch (AbandonedMutexException) { mine = true; }
+        string news = mine ? Updates.Run(root) : null;
+        if (mine && news != null)
+        {
+            turn.ReleaseMutex();
+            mine = false;
+        }
         if (news != null && !applyOnly)
             Notice(news, SystemIcons.Warning);
         if (applyOnly)
@@ -77,6 +89,8 @@ static class Launcher
         start.EnvironmentVariables["PYTHONUTF8"] = "1";
         start.EnvironmentVariables["QT_QPA_PLATFORM"] = "windows";
         Process.Start(start);
+        if (mine)
+            turn.ReleaseMutex();
         return 0;
     }
 
@@ -188,7 +202,7 @@ static class Updates
                 // Never under a copy running from this folder: it holds its files open. A copy that was
                 // just asked to close can take a few seconds; past that, the next start does it.
                 for (int i = 0; i < 75 && RunningHere(root); i++)
-                    System.Threading.Thread.Sleep(200);
+                    Thread.Sleep(200);
                 if (RunningHere(root))
                 {
                     Say(root, "update waiting: the app was still open, it goes in at the next start");
@@ -239,19 +253,19 @@ static class Updates
 
     static void Apply(string root, string staged, string backup, string pending)
     {
-        if (Directory.Exists(backup))
-            Directory.Delete(backup, true);
-        Directory.CreateDirectory(backup);
-        string version = "";
+        // The app always stages .version: once it is gone, an earlier start was cut off below (the power went). That one's
+        // update.old holds files of the old version that are nowhere else, so this start goes on with it.
         string marker = Path.Combine(staged, ".version");
         if (File.Exists(marker))
         {
-            version = File.ReadAllText(marker).Trim();
+            if (Directory.Exists(backup))
+                Directory.Delete(backup, true);
+            Directory.CreateDirectory(backup);
+            // update.check first: whatever moves after it can be put back.
+            File.WriteAllText(pending, File.ReadAllText(marker).Trim());
             File.Delete(marker);
         }
-        // update.check first: if this stops halfway, the next start puts back what moved.
-        File.WriteAllText(pending, version);
-        var added = new List<string>();
+        Directory.CreateDirectory(backup);
         foreach (string file in Directory.GetFiles(staged, "*", SearchOption.AllDirectories))
         {
             string rel = file.Substring(staged.Length + 1);
@@ -264,10 +278,10 @@ static class Updates
                 // A running exe can be renamed, so the launcher can move itself aside too.
                 File.Move(target, kept);
             }
-            else
+            else if (!File.Exists(Path.Combine(backup, rel)))
             {
-                added.Add(rel);
-                File.AppendAllText(Path.Combine(backup, Added), rel + Environment.NewLine);
+                // A line of its own, even after one that was cut off.
+                File.AppendAllText(Path.Combine(backup, Added), Environment.NewLine + rel + Environment.NewLine);
             }
             File.Move(file, target);
         }

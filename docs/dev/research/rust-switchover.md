@@ -88,7 +88,8 @@ Opened twice right after the update, v1.0.1's launcher (which updates never repl
 player's shortcut opens is not worth the risk) would do the same under a Rust app still starting. So the Rust app, once it
 is the one copy, renames `update.check` to `update.starting` and counts its starts there (`stage::begin_start`); at the
 third start without a confirmed one it renames it back and starts the launcher, which rolls back as above. A crash before
-that point still leaves `update.check`. Launchers built since then also leave `update.check` alone while a copy runs.
+that point still leaves `update.check`. Launchers built since then also leave `update.check` alone while a copy runs,
+take turns when the icon is clicked twice, and go on with an update the power cut off halfway (`tests/test_launcher.py`).
 
 ## Releases after the switch
 
