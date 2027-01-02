@@ -21,6 +21,9 @@ use crate::{SceneManagerDialog, SoundTrimDialog};
 /// Two ✕ closer than this are a double-click's: the second would delete the song that moved up under it.
 const DOUBLE_CLICK_S: f64 = 0.5;
 
+/// A file whose reader died.
+const UNREADABLE: sound::ImportError = sound::ImportError::Player("这个文件放不了");
+
 /// 选择片段 open over 场景管理: the dialog and its sound.
 struct TrimOpen {
     ui: SoundTrimDialog,
@@ -400,7 +403,8 @@ impl MainUi {
         let (done, sound) = channel();
         // No thread: the sender goes with it, and the file could not be read.
         let _ = std::thread::Builder::new().name("upload".into()).spawn(move || {
-            let _ = done.send(sound::decode(&source));
+            // A damaged file the decoder panics on is refused in its own words, not as 出了点问题 in the pill.
+            let _ = done.send(app::wiring::uncaught::catching(|| sound::decode(&source)).unwrap_or(Err(UNREADABLE)));
         });
         *self.sound.reading.borrow_mut() = Some(Reading { key: key.to_string(), file_name, sound });
     }
@@ -410,7 +414,7 @@ impl MainUi {
         let came = match self.sound.reading.borrow().as_ref().map(|reading| reading.sound.try_recv()) {
             None | Some(Err(TryRecvError::Empty)) => return false,
             Some(Ok(came)) => came,
-            Some(Err(TryRecvError::Disconnected)) => Err(sound::ImportError::Player("这个文件放不了")),
+            Some(Err(TryRecvError::Disconnected)) => Err(UNREADABLE),
         };
         let Some(Reading { key, file_name, .. }) = self.sound.reading.borrow_mut().take() else { return false };
         self.uploaded(now, &key, &file_name, came);
