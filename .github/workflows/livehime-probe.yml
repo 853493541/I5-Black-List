@@ -1,0 +1,72 @@
+name: livehime-probe
+
+# Temporary: stream_livehime.py on windows-2022 while it is being written.
+on:
+  push:
+    branches: ["claude/kind-galileo-08dymi"]
+    paths: ["rust/app/input_test/stream_livehime.py", ".github/workflows/livehime-probe.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONIOENCODING: utf-8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: 模仿者小工具 Rust 预览 1月 2.0 测试4
+          path: ${{ runner.temp }}/preview
+          run-id: 53251356216
+          github-token: ${{ github.token }}
+      - name: Screen 1920x1080
+        shell: pwsh
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Install
+        run: |
+          python -m pip install -q pillow websocket-client uiautomation==2.0.20
+          curl -sSfL -o "$RUNNER_TEMP/setup.exe" https://dl.hdslb.com/bili/bililive/win/Livehime-Win-beta-8.21.0.11860-x64.exe
+          sha256sum "$RUNNER_TEMP/setup.exe"; md5sum "$RUNNER_TEMP/setup.exe"
+      - name: Silent install
+        shell: pwsh
+        run: |
+          Start-Process "$env:RUNNER_TEMP\setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait
+          Get-Process livehime* | Stop-Process -Force
+          cd 'C:\Program Files\bililive\livehime'
+          Get-ChildItem -Recurse -Include default.effect, win-capture* | % FullName
+          Get-ChildItem 8.21.0.11860 | % Name | Out-String -Width 200
+          $t = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\8.21.0.11860\plugins\win-capture.dll"))
+          [regex]::Matches($t, '[\x20-\x7e]{6,}') | % Value | ? { $_ -match 'http|libobs|allow|method|wgc|obs-' } | Select -First 60
+      - name: Check
+        run: |
+          find "$RUNNER_TEMP/preview" -maxdepth 2 | head
+          python -I rust/app/input_test/stream_livehime.py "$RUNNER_TEMP/preview/模仿者小工具 Rust 预览 1月 2.0 测试4" "模仿者小工具 Rust 预览 1月 2.0 测试4" \
+            'C:\Program Files\bililive\livehime\8.21.0.11860' "$RUNNER_TEMP/work" "$RUNNER_TEMP/report"
+      - name: Pictures into the log
+        if: always()
+        run: |
+          tail -80 "$RUNNER_TEMP/report/obs-log.txt" || true
+          python - "$RUNNER_TEMP/report" <<'EOF'
+          import base64, io, pathlib, sys
+          from PIL import Image
+          for path in sorted(pathlib.Path(sys.argv[1]).glob("*.png")):
+              picture, data = Image.open(path).convert("RGB"), io.BytesIO()
+              picture.thumbnail((960, 960))
+              picture.save(data, "JPEG", quality=70)
+              print(f"=== PNG-BASE64 {path.name}\n{base64.b64encode(data.getvalue()).decode()}\n=== PNG-END")
+          EOF

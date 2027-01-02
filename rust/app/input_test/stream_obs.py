@@ -110,6 +110,14 @@ class Obs:
             raise RuntimeError(f"OBS refused {kind} {data}: {got['d']['requestStatus']}")
         return got["d"].get("responseData") or {}
 
+    def scene(self, name: str) -> None:
+        """A new scene, and the one on air."""
+        self.ask("CreateScene", sceneName=name)
+        self.ask("SetCurrentProgramScene", sceneName=name)
+
+    def remove(self, name: str) -> None:
+        self.ask("RemoveScene", check=False, sceneName=name)
+
     def capture(self, scene: str, name: str, wanted: str) -> tuple[bool, list[str]]:
         """Adds a 窗口捕获 of the window titled `wanted`, fitted to the canvas; whether OBS offered it, and all it offers."""
         made = self.ask("CreateInput", sceneName=scene, inputName=name, inputKind="window_capture",
@@ -129,6 +137,10 @@ class Obs:
         """What `source` shows now; imageWidth and imageHeight make it smaller, which is quicker."""
         data = self.ask("GetSourceScreenshot", sourceName=source, imageFormat="png", **size)["imageData"]
         return Image.open(io.BytesIO(base64.b64decode(data.split(",", 1)[1]))).convert("RGB")
+
+    def keep_log(self, report: Path) -> None:
+        for log in (self.config / "logs").glob("*.txt"):
+            (report / "obs-log.txt").write_bytes(log.read_bytes())
 
     def stop(self) -> None:
         self.link.close()
@@ -165,6 +177,11 @@ def settled(obs: Obs, scene: str, root: Lobby, good, seconds: float) -> Image.Im
         root.pump(0.5)
 
 
+def ordinary(window: int) -> None:
+    """Tk makes a window without a frame a tool window, which OBS does not list; MuMu's full-screen window is an ordinary one."""
+    user32.SetWindowLongW(window, -20, (user32.GetWindowLongW(window, -20) & ~0x80) | 0x40000)
+
+
 def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, notepad) -> None:  # noqa: ANN001
     windowed, guest = case == "windowed", case == "guest"
     if windowed or guest:
@@ -177,8 +194,7 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
     next(iter(lobby.tk.winfo_children())).configure(image=lobby.photo)
     root.pump(0.5)
     game = user32.GetAncestor(lobby.tk.winfo_id(), 2)  # GA_ROOT
-    # Tk makes a window without a frame a tool window, which OBS does not list; MuMu's full-screen window is an ordinary one.
-    user32.SetWindowLongW(game, -20, (user32.GetWindowLongW(game, -20) & ~0x80) | 0x40000)
+    ordinary(game)
     app, scene = None, f"场景 {case}"
     try:
         if guest:
@@ -192,8 +208,7 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         for other in windows_of(app.proc.pid):
             if other != mirror:
                 user32.ShowWindow(other, 6)  # SW_MINIMIZE
-        obs.ask("CreateScene", sceneName=scene)
-        obs.ask("SetCurrentProgramScene", sceneName=scene)
+        obs.scene(scene)
         has_game, _ = obs.capture(scene, f"游戏 {case}", "MuMu 模拟器")
         has_mirror, names = obs.capture(scene, f"直播画面 {case}", TITLE)
         record(f"{case}: OBS offers the game and 直播画面", has_game and has_mirror, f"{names}")
@@ -289,7 +304,7 @@ def run(case: str, exe: Path, obs: Obs, work: Path, report: Path, root: Lobby, n
         if app is not None:
             (report / f"app-{case}.log").write_text(app.text(), encoding="utf-8")
             app.stop()
-        obs.ask("RemoveScene", check=False, sceneName=scene)
+        obs.remove(scene)
         if windowed or guest:
             lobby.tk.destroy()
             root.tk.deiconify()
@@ -316,7 +331,8 @@ def streaming_guest(exe: Path, home: Path):  # noqa: ANN201
         subprocess.Popen = original
 
 
-def main() -> int:
+def main(program=Obs, control=None) -> int:  # noqa: ANN001
+    """The three cases in `program` (Obs, or a class with its methods), after `control(obs, root, report)` when given."""
     folder, exe_name, package, work, report = Path(sys.argv[1]), sys.argv[2], *map(Path, sys.argv[3:6])
     report.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -326,7 +342,7 @@ def main() -> int:
     obs = None
     try:
         try:
-            obs = Obs(package, work / "obs")
+            obs = program(package, work / "obs")
         except Exception:
             # What is on the screen says why: a missing DLL or no graphics is a message box.
             ImageGrab.grab(include_layered_windows=True).save(report / "obs-did-not-start.png")
@@ -334,6 +350,8 @@ def main() -> int:
         print(f"OBS {obs.version}")
         for window in consoles():
             user32.ShowWindow(window, 6)  # SW_MINIMIZE
+        if control is not None:
+            control(obs, root, report)
         for case in ("full", "windowed", "guest"):
             try:
                 run(case, folder / f"{exe_name}.exe", obs, work, report, root, notepad)
@@ -347,8 +365,7 @@ def main() -> int:
     finally:
         notepad.kill()
         if obs is not None:
-            for log in (obs.config / "logs").glob("*.txt"):
-                (report / "obs-log.txt").write_bytes(log.read_bytes())
+            obs.keep_log(report)
             obs.stop()
     failed = [name for name, ok, _ in results if not ok]
     summary = f"{len(results) - len(failed)} passed, {len(failed)} failed"
