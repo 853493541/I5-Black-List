@@ -2,6 +2,11 @@
 
 Generated from `rust/app/ui` (one row per handler). The real-input test (`drive.py`) is checked against it.
 
+Taken to the end by `drive.py`, each with a look at the saved file and the page: 添加 (名字, 原因; the same name refused),
+批量导入 › 导入 and its 撤销, 添加嘉宾 with a 场景 ticked, 场景管理 › 上传 through Windows' file window and 选择片段, the song's ✕,
+and, in a data folder of its own, 清空数据 › 清空 (backups/ kept). By `marks.py`: 方式 自动 finding the lobby with no key
+pressed, and the 嘉宾's scene playing and ending.
+
 | file:line | event | words | does |
 |---|---|---|---|
 | ui/dialogs/batch.slint:101 | edited |  | `root.edited(self.text)` |
