@@ -19,6 +19,7 @@ from pathlib import Path
 
 from PIL import Image, ImageGrab
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # -I leaves PYTHONIOENCODING out
 AGENT = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/kind-galileo-08dymi"]
-    paths: ["tools/win10/stream_probe.py", ".github/workflows/stream-probe.yml"]
+    paths: ["tools/win10/stream_probe.py", "tools/win10/stream_where.py", "rust/app/input_test/stream_obs.py", ".github/workflows/stream-probe.yml"]
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [livehime, obs]
+        what: [livehime]
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -77,6 +77,13 @@ jobs:
           exe=$(find "$RUNNER_TEMP/preview" -name '*.exe' | head -1); echo "$exe"; ls "$(dirname "$exe")"
           python -I rust/app/input_test/stream_obs.py "$(dirname "$exe")" "$(basename "$exe" .exe)" "$RUNNER_TEMP/obs.zip" \
             "$RUNNER_TEMP/obs-work" "$RUNNER_TEMP/obs-report"
+      - name: Where 直播画面 must sit
+        if: always()
+        shell: bash
+        run: |
+          exe=$(find "$RUNNER_TEMP/preview" -name '*.exe' | head -1)
+          python -I tools/win10/stream_where.py "$(dirname "$exe")" "$(basename "$exe" .exe)" "$RUNNER_TEMP/obs.zip" \
+            "$RUNNER_TEMP/where-work" "$RUNNER_TEMP/where-report"
       - name: Pictures into the log
         if: always()
         shell: bash
