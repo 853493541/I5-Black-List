@@ -9,18 +9,22 @@ on:
       build_run:
         description: "The rust.yml run whose Windows build to use; empty: the newest green one on this branch"
         default: ""
+      kit_run:
+        description: "Only the self-update check, on the self-update-kit this upgrade-check run made; empty: everything"
+        default: ""
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: upgrade-check-${{ github.ref }}
+  group: upgrade-check-${{ github.ref }}-${{ inputs.kit_run }}
   cancel-in-progress: true
 
 jobs:
   # Which rust run's build the checks below use; stops here with a plain sentence when there is none.
   build:
+    if: inputs.kit_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -138,6 +142,7 @@ jobs:
   # from a private feed on this PC (tools/self_update_check.py says how). The newer one is this checkout's build with the
   # next version number. The kit is kept, so the same check can run in the Windows 10 machine.
   newer:
+    if: inputs.kit_run == ''
     runs-on: windows-latest
     timeout-minutes: 75
     outputs:
@@ -236,6 +241,7 @@ jobs:
 
   self-update:
     needs: [build, newer]
+    if: ${{ !cancelled() && (needs.newer.result == 'success' || inputs.kit_run != '') }}
     runs-on: windows-latest
     timeout-minutes: 75
     defaults:
@@ -252,22 +258,33 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -q cryptography==50.0.2 onnxruntime==1.32.0 psutil requests pillow==12.1.0
       - uses: actions/download-artifact@v4
+        if: inputs.kit_run == ''
         with:
           name: app-windows-release
           path: ${{ runner.temp }}/app
           run-id: ${{ env.BUILD_RUN }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
+        if: inputs.kit_run == ''
         with:
           name: ocr-models
           path: ${{ runner.temp }}/models
           run-id: ${{ env.BUILD_RUN }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
+        if: inputs.kit_run == ''
         with:
           name: app-windows-newer
           path: ${{ runner.temp }}/newer
+      - uses: actions/download-artifact@v4
+        if: inputs.kit_run != ''
+        with:
+          name: self-update-kit
+          path: ${{ runner.temp }}/self-update/kit
+          run-id: ${{ inputs.kit_run }}
+          github-token: ${{ github.token }}
       - name: Make the kit
+        if: inputs.kit_run == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -283,6 +300,19 @@ jobs:
       - name: Report
         if: always()
         run: cat "$RUNNER_TEMP/self-update/out/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+      # The pictures (made-up names only) as base64 in the log, for sessions that can read the log but not the artifact.
+      - name: Pictures into the log
+        if: always()
+        run: |
+          python - "$RUNNER_TEMP/self-update/out" <<'EOF'
+          import base64, io, pathlib, sys
+          from PIL import Image
+          for path in sorted(pathlib.Path(sys.argv[1]).glob("*.png")):
+              picture, data = Image.open(path).convert("RGB"), io.BytesIO()
+              picture.thumbnail((960, 960))
+              picture.save(data, "JPEG", quality=70)
+              print(f"=== PNG-BASE64 {path.name}\n{base64.b64encode(data.getvalue()).decode()}\n=== PNG-END")
+          EOF
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -295,7 +325,7 @@ jobs:
       # Run in the Windows 10 machine: this folder, tools/self_update_check.py, tools/upgrade_check.py and
       # tools/upgrade_v1_script.py in a tools folder, Python with psutil and pillow; then the same "run" line.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.kit_run == ''
         with:
           name: self-update-kit
           path: ${{ runner.temp }}/self-update/kit

@@ -315,8 +315,8 @@ class Copy:
         up.stop_app(self.root)
 
     def window(self, version: str | None = None) -> int | None:
-        """The main window ("模仿者小工具 2.0.0"); with version, only that version's."""
-        want = f"模仿者小工具 {version.lstrip('v')}" if version else "模仿者小工具 "
+        """The main window ("模仿者小工具 v2.0.0", as v1.0.1 names its own); with version, only that version's."""
+        want = f"模仿者小工具 {version}" if version else "模仿者小工具 "
         pids = {proc.pid for proc in up.app_procs(self.root)}
         return next((hwnd for hwnd, _pid, title in windows(pids) if title.startswith(want)), None)
 
