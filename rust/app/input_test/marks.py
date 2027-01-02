@@ -487,6 +487,11 @@ def run(case: str, exe: Path, work: Path, report: Path, root: Lobby, notepad, li
                 continue
             r = control.BoundingRectangle
             x, y = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+            # 环境测试's card is a window of its own over the page, and says 准备好了 for 1.3 s after the log line: a click
+            # before it is gone lands on the card. What still covers the tab after 10 s fails below.
+            until = time.time() + 10
+            while user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != main_hwnd and time.time() < until:
+                root.pump(0.2)
             point_under = user32.WindowFromPoint(wintypes.POINT(x, y))
             page = rect_of(main_hwnd)
             before = ImageGrab.grab(bbox=page, all_screens=True)
